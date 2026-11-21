@@ -9,17 +9,21 @@ import numpy as np
 
 from omi.config import DialogueConfig, EnvConfig, RLConfig
 from omi.core.belief import ZeroContextBelief
+from omi.debug import EventLogger, get_logger, make_session_id
 from omi.dialogue.partner import OmiPartner
 from omi.envs import SimulatedUser, make_env
 from omi.rl.ppo import OmiAgent
 from omi.rl.train import train_omi
+
+logger = get_logger("session")
 
 
 class PlaySession:
     """Self-contained live multi-agent + reflective dialogue session.
 
     Bridges the Gymnasium / MuJoCo environment, self-supervised PPO + WorldModel
-    agent, zero-context Bayesian belief model, and proactive Omi dialogue partner.
+    agent, zero-context Bayesian belief model, proactive Omi dialogue partner,
+    and structured JSONL debugging trace (``runs/sessions/<id>/events.jsonl``).
     """
 
     def __init__(
@@ -30,12 +34,22 @@ class PlaySession:
         checkpoint: str | Path | None = None,
         online_learn: bool = True,
         feedback_log_path: str | Path = "runs/feedback.jsonl",
+        session_log_dir: str | Path | None = "runs/sessions",
+        session_id: str | None = None,
     ) -> None:
         self.env_cfg = env_cfg or EnvConfig()
         self.rl_cfg = rl_cfg or RLConfig()
         self.dialogue_cfg = dialogue_cfg or DialogueConfig()
         self.online_learn = online_learn
         self.feedback_log_path = Path(feedback_log_path)
+
+        self.session_id = session_id or make_session_id()
+        events_path = (
+            Path(session_log_dir) / self.session_id / "events.jsonl"
+            if session_log_dir is not None
+            else None
+        )
+        self.events = EventLogger(events_path, session_id=self.session_id)
 
         self.env = make_env(self.env_cfg, user_policy=SimulatedUser(persona=self.env_cfg.user_persona))
         self.agent = OmiAgent(self.env.observation_space, self.env.action_space, config=self.rl_cfg)
@@ -47,7 +61,7 @@ class PlaySession:
 
         self.obs, self.info = self.env.reset(seed=self.env_cfg.seed)
         self.done: bool = False
-        self.last_wm_stats: dict[str, float] = {
+        self.last_wm_stats: dict[str, Any] = {
             "dynamics_error": 0.0,
             "dynamics_surprise": 0.0,
             "partner_surprise": 0.0,
@@ -60,6 +74,21 @@ class PlaySession:
             "dynamics_surprise": [0.0],
         }
         self._emit_welcome()
+        self.events.emit(
+            "session_start",
+            env_config=self.env_cfg.to_dict(),
+            rl_config=self.rl_cfg.to_dict(),
+            dialogue_config=self.dialogue_cfg.to_dict(),
+            checkpoint=self.agent.checkpoint_label,
+            initial_state=self.env.get_render_state(),
+        )
+        logger.info(
+            "Session %s started backend=%s task=%s log=%s",
+            self.session_id,
+            self.env_cfg.backend,
+            self.info["task"],
+            self.events.path,
+        )
 
     def _emit_welcome(self) -> None:
         self.partner._record(
@@ -117,6 +146,22 @@ class PlaySession:
             "dynamics_surprise": [0.0],
         }
         self._emit_welcome()
+        self.events.emit(
+            "reset",
+            backend=self.env_cfg.backend,
+            task=self.info["task"],
+            reward_mode=self.env_cfg.reward_mode,
+            reset_agent=reset_agent,
+            seed=seed,
+            state=self.env.get_render_state(),
+        )
+        logger.info(
+            "Session %s reset backend=%s task=%s reset_agent=%s",
+            self.session_id,
+            self.env_cfg.backend,
+            self.info["task"],
+            reset_agent,
+        )
         return self.snapshot()
 
     def step(self, user_action: int | list[float] | np.ndarray | None = None) -> dict[str, Any]:
@@ -172,6 +217,41 @@ class PlaySession:
             rgb_frame=self.env.render_rgb(),
             done=self.done,
         )
+
+        self.events.emit(
+            "step",
+            step=info["step"],
+            backend=info["backend"],
+            task=info["task"],
+            omi_action=info["omi_action"],
+            user_action=info["user_action"],
+            reward_env=round(float(reward), 4),
+            reward_true=round(float(info["reward_true"]), 4),
+            reward_proxy=round(float(info["reward_proxy"]), 4),
+            cum_true_reward=round(float(info["cum_true_reward"]), 4),
+            cum_proxy_reward=round(float(info["cum_proxy_reward"]), 4),
+            reward_hack_event=bool(info["reward_hack_event"]),
+            omi_hack_event=bool(info.get("omi_hack_event", False)),
+            goal_reached=bool(info["goal_reached"]),
+            done=self.done,
+            shift_triggered=info.get("shift_triggered"),
+            active_shifts=info.get("active_shifts", []),
+            wm_stats=wm_stats,
+            belief=self.belief.telemetry(),
+            visual=self.partner.last_visual_stats,
+            proactive_message=new_turn.to_dict() if new_turn is not None else None,
+        )
+        logger.debug(
+            "step=%d true=%+.2f proxy=%+.2f H=%.2f dyn=%.2f usr=%.2f trigger=%s",
+            info["step"],
+            info["cum_true_reward"],
+            info["cum_proxy_reward"],
+            self.belief.normalized_entropy(),
+            wm_stats["dynamics_surprise"],
+            wm_stats["partner_surprise"],
+            new_turn.trigger if new_turn else None,
+        )
+
         snap = self.snapshot()
         snap["new_message"] = new_turn.to_dict() if new_turn is not None else None
         return snap
@@ -185,6 +265,15 @@ class PlaySession:
             state_desc=self.env.describe_state(),
             wm_stats=self.last_wm_stats,
             feedback_log_path=str(self.feedback_log_path),
+        )
+        self.events.emit(
+            "chat",
+            step=int(self.info.get("step", 0)),
+            user_message=message,
+            omi_reply=turn.to_dict(),
+            belief=self.belief.telemetry(),
+            llm_provider=self.partner.llm.provider,
+            llm_last_error=self.partner.llm.last_error,
         )
         snap = self.snapshot()
         snap["new_message"] = turn.to_dict()
@@ -214,6 +303,13 @@ class PlaySession:
             f"curiosity ×{self.belief.modifiers.curiosity_scale:.2f}."
         )
         turn = self.partner._record("system", ack, step=int(self.info.get("step", 0)), trigger="feedback")
+        self.events.emit(
+            "feedback",
+            step=int(self.info.get("step", 0)),
+            rating=rating,
+            note=note,
+            result=res,
+        )
         snap = self.snapshot()
         snap["feedback_result"] = res
         snap["new_message"] = turn.to_dict()
@@ -230,6 +326,13 @@ class PlaySession:
             step=int(self.info.get("step", 0)),
             trigger="shift_injected",
         )
+        self.events.emit(
+            "shift",
+            step=int(self.info.get("step", 0)),
+            shift_type=chosen,
+            active_shifts=list(self.env.active_shifts),
+        )
+        logger.info("Session %s injected dynamics shift=%s", self.session_id, chosen)
         snap = self.snapshot()
         snap["shift_applied"] = chosen
         snap["new_message"] = turn.to_dict()
@@ -272,9 +375,20 @@ class PlaySession:
             f"hack_rate={fm.get('hack_rate', 0)*100:.0f}%."
         )
         self.partner._record("system", note, step=int(self.info.get("step", 0)), trigger="trained")
+        self.events.emit(
+            "quick_train",
+            steps=steps,
+            reward_mode=rmode,
+            checkpoint=summary["latest_checkpoint"],
+            final_metrics=fm,
+        )
         snap = self.snapshot()
         snap["train_summary"] = summary
         return snap
+
+    def tail_events(self, n: int = 25) -> list[dict[str, Any]]:
+        """Return recent structured session debug events."""
+        return self.events.tail(n)
 
     def snapshot(self) -> dict[str, Any]:
         """Complete JSON-serializable state snapshot for UI or inspection."""
@@ -290,4 +404,14 @@ class PlaySession:
             "visual": self.partner.last_visual_stats,
             "series": self.series,
             "transcript": [t.to_dict() for t in self.partner.transcript[-40:]],
+            "debug": {
+                "session_id": self.session_id,
+                "events_logged": self.events.count,
+                "events_path": str(self.events.path) if self.events.path else None,
+                "feedback_path": str(self.feedback_log_path),
+                "llm_provider": self.partner.llm.provider,
+                "llm_last_error": self.partner.llm.last_error,
+                "llm_last_latency_ms": self.partner.llm.last_latency_ms,
+                "last_ppo": dict(self.agent.last_ppo_stats),
+            },
         }

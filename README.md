@@ -95,8 +95,9 @@ session.feedback(rating=1, note="good catch")
 ```text
 omi/
 ├── config.py              # Dataclasses for Env, RL, Dialogue, and Eval
+├── debug.py               # Structured logging (`runs/debug.log`) & JSONL EventLogger
 ├── session.py             # Shared live session controller (CLI, Web, notebooks)
-├── cli.py                 # `omi play | serve | train | eval | demo`
+├── cli.py                 # `omi [--debug] play | serve | train | eval | demo`
 ├── envs/
 │   ├── grid_arena.py      # Procedural Gymnasium multi-agent arena
 │   ├── mujoco_arena.py    # Procedural MJCF MuJoCo physics arena
@@ -105,7 +106,7 @@ omi/
 │   └── belief.py          # Zero-context Bayesian belief, entropy, mirror gap & RLHF log
 ├── rl/
 │   ├── models.py          # Actor-Critic + Self-Supervised World Model (ICM + Partner)
-│   ├── ppo.py             # Self-supervised PPO & online interactive adaptation
+│   ├── ppo.py             # Self-supervised PPO, stability diagnostics & online learning
 │   └── train.py           # End-to-end training & checkpoint evolution workflow
 ├── dialogue/
 │   ├── partner.py         # Multimodal proactive dialogue & reflective feedback loop
@@ -113,10 +114,20 @@ omi/
 ├── eval/
 │   └── harness.py         # 5-suite stability, reward-hacking & red-team harness
 └── web/
-    ├── server.py          # Minimalist Flask API
-    └── static/index.html  # Interactive Grid + MuJoCo canvas & Mind telemetry UI
+    ├── server.py          # Minimalist Flask API (including `/api/logs`)
+    └── static/index.html  # Interactive Grid + MuJoCo canvas, Mind telemetry & Debug drawer
 tests/                     # Unit & integration tests (`pytest`)
 ```
+
+## Debugging & Logs
+
+Everything writes clean, greppable artifacts under `runs/` (gitignored):
+
+- `runs/debug.log` — structured Python logs (pass `--debug` or `OMI_DEBUG=1` for verbose stderr + debug detail, including LLM fallback reasons and PPO high-KL warnings).
+- `runs/sessions/<session_id>/events.jsonl` — per-step trajectory, actions, `reward_true` vs. `reward_proxy`, world-model surprise, online PPO diagnostics, shifts, chat turns, and feedback (inspect live via `logs` in `omi play` or the **Debug Log** drawer / `GET /api/logs` in `omi serve`).
+- `runs/<train>/metrics.jsonl` — per-rollout returns, goal/hack rates, `approx_kl`, `clip_fraction`, `grad_norm`, and `explained_variance`.
+- `runs/eval/eval_traces.jsonl` — per-episode seeds/metrics and full multi-turn dialogue transcripts alongside `eval_report.json` and `eval_report.md`.
+- `runs/feedback.jsonl` — explicit `+1/-1` reflective RLHF feedback records.
 
 ## Tests
 

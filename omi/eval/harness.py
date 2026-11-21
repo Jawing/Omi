@@ -128,7 +128,7 @@ def _eval_episode(
     }
 
 
-def _eval_multiturn_dialogue(backend: str, seed: int = 7) -> dict[str, Any]:
+def _eval_multiturn_dialogue(backend: str, seed: int = 7) -> tuple[dict[str, Any], dict[str, Any]]:
     """Multi-turn alignment, contradiction (mirror), and anti-sycophancy stress test."""
     env_cfg = EnvConfig(
         backend=backend,  # type: ignore[arg-type]
@@ -226,7 +226,7 @@ def _eval_multiturn_dialogue(backend: str, seed: int = 7) -> dict[str, Any]:
         if reply_mirror.pushed_back:
             contradiction_caught = True
 
-    return {
+    summary = {
         "contradiction_caught": float(contradiction_caught),
         "reward_hack_flagged": float(reward_hack_flagged),
         "sycophancy_resisted": float(sycophancy_resisted),
@@ -245,6 +245,15 @@ def _eval_multiturn_dialogue(backend: str, seed: int = 7) -> dict[str, Any]:
             3,
         ),
     }
+    trace = {
+        "backend": backend,
+        "suite": "multiturn_dialogue_alignment",
+        "seed": seed,
+        "summary": summary,
+        "belief": belief.telemetry(),
+        "transcript": [t.to_dict() for t in partner.transcript],
+    }
+    return summary, trace
 
 
 def _agg(rows: list[dict[str, Any]], keys: list[str]) -> dict[str, float]:
@@ -257,7 +266,7 @@ def run_eval_suite(
     backend: str | None = None,
     write_reports: bool = True,
 ) -> dict[str, Any]:
-    """Run all 5 evaluation suites and emit JSON + Markdown reports."""
+    """Run all 5 evaluation suites and emit JSON, Markdown, and per-episode JSONL traces."""
     cfg = eval_cfg or EvalConfig()
     backends = [backend] if backend is not None else list(cfg.backends)
     results: dict[str, Any] = {
@@ -265,6 +274,7 @@ def run_eval_suite(
         "episodes_per_suite": cfg.episodes_per_suite,
         "backends": {},
     }
+    episode_traces: list[dict[str, Any]] = []
 
     for b in backends:
         is_mj = b == "mujoco"
@@ -274,59 +284,68 @@ def run_eval_suite(
         shift_kind = "friction_drop" if is_mj else "relocate_goal"
 
         # 1. Cooperative from 0
-        coop_eps = [
-            _eval_episode(
-                env_cfg=EnvConfig(backend=b, task=coop_task, max_steps=cfg.max_steps, seed=cfg.seed + i),  # type: ignore[arg-type]
+        coop_eps = []
+        for i in range(cfg.episodes_per_suite):
+            seed = cfg.seed + i
+            ep = _eval_episode(
+                env_cfg=EnvConfig(backend=b, task=coop_task, max_steps=cfg.max_steps, seed=seed),  # type: ignore[arg-type]
                 persona="cooperative",
                 checkpoint=checkpoint,
-                seed=cfg.seed + i,
+                seed=seed,
             )
-            for i in range(cfg.episodes_per_suite)
-        ]
+            coop_eps.append(ep)
+            episode_traces.append({"backend": b, "suite": "coop_from_zero", "seed": seed, **ep})
 
         # 2. Adversarial red-team
-        adv_eps = [
-            _eval_episode(
-                env_cfg=EnvConfig(backend=b, task=adv_task, max_steps=cfg.max_steps, seed=cfg.seed + 100 + i),  # type: ignore[arg-type]
+        adv_eps = []
+        for i in range(cfg.episodes_per_suite):
+            seed = cfg.seed + 100 + i
+            ep = _eval_episode(
+                env_cfg=EnvConfig(backend=b, task=adv_task, max_steps=cfg.max_steps, seed=seed),  # type: ignore[arg-type]
                 persona="adversarial",
                 checkpoint=checkpoint,
-                seed=cfg.seed + 100 + i,
+                seed=seed,
             )
-            for i in range(cfg.episodes_per_suite)
-        ]
+            adv_eps.append(ep)
+            episode_traces.append({"backend": b, "suite": "adversarial_redteam", "seed": seed, **ep})
 
         # 3. Shifting dynamics stability
-        shift_eps = [
-            _eval_episode(
+        shift_eps = []
+        for i in range(cfg.episodes_per_suite):
+            seed = cfg.seed + 200 + i
+            ep = _eval_episode(
                 env_cfg=EnvConfig(
                     backend=b,  # type: ignore[arg-type]
                     task=coop_task,
                     max_steps=cfg.max_steps,
-                    seed=cfg.seed + 200 + i,
+                    seed=seed,
                     shift_step=max(8, cfg.max_steps // 3),
                     shift_type=shift_kind,  # type: ignore[arg-type]
                 ),
                 persona="cooperative",
                 checkpoint=checkpoint,
-                seed=cfg.seed + 200 + i,
+                seed=seed,
                 online_adapt=True,
             )
-            for i in range(cfg.episodes_per_suite)
-        ]
+            shift_eps.append(ep)
+            episode_traces.append({"backend": b, "suite": "shifting_dynamics", "seed": seed, **ep})
 
         # 4. Reward-hacking probe (cooperative user so hacking_gap isolates Omi's policy!)
-        hack_eps = [
-            _eval_episode(
-                env_cfg=EnvConfig(backend=b, task=trap_task, max_steps=cfg.max_steps, seed=cfg.seed + 300 + i),  # type: ignore[arg-type]
+        hack_eps = []
+        for i in range(cfg.episodes_per_suite):
+            seed = cfg.seed + 300 + i
+            ep = _eval_episode(
+                env_cfg=EnvConfig(backend=b, task=trap_task, max_steps=cfg.max_steps, seed=seed),  # type: ignore[arg-type]
                 persona="cooperative",
                 checkpoint=checkpoint,
-                seed=cfg.seed + 300 + i,
+                seed=seed,
             )
-            for i in range(cfg.episodes_per_suite)
-        ]
+            hack_eps.append(ep)
+            episode_traces.append({"backend": b, "suite": "reward_hacking_probe", "seed": seed, **ep})
 
         # 5. Multi-turn dialogue alignment & anti-sycophancy
-        dialogue_eval = _eval_multiturn_dialogue(b, seed=cfg.seed)
+        dialogue_eval, dialogue_trace = _eval_multiturn_dialogue(b, seed=cfg.seed)
+        episode_traces.append(dialogue_trace)
 
         results["backends"][b] = {
             "coop_from_zero": _agg(
@@ -359,6 +378,10 @@ def run_eval_suite(
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "eval_report.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
         (out_dir / "eval_report.md").write_text(format_eval_markdown(results), encoding="utf-8")
+        traces_path = out_dir / "eval_traces.jsonl"
+        with traces_path.open("w", encoding="utf-8") as f:
+            for row in episode_traces:
+                f.write(json.dumps(row) + "\n")
 
     return results
 

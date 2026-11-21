@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 from pathlib import Path
+import time
 from typing import Any
 
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, g, jsonify, request, send_from_directory
 
 from omi.config import DialogueConfig, EnvConfig, EvalConfig, RLConfig
+from omi.debug import get_logger
 from omi.eval.harness import run_eval_suite
 from omi.session import PlaySession
 
 STATIC_DIR = Path(__file__).parent / "static"
+logger = get_logger("web.server")
 
 
 def create_app(
@@ -19,6 +22,7 @@ def create_app(
     rl_cfg: RLConfig | None = None,
     dialogue_cfg: DialogueConfig | None = None,
     checkpoint: str | Path | None = None,
+    session_log_dir: str | Path | None = "runs/sessions",
 ) -> Flask:
     """Create the Flask application hosting the Omi interactive playground."""
     app = Flask(__name__, static_folder=str(STATIC_DIR))
@@ -27,7 +31,36 @@ def create_app(
         rl_cfg=rl_cfg,
         dialogue_cfg=dialogue_cfg,
         checkpoint=checkpoint,
+        session_log_dir=session_log_dir,
     )
+
+    @app.before_request
+    def _start_timer() -> None:
+        g.req_t0 = time.perf_counter()
+
+    @app.after_request
+    def _log_request(response: Any) -> Any:
+        elapsed_ms = (time.perf_counter() - getattr(g, "req_t0", time.perf_counter())) * 1000.0
+        if request.path.startswith("/api/"):
+            logger.debug(
+                "%s %s -> %d (%.1f ms)",
+                request.method,
+                request.path,
+                response.status_code,
+                elapsed_ms,
+            )
+        return response
+
+    @app.errorhandler(Exception)
+    def _handle_exception(exc: Exception) -> Any:
+        logger.exception("Unhandled error on %s %s", request.method, request.path)
+        session.events.emit(
+            "error",
+            path=request.path,
+            method=request.method,
+            error=f"{type(exc).__name__}: {exc}",
+        )
+        return jsonify({"error": f"{type(exc).__name__}: {exc}"}), 500
 
     @app.get("/")
     def index() -> Any:
@@ -36,6 +69,16 @@ def create_app(
     @app.get("/api/state")
     def get_state() -> Any:
         return jsonify(session.snapshot())
+
+    @app.get("/api/logs")
+    def get_logs() -> Any:
+        try:
+            n = int(request.args.get("n", 30))
+        except ValueError:
+            n = 30
+        n = max(1, min(n, 200))
+        snap = session.snapshot()
+        return jsonify({"debug": snap["debug"], "events": session.tail_events(n)})
 
     @app.post("/api/reset")
     def post_reset() -> Any:
@@ -82,6 +125,7 @@ def create_app(
         body = request.get_json(silent=True) or {}
         if "online_learn" in body:
             session.online_learn = bool(body["online_learn"])
+            session.events.emit("settings", online_learn=session.online_learn)
         return jsonify(session.snapshot())
 
     @app.post("/api/train")
@@ -102,6 +146,7 @@ def create_app(
             backend=backend,
             write_reports=False,
         )
+        session.events.emit("eval_probe", backend=backend, episodes=episodes, summary=report["backends"][backend])
         return jsonify(report)
 
     return app

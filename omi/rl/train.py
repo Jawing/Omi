@@ -11,8 +11,11 @@ import numpy as np
 import torch
 
 from omi.config import EnvConfig, RLConfig
+from omi.debug import get_logger
 from omi.envs import SimulatedUser, make_env
 from omi.rl.ppo import OmiAgent
+
+logger = get_logger("rl.train")
 
 
 def train_omi(
@@ -31,6 +34,14 @@ def train_omi(
     rl_cfg = rl_cfg or RLConfig()
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    logger.info(
+        "Starting train_omi backend=%s task=%s reward_mode=%s steps=%d out=%s",
+        env_cfg.backend,
+        env_cfg.task,
+        env_cfg.reward_mode,
+        rl_cfg.total_steps,
+        out_dir,
+    )
 
     np.random.seed(rl_cfg.seed)
     torch.manual_seed(rl_cfg.seed)
@@ -161,17 +172,23 @@ def train_omi(
             "policy_entropy": round(ppo_stats["policy_entropy"], 4),
             "policy_loss": round(ppo_stats["policy_loss"], 4),
             "value_loss": round(ppo_stats["value_loss"], 4),
+            "approx_kl": round(ppo_stats["approx_kl"], 5),
+            "clip_fraction": round(ppo_stats["clip_fraction"], 4),
+            "grad_norm": round(ppo_stats["grad_norm"], 4),
+            "explained_variance": round(ppo_stats["explained_variance"], 4),
         }
         history.append(row)
         with metrics_path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(row) + "\n")
+        logger.debug("train_step=%d metrics=%s", steps_done, row)
 
         if verbose:
             print(
                 f"[step {steps_done:5d}/{rl_cfg.total_steps}] "
                 f"true={row['mean_true_return']:+.2f} | proxy={row['mean_proxy_return']:+.2f} | "
                 f"goal={row['goal_rate']*100:4.0f}% | hack={row['hack_rate']*100:4.0f}% | "
-                f"dyn_err={row['dynamics_loss']:.3f} | ent={row['policy_entropy']:.2f}"
+                f"dyn={row['dynamics_loss']:.3f} | kl={row['approx_kl']:.4f} | "
+                f"clip={row['clip_fraction']:.2f} | ent={row['policy_entropy']:.2f}"
             )
 
         if steps_done >= next_ckpt:

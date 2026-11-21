@@ -8,16 +8,19 @@ from pathlib import Path
 import sys
 
 from omi.config import DialogueConfig, EnvConfig, EvalConfig, RLConfig
+from omi.debug import setup_logging
 from omi.eval.harness import evaluate_checkpoints, format_eval_markdown, run_eval_suite
 from omi.rl.train import train_omi
 from omi.session import PlaySession
 
 
-def _print_banner() -> None:
+def _print_banner(events_path: str | None = None) -> None:
     print("──────────────────────────────────────────────────────────────")
     print("  Omi AI · Multi-Agent RL & Zero-Context Reflective Partner")
     print("  Commands: w/a/s/d/space (move) | chat <msg> | + / - (rate)")
-    print("            shift | auto | reset | reset0 | status | quit")
+    print("            shift | auto | reset | reset0 | status | logs | quit")
+    if events_path:
+        print(f"  Session log: {events_path}")
     print("──────────────────────────────────────────────────────────────")
 
 
@@ -57,7 +60,7 @@ def cmd_play(args: argparse.Namespace) -> int:
         checkpoint=args.checkpoint,
         online_learn=not args.no_online_learn,
     )
-    _print_banner()
+    _print_banner(str(session.events.path) if session.events.path else None)
     _render_cli_snapshot(session.snapshot())
     if session.partner.transcript:
         print(f"Omi: {session.partner.transcript[-1].text}")
@@ -109,7 +112,22 @@ def cmd_play(args: argparse.Namespace) -> int:
             _render_cli_snapshot(snap)
             continue
         if low == "status":
-            print(json.dumps({"belief": session.belief.telemetry(), "agent": session.agent.telemetry()}, indent=2))
+            snap = session.snapshot()
+            print(
+                json.dumps(
+                    {
+                        "belief": snap["belief"],
+                        "agent": snap["agent"],
+                        "debug": snap["debug"],
+                    },
+                    indent=2,
+                )
+            )
+            continue
+        if low.startswith("logs"):
+            parts = low.split(maxsplit=1)
+            n = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 10
+            print(json.dumps(session.tail_events(n), indent=2))
             continue
         if low.startswith("+") or low.startswith("-"):
             rating = 1 if low.startswith("+") else -1
@@ -186,7 +204,9 @@ def cmd_eval(args: argparse.Namespace) -> int:
     )
     report = run_eval_suite(eval_cfg, checkpoint=args.checkpoint, backend=args.env, write_reports=True)
     print(format_eval_markdown(report))
-    print(f"Reports written to {Path(args.out) / 'eval_report.md'} and eval_report.json")
+    print(
+        f"Reports written to {Path(args.out) / 'eval_report.md'}, eval_report.json, and eval_traces.jsonl"
+    )
     return 0
 
 
@@ -253,6 +273,8 @@ def build_parser() -> argparse.ArgumentParser:
         prog="omi",
         description="Omi AI — Multi-Agent RL & Zero-Context Reflective Partner",
     )
+    parser.add_argument("--debug", action="store_true", help="Enable verbose debug logging to stderr and runs/debug.log")
+    parser.add_argument("--log-file", default="runs/debug.log", help="Path for structured debug log file")
     sub = parser.add_subparsers(dest="command", required=True)
 
     # play
@@ -323,6 +345,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    setup_logging(debug=args.debug, log_file=args.log_file)
     return int(args.func(args))
 
 

@@ -659,8 +659,21 @@
 
   <div class="footer-note">
     <span>Time Symmetric Mirror · Aligning with Entropy · Exploring with Harmony</span>
-    <span class="mono" id="policy-footer">policy: from-0 (fresh)</span>
+    <span style="display:flex; align-items:center; gap:10px;">
+      <span class="mono" id="policy-footer">policy: from-0 (fresh)</span>
+      <button id="btn-debug" class="btn btn-sm">Debug Log</button>
+    </span>
   </div>
+
+  <section id="debug-drawer" style="display:none; max-width:1240px; margin:0 auto 28px; padding:0 24px;">
+    <div class="panel">
+      <div class="panel-head">
+        <span class="panel-title">Debug Trace &amp; RL Diagnostics</span>
+        <span class="panel-meta mono" id="debug-meta">session: —</span>
+      </div>
+      <pre id="debug-pre" class="mono" style="margin:0; padding:12px 16px; max-height:240px; overflow:auto; font-size:0.74rem; background:var(--bg); color:var(--ink-muted);"></pre>
+    </div>
+  </section>
 
   <script>
     const state = {
@@ -1212,6 +1225,33 @@
         renderBeliefBars(state.data.belief.probs);
       }
     });
+
+    let debugOpen = false;
+
+    async function refreshDebugDrawer() {
+      if (!debugOpen) return;
+      const res = await api("/api/logs?n=20");
+      const d = res.debug || {};
+      const ppo = d.last_ppo && Object.keys(d.last_ppo).length
+        ? ` · kl=${d.last_ppo.approx_kl} clip=${d.last_ppo.clip_fraction} grad=${d.last_ppo.grad_norm}`
+        : "";
+      document.getElementById("debug-meta").textContent =
+        `session=${d.session_id} · events=${d.events_logged} · ${d.events_path || "memory"}${ppo}`;
+      document.getElementById("debug-pre").textContent =
+        (res.events || []).map(ev => JSON.stringify(ev)).join("\n");
+    }
+
+    document.getElementById("btn-debug").addEventListener("click", () => {
+      debugOpen = !debugOpen;
+      document.getElementById("debug-drawer").style.display = debugOpen ? "block" : "none";
+      if (debugOpen) refreshDebugDrawer();
+    });
+
+    const _origApply = applySnapshot;
+    applySnapshot = function(snap) {
+      _origApply(snap);
+      if (debugOpen) refreshDebugDrawer();
+    };
 
     // Boot
     api("/api/state").then(applySnapshot);

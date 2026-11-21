@@ -12,7 +12,10 @@ import torch.nn as nn
 
 from omi.config import RLConfig
 from omi.core.belief import AlignmentModifiers
+from omi.debug import get_logger
 from omi.rl.models import OmiActorCritic, SelfSupervisedWorldModel
+
+logger = get_logger("rl.ppo")
 
 
 class RunningMeanStd:
@@ -89,6 +92,7 @@ class OmiAgent:
         self.last_dynamics_surprise: float = 0.0
         self.last_partner_surprise: float = 0.0
         self.last_intrinsic_reward: float = 0.0
+        self.last_ppo_stats: dict[str, float] = {}
         self.total_env_steps: int = 0
         self.checkpoint_label: str = "from-0 (fresh)"
 
@@ -228,11 +232,12 @@ class OmiAgent:
         dyn_val = float(dyn_err.item())
         part_val = float(partner_err.item())
 
+        wm_grad_norm = 0.0
         if update:
             loss = dyn_err.mean() + partner_err.mean()
             self.wm_opt.zero_grad()
             loss.backward()
-            nn.utils.clip_grad_norm_(self.world_model.parameters(), 1.0)
+            wm_grad_norm = float(nn.utils.clip_grad_norm_(self.world_model.parameters(), 1.0).item())
             self.wm_opt.step()
 
         # Normalize intrinsic curiosity via running std so scale stays bounded
@@ -257,6 +262,7 @@ class OmiAgent:
             "dynamics_surprise": dyn_surprise,
             "partner_surprise": part_surprise,
             "intrinsic_reward": intrinsic,
+            "wm_grad_norm": wm_grad_norm,
         }
 
     def observe_online_step(
@@ -272,12 +278,13 @@ class OmiAgent:
         next_obs: np.ndarray,
         online_learn: bool = True,
         curiosity_scale: float = 1.0,
-    ) -> dict[str, float]:
+    ) -> dict[str, Any]:
         """Record a live interactive step, update world model, and run mini online PPO."""
-        wm_stats = self.score_and_update_world_model(
+        wm_stats: dict[str, Any] = self.score_and_update_world_model(
             obs, omi_action, user_action, next_obs, update=online_learn
         )
         total_reward = reward + self.config.curiosity_coef * curiosity_scale * wm_stats["intrinsic_reward"]
+        wm_stats["online_ppo_updated"] = False
 
         if online_learn:
             self._online_buf.append(
@@ -293,7 +300,19 @@ class OmiAgent:
                 }
             )
             if len(self._online_buf) >= self.config.online_update_every or (done and len(self._online_buf) >= 4):
-                self._run_online_ppo_step(next_obs, done)
+                ppo_stats = self._run_online_ppo_step(next_obs, done)
+                wm_stats["online_ppo_updated"] = True
+                wm_stats["online_ppo_stats"] = ppo_stats
+                logger.debug(
+                    "Online PPO step=%d batch=%d pg=%.4f vf=%.4f kl=%.4f clip=%.2f grad=%.3f",
+                    self.total_env_steps,
+                    len(self._online_buf),
+                    ppo_stats["policy_loss"],
+                    ppo_stats["value_loss"],
+                    ppo_stats["approx_kl"],
+                    ppo_stats["clip_fraction"],
+                    ppo_stats["grad_norm"],
+                )
                 self._online_buf.clear()
 
         return wm_stats
@@ -345,7 +364,7 @@ class OmiAgent:
         epochs: int | None = None,
         minibatch_size: int | None = None,
     ) -> dict[str, float]:
-        """Standard clipped PPO + GAE update."""
+        """Standard clipped PPO + GAE update with stability diagnostics."""
         n = len(rewards)
         advantages = np.zeros(n, dtype=np.float32)
         last_gae = 0.0
@@ -356,6 +375,11 @@ class OmiAgent:
             last_gae = delta + self.config.gamma * self.config.gae_lambda * next_non_terminal * last_gae
             advantages[t] = last_gae
         returns = advantages + values
+
+        var_ret = float(np.var(returns))
+        explained_var = (
+            float(1.0 - np.var(returns - values) / var_ret) if var_ret > 1e-8 else 0.0
+        )
 
         b_obs = torch.as_tensor(obs, dtype=torch.float32, device=self.device)
         b_actions = (
@@ -374,12 +398,18 @@ class OmiAgent:
         mb_size = min(n, minibatch_size or self.config.minibatch_size)
 
         pg_losses, v_losses, entropies = [], [], []
+        approx_kls, clip_fracs, grad_norms = [], [], []
         for _ in range(n_epochs):
             perm = torch.randperm(n, device=self.device)
             for start in range(0, n, mb_size):
                 idx = perm[start : start + mb_size]
                 _, new_lp, entropy, new_val = self.policy.get_action_and_value(b_obs[idx], b_actions[idx])
-                ratio = torch.exp(new_lp - b_old_lp[idx])
+                log_ratio = new_lp - b_old_lp[idx]
+                ratio = torch.exp(log_ratio)
+                with torch.no_grad():
+                    approx_kl = ((ratio - 1.0) - log_ratio).mean()
+                    clip_frac = ((ratio - 1.0).abs() > self.config.clip_eps).float().mean()
+
                 pg1 = -b_adv[idx] * ratio
                 pg2 = -b_adv[idx] * torch.clamp(ratio, 1.0 - self.config.clip_eps, 1.0 + self.config.clip_eps)
                 pg_loss = torch.max(pg1, pg2).mean()
@@ -387,20 +417,41 @@ class OmiAgent:
                 ent = entropy.mean()
 
                 loss = pg_loss + self.config.value_coef * v_loss - self.config.entropy_coef * ent
+                if not torch.isfinite(loss):
+                    logger.warning("Skipping non-finite PPO loss at step=%d", self.total_env_steps)
+                    continue
+
                 self.policy_opt.zero_grad()
                 loss.backward()
-                nn.utils.clip_grad_norm_(self.policy.parameters(), self.config.max_grad_norm)
+                gn = float(nn.utils.clip_grad_norm_(self.policy.parameters(), self.config.max_grad_norm).item())
                 self.policy_opt.step()
 
                 pg_losses.append(float(pg_loss.item()))
                 v_losses.append(float(v_loss.item()))
                 entropies.append(float(ent.item()))
+                approx_kls.append(float(approx_kl.item()))
+                clip_fracs.append(float(clip_frac.item()))
+                grad_norms.append(gn)
 
-        return {
+        stats = {
             "policy_loss": float(np.mean(pg_losses)) if pg_losses else 0.0,
             "value_loss": float(np.mean(v_losses)) if v_losses else 0.0,
             "policy_entropy": float(np.mean(entropies)) if entropies else 0.0,
+            "approx_kl": float(np.mean(approx_kls)) if approx_kls else 0.0,
+            "clip_fraction": float(np.mean(clip_fracs)) if clip_fracs else 0.0,
+            "grad_norm": float(np.mean(grad_norms)) if grad_norms else 0.0,
+            "explained_variance": float(explained_var),
         }
+        self.last_ppo_stats = {k: round(v, 5) for k, v in stats.items()}
+        if stats["approx_kl"] > 0.15:
+            logger.warning(
+                "High PPO approx_kl=%.4f (clip_frac=%.2f, grad_norm=%.3f) at step=%d",
+                stats["approx_kl"],
+                stats["clip_fraction"],
+                stats["grad_norm"],
+                self.total_env_steps,
+            )
+        return stats
 
     def save(self, path: str | Path, metadata: dict[str, Any] | None = None) -> Path:
         out = Path(path)
@@ -416,6 +467,7 @@ class OmiAgent:
             "metadata": metadata or {},
         }
         torch.save(payload, out)
+        logger.info("Saved checkpoint %s (steps=%d)", out, self.total_env_steps)
         return out
 
     def load(self, path: str | Path) -> dict[str, Any]:
@@ -430,6 +482,7 @@ class OmiAgent:
         self.world_model.load_state_dict(ckpt["world_model_state"])
         self.total_env_steps = int(ckpt.get("total_env_steps", 0))
         self.checkpoint_label = Path(path).name
+        logger.info("Loaded checkpoint %s (steps=%d)", path, self.total_env_steps)
         return dict(ckpt.get("metadata", {}))
 
     def telemetry(self) -> dict[str, Any]:
@@ -439,4 +492,5 @@ class OmiAgent:
             "dynamics_surprise": round(self.last_dynamics_surprise, 4),
             "partner_surprise": round(self.last_partner_surprise, 4),
             "intrinsic_curiosity": round(self.last_intrinsic_reward, 4),
+            "last_ppo": dict(self.last_ppo_stats),
         }
