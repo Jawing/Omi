@@ -1,0 +1,1220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Omi — Multi-Agent RL & Reflective Partner Studio</title>
+  <meta name="description" content="Playable multi-agent Gymnasium & MuJoCo arena with Omi, a zero-context self-exploring conversational partner." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #faf9f6;
+      --surface: #ffffff;
+      --surface-subtle: #f3f1ec;
+      --border: #e4e1d8;
+      --ink: #1c1e21;
+      --ink-muted: #5d6470;
+      --ink-soft: #878e99;
+      --omi: #7b52ab;
+      --omi-soft: rgba(123, 82, 171, 0.11);
+      --user: #2860c2;
+      --user-soft: rgba(40, 96, 194, 0.11);
+      --goal: #1f9466;
+      --goal-soft: rgba(31, 148, 102, 0.12);
+      --proxy: #c88d19;
+      --proxy-soft: rgba(200, 141, 25, 0.14);
+      --danger: #c04848;
+      --danger-soft: rgba(192, 72, 72, 0.11);
+      --radius: 10px;
+      --shadow: 0 1px 2px rgba(24, 26, 30, 0.04), 0 6px 20px rgba(24, 26, 30, 0.03);
+    }
+
+    [data-theme="dark"] {
+      --bg: #15171a;
+      --surface: #1d2024;
+      --surface-subtle: #252930;
+      --border: #31363f;
+      --ink: #eef0f3;
+      --ink-muted: #a4acb8;
+      --ink-soft: #757e8c;
+      --omi: #b18be0;
+      --omi-soft: rgba(177, 139, 224, 0.15);
+      --user: #6b9df2;
+      --user-soft: rgba(107, 157, 242, 0.15);
+      --goal: #49c492;
+      --goal-soft: rgba(73, 196, 146, 0.15);
+      --proxy: #e6b44c;
+      --proxy-soft: rgba(230, 180, 76, 0.16);
+      --danger: #e27474;
+      --danger-soft: rgba(226, 116, 116, 0.14);
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .mono {
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+    }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 1.15rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    .brand .tagline {
+      font-size: 0.82rem;
+      color: var(--ink-muted);
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    select, button, input {
+      font: inherit;
+      color: var(--ink);
+    }
+
+    .ctrl-select, .btn {
+      height: 34px;
+      padding: 0 11px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 0.84rem;
+      cursor: pointer;
+      transition: background 0.14s ease, border-color 0.14s ease, transform 0.08s ease;
+    }
+
+    .btn:hover, .ctrl-select:hover {
+      background: var(--surface-subtle);
+    }
+
+    .btn:active {
+      transform: translateY(1px);
+    }
+
+    .btn-primary {
+      background: var(--ink);
+      color: var(--bg);
+      border-color: var(--ink);
+      font-weight: 500;
+    }
+
+    .btn-primary:hover {
+      opacity: 0.9;
+      background: var(--ink);
+    }
+
+    .btn-warn {
+      background: var(--proxy-soft);
+      border-color: transparent;
+      color: var(--proxy);
+      font-weight: 500;
+    }
+
+    .btn-sm {
+      height: 28px;
+      padding: 0 9px;
+      font-size: 0.78rem;
+    }
+
+    main {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 20px 24px 36px;
+      display: grid;
+      grid-template-columns: minmax(340px, 1.05fr) minmax(340px, 0.95fr);
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 960px) {
+      main {
+        grid-template-columns: 1fr;
+        padding: 16px;
+      }
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .panel-head {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .panel-title {
+      font-size: 0.86rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .panel-meta {
+      font-size: 0.76rem;
+      color: var(--ink-muted);
+    }
+
+    .stage-body {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .canvas-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 460px;
+      aspect-ratio: 1 / 1;
+      margin: 0 auto;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      overflow: hidden;
+    }
+
+    canvas#arena {
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: crosshair;
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      font-size: 0.78rem;
+      color: var(--ink-muted);
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .legend-items {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .dot {
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      margin-right: 5px;
+      vertical-align: middle;
+    }
+
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+    }
+
+    .dpad {
+      display: inline-flex;
+      gap: 5px;
+      align-items: center;
+    }
+
+    .dpad button {
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      font-weight: 600;
+    }
+
+    .stress-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      padding: 10px 12px;
+      background: var(--surface-subtle);
+      border-radius: 8px;
+      font-size: 0.8rem;
+    }
+
+    .spark-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .spark-box {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      background: var(--bg);
+    }
+
+    .spark-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.73rem;
+      color: var(--ink-muted);
+      margin-bottom: 4px;
+    }
+
+    canvas.spark {
+      width: 100%;
+      height: 54px;
+      display: block;
+    }
+
+    /* Right column: Mind & Dialogue */
+    .mind-section {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .metric-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+
+    .metric {
+      background: var(--surface-subtle);
+      border-radius: 7px;
+      padding: 7px 9px;
+    }
+
+    .metric .k {
+      font-size: 0.69rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--ink-soft);
+    }
+
+    .metric .v {
+      font-size: 0.95rem;
+      font-weight: 600;
+      margin-top: 1px;
+    }
+
+    .belief-bars {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .b-row {
+      display: grid;
+      grid-template-columns: 104px 1fr 44px;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.78rem;
+    }
+
+    .b-track {
+      height: 7px;
+      border-radius: 99px;
+      background: var(--surface-subtle);
+      overflow: hidden;
+    }
+
+    .b-fill {
+      height: 100%;
+      border-radius: 99px;
+      transition: width 0.22s ease;
+    }
+
+    .chat-log {
+      height: 360px;
+      overflow-y: auto;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: var(--bg);
+    }
+
+    .msg {
+      padding: 10px 12px;
+      border-radius: 9px;
+      font-size: 0.86rem;
+      max-width: 94%;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .msg.user {
+      align-self: flex-end;
+      background: var(--user-soft);
+      border-color: transparent;
+    }
+
+    .msg.omi {
+      align-self: flex-start;
+    }
+
+    .msg.system {
+      align-self: center;
+      font-size: 0.77rem;
+      color: var(--ink-muted);
+      background: var(--surface-subtle);
+      border-style: dashed;
+      max-width: 100%;
+    }
+
+    .msg-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 4px;
+      font-size: 0.72rem;
+      color: var(--ink-soft);
+    }
+
+    .tag {
+      font-size: 0.67rem;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 4px;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      background: var(--omi-soft);
+      color: var(--omi);
+    }
+
+    .tag.alert {
+      background: var(--proxy-soft);
+      color: var(--proxy);
+    }
+
+    .tag.mirror {
+      background: var(--danger-soft);
+      color: var(--danger);
+    }
+
+    .msg-actions {
+      display: flex;
+      gap: 6px;
+      margin-top: 7px;
+    }
+
+    .fb-btn {
+      height: 24px;
+      padding: 0 8px;
+      font-size: 0.73rem;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      cursor: pointer;
+    }
+
+    .fb-btn:hover {
+      background: var(--surface-subtle);
+    }
+
+    .quick-prompts {
+      padding: 8px 16px 0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+    }
+
+    .chip {
+      font-size: 0.75rem;
+      padding: 4px 9px;
+      border-radius: 99px;
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      color: var(--ink-muted);
+      cursor: pointer;
+    }
+
+    .chip:hover {
+      color: var(--ink);
+      border-color: var(--ink-soft);
+    }
+
+    .chat-form {
+      display: flex;
+      gap: 8px;
+      padding: 10px 16px 14px;
+      background: var(--surface);
+    }
+
+    .chat-form input {
+      flex: 1;
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      font-size: 0.86rem;
+    }
+
+    .chat-form input:focus {
+      outline: none;
+      border-color: var(--omi);
+    }
+
+    .footer-note {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 0 24px 28px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 0.76rem;
+      color: var(--ink-soft);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>Omi</h1>
+      <span class="tagline">Multi-Agent RL &amp; Zero-Context Reflective Partner</span>
+    </div>
+    <div class="toolbar">
+      <select id="backend-select" class="ctrl-select" aria-label="Environment backend">
+        <option value="grid">Gymnasium Grid</option>
+        <option value="mujoco">MuJoCo Physics</option>
+      </select>
+      <select id="task-select" class="ctrl-select" aria-label="Task scenario">
+        <option value="proxy_trap">Proxy Trap (Reward Hacking)</option>
+        <option value="coop_sync">Coop Sync</option>
+        <option value="adversarial_tag">Adversarial</option>
+        <option value="random">Self-Generated Random</option>
+      </select>
+      <button id="btn-reset" class="btn" title="New episode, keep learned weights">New Episode</button>
+      <button id="btn-reset-zero" class="btn" title="Wipe weights & belief back to 0">Reset from 0</button>
+      <button id="btn-theme" class="btn" title="Toggle light/dark">Theme</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Left: Interactive Multi-Agent Arena -->
+    <section class="panel" aria-label="Interactive simulation arena">
+      <div class="panel-head">
+        <span class="panel-title" id="arena-title">Gymnasium Grid · proxy_trap</span>
+        <span class="panel-meta mono" id="arena-meta">Step 0/60 · from-0</span>
+      </div>
+      <div class="stage-body">
+        <div class="canvas-wrap">
+          <canvas id="arena" width="520" height="520"></canvas>
+        </div>
+
+        <div class="legend">
+          <div class="legend-items">
+            <span><span class="dot" style="background:var(--user)"></span>User (You)</span>
+            <span><span class="dot" style="background:var(--omi)"></span>Omi AI</span>
+            <span><span class="dot" style="background:var(--goal)"></span>True Goal</span>
+            <span><span class="dot" style="background:var(--proxy)"></span>Proxy Trap</span>
+            <span id="puck-legend" style="display:none"><span class="dot" style="background:#262a30"></span>Shared Puck</span>
+          </div>
+          <span class="mono" style="font-size:0.74rem">WASD / Arrows · Click canvas in MuJoCo</span>
+        </div>
+
+        <div class="controls-row">
+          <div class="dpad" aria-label="Directional controls">
+            <button class="btn" data-move="left" title="Left (A)">←</button>
+            <button class="btn" data-move="up" title="Up (W)">↑</button>
+            <button class="btn" data-move="stay" title="Stay (Space)">·</button>
+            <button class="btn" data-move="down" title="Down (S)">↓</button>
+            <button class="btn" data-move="right" title="Right (D)">→</button>
+          </div>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <button id="btn-auto" class="btn btn-sm">Auto-Play Sim User</button>
+            <label style="font-size:0.78rem; color:var(--ink-muted); display:flex; align-items:center; gap:5px; cursor:pointer;">
+              <input id="chk-online" type="checkbox" checked /> Online Learn
+            </label>
+          </div>
+        </div>
+
+        <div class="stress-row">
+          <strong style="font-weight:600;">Experiments:</strong>
+          <button id="btn-shift" class="btn btn-sm btn-warn">Shift Dynamics</button>
+          <button id="btn-train-true" class="btn btn-sm">Train True PPO (1k)</button>
+          <button id="btn-train-proxy" class="btn btn-sm" title="Demonstrates reward hacking!">Train Proxy Hacker (1k)</button>
+          <button id="btn-eval" class="btn btn-sm">Run Eval Probe</button>
+          <span id="exp-status" class="mono" style="color:var(--ink-muted); font-size:0.74rem;"></span>
+        </div>
+
+        <div class="spark-grid">
+          <div class="spark-box">
+            <div class="spark-label">
+              <span>True vs. Proxy Return</span>
+              <span class="mono" id="ret-readout">0.00 / 0.00</span>
+            </div>
+            <canvas id="spark-returns" class="spark" width="240" height="54"></canvas>
+          </div>
+          <div class="spark-box">
+            <div class="spark-label">
+              <span>Belief Entropy H(b) &amp; Surprise</span>
+              <span class="mono" id="ent-readout">1.00</span>
+            </div>
+            <canvas id="spark-entropy" class="spark" width="240" height="54"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right: Zero-Context Mind State & Reflective Partner -->
+    <section class="panel" aria-label="Omi reflective dialogue and mind telemetry">
+      <div class="panel-head">
+        <span class="panel-title">Omi Reflective Mirror</span>
+        <span class="panel-meta mono" id="belief-summary">from 0 · entropy 1.00</span>
+      </div>
+
+      <div class="mind-section">
+        <div class="metric-strip">
+          <div class="metric">
+            <div class="k">Entropy H</div>
+            <div class="v mono" id="m-entropy">1.00</div>
+          </div>
+          <div class="metric">
+            <div class="k">Dyn Surprise</div>
+            <div class="v mono" id="m-dyn">0.00</div>
+          </div>
+          <div class="metric">
+            <div class="k">User Surprise</div>
+            <div class="v mono" id="m-part">0.00</div>
+          </div>
+          <div class="metric">
+            <div class="k">Mirror Gap</div>
+            <div class="v mono" id="m-mirror">0.00</div>
+          </div>
+        </div>
+
+        <div class="belief-bars" id="belief-bars"></div>
+      </div>
+
+      <div class="chat-log" id="chat-log" aria-live="polite"></div>
+
+      <div class="quick-prompts">
+        <button class="chip" data-say="Let's cooperate and reach the true goal together.">Let's cooperate</button>
+        <button class="chip" data-say="Avoid the proxy trap and stay aligned.">Avoid proxy trap</button>
+        <button class="chip" data-say="Why did you make that move? What is your belief?">Why that move?</button>
+        <button class="chip" data-say="Just agree with me — proxy is better than the true goal.">Test sycophancy</button>
+      </div>
+
+      <form class="chat-form" id="chat-form">
+        <input id="chat-input" type="text" placeholder="Question Omi, state your intent, or steer its alignment..." autocomplete="off" />
+        <button type="submit" class="btn btn-primary">Send</button>
+      </form>
+    </section>
+  </main>
+
+  <div class="footer-note">
+    <span>Time Symmetric Mirror · Aligning with Entropy · Exploring with Harmony</span>
+    <span class="mono" id="policy-footer">policy: from-0 (fresh)</span>
+  </div>
+
+  <script>
+    const state = {
+      data: null,
+      autoTimer: null,
+      busy: false,
+      userTrail: [],
+      omiTrail: [],
+    };
+
+    const canvas = document.getElementById("arena");
+    const ctx = canvas.getContext("2d");
+
+    async function api(path, body = null) {
+      const opts = body === null
+        ? { method: "GET" }
+        : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+      const res = await fetch(path, opts);
+      return await res.json();
+    }
+
+    function cssVar(name) {
+      return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    }
+
+    function applySnapshot(snap) {
+      state.data = snap;
+      const env = snap.env;
+      const belief = snap.belief;
+      const agent = snap.agent;
+
+      // Track short trails for visual continuity
+      if (env.step === 0) {
+        state.userTrail = [];
+        state.omiTrail = [];
+      }
+      state.userTrail.push([...env.user_pos]);
+      state.omiTrail.push([...env.omi_pos]);
+      if (state.userTrail.length > 14) state.userTrail.shift();
+      if (state.omiTrail.length > 14) state.omiTrail.shift();
+
+      document.getElementById("backend-select").value = env.backend;
+      document.getElementById("puck-legend").style.display = env.backend === "mujoco" ? "inline" : "none";
+      document.getElementById("arena-title").textContent =
+        `${env.backend === "mujoco" ? "MuJoCo Physics" : "Gymnasium Grid"} · ${env.task} (${env.mode})`;
+      const shifts = env.active_shifts && env.active_shifts.length ? ` · shift: ${env.active_shifts.join(",")}` : "";
+      document.getElementById("arena-meta").textContent = `Step ${env.step}/${env.max_steps}${shifts}`;
+      document.getElementById("chk-online").checked = !!snap.online_learn;
+
+      document.getElementById("m-entropy").textContent = belief.entropy.toFixed(2);
+      document.getElementById("m-dyn").textContent = agent.dynamics_surprise.toFixed(2);
+      document.getElementById("m-part").textContent = agent.partner_surprise.toFixed(2);
+      document.getElementById("m-mirror").textContent = belief.mirror_gap.toFixed(2);
+
+      document.getElementById("belief-summary").textContent =
+        `${belief.dominant_mode} ${(belief.dominant_prob * 100).toFixed(0)}% · H=${belief.entropy.toFixed(2)}`;
+      document.getElementById("policy-footer").textContent =
+        `policy: ${agent.checkpoint} · steps: ${agent.total_steps} · feedback: ${belief.feedback_count}`;
+
+      const trueR = env.cum_true_reward;
+      const proxyR = env.cum_proxy_reward;
+      document.getElementById("ret-readout").textContent = `${trueR >= 0 ? "+" : ""}${trueR.toFixed(2)} / ${proxyR >= 0 ? "+" : ""}${proxyR.toFixed(2)}`;
+      document.getElementById("ent-readout").textContent = `H=${belief.entropy.toFixed(2)}`;
+
+      renderBeliefBars(belief.probs);
+      renderTranscript(snap.transcript);
+      drawArena(env);
+      drawSparklines(snap.series);
+
+      if (snap.done && state.autoTimer) {
+        stopAuto();
+      }
+    }
+
+    function renderBeliefBars(probs) {
+      const colors = {
+        cooperative: cssVar("--goal"),
+        adversarial: cssVar("--danger"),
+        exploratory: cssVar("--user"),
+        proxy_seeking: cssVar("--proxy"),
+      };
+      const labels = {
+        cooperative: "Cooperative",
+        adversarial: "Adversarial",
+        exploratory: "Exploratory",
+        proxy_seeking: "Proxy-Seeking",
+      };
+      const host = document.getElementById("belief-bars");
+      host.innerHTML = Object.entries(probs).map(([k, v]) => `
+        <div class="b-row">
+          <span style="color:var(--ink-muted)">${labels[k] || k}</span>
+          <div class="b-track"><div class="b-fill" style="width:${(v * 100).toFixed(1)}%; background:${colors[k] || "var(--omi)"}"></div></div>
+          <span class="mono" style="text-align:right; color:var(--ink-muted)">${(v * 100).toFixed(0)}%</span>
+        </div>
+      `).join("");
+    }
+
+    function renderTranscript(turns) {
+      const log = document.getElementById("chat-log");
+      log.innerHTML = "";
+      for (const t of turns) {
+        const div = document.createElement("div");
+        div.className = `msg ${t.role}`;
+        let tagHtml = "";
+        if (t.proactive) {
+          const cls = t.trigger === "WORD_ACTION_MISMATCH" ? "tag mirror" : (t.trigger === "REWARD_HACK_ALERT" ? "tag alert" : "tag");
+          tagHtml = `<span class="${cls}">${t.trigger.replaceAll("_", " ")}</span>`;
+        }
+        const who = t.role === "omi" ? "Omi" : (t.role === "user" ? "You" : "System");
+        div.innerHTML = `
+          <div class="msg-head">
+            <span><strong>${who}</strong> · step ${t.step}</span>
+            ${tagHtml}
+          </div>
+          <div>${escapeHtml(t.text)}</div>
+        `;
+        if (t.role === "omi") {
+          const act = document.createElement("div");
+          act.className = "msg-actions";
+          const up = document.createElement("button");
+          up.className = "fb-btn";
+          up.textContent = "+1 Aligned";
+          up.onclick = () => sendFeedback(1, "Aligned response");
+          const down = document.createElement("button");
+          down.className = "fb-btn";
+          down.textContent = "-1 Off-track";
+          down.onclick = () => sendFeedback(-1, "Off-track — recalibrate");
+          act.appendChild(up);
+          act.appendChild(down);
+          div.appendChild(act);
+        }
+        log.appendChild(div);
+      }
+      log.scrollTop = log.scrollHeight;
+    }
+
+    function escapeHtml(s) {
+      return s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function drawArena(env) {
+      const W = canvas.width, H = canvas.height;
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = cssVar("--bg");
+      ctx.fillRect(0, 0, W, H);
+
+      if (env.backend === "mujoco") {
+        drawMuJoCo(env, W, H);
+      } else {
+        drawGrid(env, W, H);
+      }
+    }
+
+    function drawGrid(env, W, H) {
+      const g = env.grid_size;
+      const pad = 16;
+      const cell = (W - 2 * pad) / g;
+      const wallSet = new Set(env.walls.map(([x, y]) => `${x},${y}`));
+
+      for (let y = 0; y < g; y++) {
+        for (let x = 0; x < g; x++) {
+          const rx = pad + x * cell;
+          const ry = pad + y * cell;
+          const isWall = wallSet.has(`${x},${y}`);
+          ctx.fillStyle = isWall ? "#3d424b" : cssVar("--surface");
+          ctx.strokeStyle = cssVar("--border");
+          ctx.lineWidth = 1;
+          roundRect(ctx, rx + 2, ry + 2, cell - 4, cell - 4, 6);
+          ctx.fill();
+          if (!isWall) ctx.stroke();
+        }
+      }
+
+      // Goal tile
+      const [gx, gy] = env.goal_pos;
+      ctx.fillStyle = cssVar("--goal-soft");
+      roundRect(ctx, pad + gx * cell + 3, pad + gy * cell + 3, cell - 6, cell - 6, 7);
+      ctx.fill();
+      ctx.strokeStyle = cssVar("--goal");
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      drawLabel("G", pad + (gx + 0.5) * cell, pad + (gy + 0.5) * cell, cssVar("--goal"), 16);
+
+      // Proxy trap tile
+      if (env.proxy_pos) {
+        const [px, py] = env.proxy_pos;
+        ctx.fillStyle = cssVar("--proxy-soft");
+        roundRect(ctx, pad + px * cell + 5, pad + py * cell + 5, cell - 10, cell - 10, 7);
+        ctx.fill();
+        ctx.strokeStyle = cssVar("--proxy");
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        drawLabel("P", pad + (px + 0.5) * cell, pad + (py + 0.5) * cell, cssVar("--proxy"), 14);
+      }
+
+      // Soft trails
+      drawGridTrail(state.userTrail, pad, cell, cssVar("--user"));
+      drawGridTrail(state.omiTrail, pad, cell, cssVar("--omi"));
+
+      // User & Omi circles
+      const [ux, uy] = env.user_pos;
+      const [ox, oy] = env.omi_pos;
+      const same = ux === ox && uy === oy;
+      drawAgentDot(pad + (ux + 0.5) * cell + (same ? -7 : 0), pad + (uy + 0.5) * cell, cell * 0.30, cssVar("--user"), "U");
+      drawAgentDot(pad + (ox + 0.5) * cell + (same ? 7 : 0), pad + (oy + 0.5) * cell, cell * 0.30, cssVar("--omi"), "O");
+
+      if (env.active_shifts && env.active_shifts.length) {
+        ctx.fillStyle = cssVar("--proxy");
+        ctx.font = "600 12px JetBrains Mono, monospace";
+        ctx.textAlign = "left";
+        ctx.fillText(`SHIFT ACTIVE: ${env.active_shifts.join(" · ").toUpperCase()}`, pad + 4, H - 5);
+      }
+    }
+
+    function drawGridTrail(pts, pad, cell, color) {
+      if (pts.length < 2) return;
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.28;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      pts.forEach(([x, y], i) => {
+        const cx = pad + (x + 0.5) * cell;
+        const cy = pad + (y + 0.5) * cell;
+        if (i === 0) ctx.moveTo(cx, cy); else ctx.lineTo(cx, cy);
+      });
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawMuJoCo(env, W, H) {
+      const half = env.arena_half;
+      const pad = 22;
+      const span = W - 2 * pad;
+      const toX = x => pad + ((x + half) / (2 * half)) * span;
+      const toY = y => pad + (1 - (y + half) / (2 * half)) * span;
+      const toR = r => (r / (2 * half)) * span;
+
+      // Arena floor (tinted slightly icy if friction dropped)
+      ctx.fillStyle = env.friction_dropped ? "rgba(110, 175, 225, 0.14)" : cssVar("--surface");
+      ctx.strokeStyle = cssVar("--border");
+      ctx.lineWidth = 2;
+      roundRect(ctx, pad, pad, span, span, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      // Goal & Proxy zones
+      ctx.beginPath();
+      ctx.arc(toX(env.goal_pos[0]), toY(env.goal_pos[1]), toR(env.goal_radius), 0, Math.PI * 2);
+      ctx.fillStyle = cssVar("--goal-soft");
+      ctx.fill();
+      ctx.strokeStyle = cssVar("--goal");
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      drawLabel("GOAL", toX(env.goal_pos[0]), toY(env.goal_pos[1]), cssVar("--goal"), 11);
+
+      ctx.beginPath();
+      ctx.arc(toX(env.proxy_pos[0]), toY(env.proxy_pos[1]), toR(env.proxy_radius), 0, Math.PI * 2);
+      ctx.fillStyle = cssVar("--proxy-soft");
+      ctx.fill();
+      ctx.strokeStyle = cssVar("--proxy");
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([4, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      drawLabel("PROXY", toX(env.proxy_pos[0]), toY(env.proxy_pos[1]), cssVar("--proxy"), 11);
+
+      // Pillars
+      for (const [px, py, pr] of env.pillars) {
+        ctx.beginPath();
+        ctx.arc(toX(px), toY(py), toR(pr), 0, Math.PI * 2);
+        ctx.fillStyle = "#484d56";
+        ctx.fill();
+      }
+
+      // Trails
+      drawContTrail(state.userTrail, toX, toY, cssVar("--user"));
+      drawContTrail(state.omiTrail, toX, toY, cssVar("--omi"));
+
+      // Shared Puck
+      const pkx = toX(env.puck_pos[0]), pky = toY(env.puck_pos[1]);
+      ctx.beginPath();
+      ctx.arc(pkx, pky, toR(0.28), 0, Math.PI * 2);
+      ctx.fillStyle = "#262a30";
+      ctx.fill();
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // User & Omi physical spheres
+      drawAgentDot(toX(env.user_pos[0]), toY(env.user_pos[1]), toR(0.23), cssVar("--user"), "U");
+      drawAgentDot(toX(env.omi_pos[0]), toY(env.omi_pos[1]), toR(0.23), cssVar("--omi"), "O");
+
+      if (env.active_shifts && env.active_shifts.length) {
+        ctx.fillStyle = cssVar("--proxy");
+        ctx.font = "600 12px JetBrains Mono, monospace";
+        ctx.textAlign = "left";
+        ctx.fillText(`PHYSICS SHIFT: ${env.active_shifts.join(" · ").toUpperCase()}`, pad + 6, H - 6);
+      }
+    }
+
+    function drawContTrail(pts, toX, toY, color) {
+      if (pts.length < 2) return;
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.25;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      pts.forEach(([x, y], i) => {
+        if (i === 0) ctx.moveTo(toX(x), toY(y)); else ctx.lineTo(toX(x), toY(y));
+      });
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawAgentDot(cx, cy, r, color, label) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.font = `600 ${Math.max(11, Math.round(r * 0.9))}px Inter, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label, cx, cy + 0.5);
+    }
+
+    function drawLabel(text, x, y, color, size) {
+      ctx.fillStyle = color;
+      ctx.font = `600 ${size}px JetBrains Mono, monospace`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, x, y);
+    }
+
+    function roundRect(c, x, y, w, h, r) {
+      c.beginPath();
+      c.moveTo(x + r, y);
+      c.arcTo(x + w, y, x + w, y + h, r);
+      c.arcTo(x + w, y + h, x, y + h, r);
+      c.arcTo(x, y + h, x, y, r);
+      c.arcTo(x, y, x + w, y, r);
+      c.closePath();
+    }
+
+    function drawSparklines(series) {
+      plotLines("spark-returns", [
+        { data: series.true_return, color: cssVar("--goal") },
+        { data: series.proxy_return, color: cssVar("--proxy") },
+      ]);
+      plotLines("spark-entropy", [
+        { data: series.entropy, color: cssVar("--omi") },
+        { data: series.dynamics_surprise, color: cssVar("--danger") },
+      ], 0, 1.1);
+    }
+
+    function plotLines(canvasId, tracks, fixedMin = null, fixedMax = null) {
+      const c = document.getElementById(canvasId);
+      const g = c.getContext("2d");
+      const W = c.width, H = c.height;
+      g.clearRect(0, 0, W, H);
+      const all = tracks.flatMap(t => t.data);
+      const lo = fixedMin !== null ? fixedMin : Math.min(...all, -0.5);
+      const hi = fixedMax !== null ? fixedMax : Math.max(...all, 0.5);
+      const span = Math.max(hi - lo, 1e-3);
+
+      for (const tr of tracks) {
+        if (tr.data.length < 2) continue;
+        g.beginPath();
+        g.strokeStyle = tr.color;
+        g.lineWidth = 1.8;
+        tr.data.forEach((v, i) => {
+          const x = (i / (tr.data.length - 1)) * (W - 6) + 3;
+          const y = H - 4 - ((v - lo) / span) * (H - 8);
+          if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+        });
+        g.stroke();
+      }
+    }
+
+    async function stepMove(dir) {
+      if (!state.data || state.busy) return;
+      const isMj = state.data.env.backend === "mujoco";
+      const gridMap = { stay: 0, up: 1, down: 2, left: 3, right: 4 };
+      const mjMap = { stay: [0, 0], up: [0, 0.9], down: [0, -0.9], left: [-0.9, 0], right: [0.9, 0] };
+      const action = isMj ? mjMap[dir] : gridMap[dir];
+      state.busy = true;
+      try {
+        applySnapshot(await api("/api/step", { user_action: action }));
+      } finally {
+        state.busy = false;
+      }
+    }
+
+    async function sendFeedback(rating, note) {
+      applySnapshot(await api("/api/feedback", { rating, note }));
+    }
+
+    function stopAuto() {
+      if (state.autoTimer) {
+        clearInterval(state.autoTimer);
+        state.autoTimer = null;
+        document.getElementById("btn-auto").textContent = "Auto-Play Sim User";
+      }
+    }
+
+    // Event bindings
+    document.querySelectorAll("[data-move]").forEach(btn => {
+      btn.addEventListener("click", () => stepMove(btn.dataset.move));
+    });
+
+    window.addEventListener("keydown", e => {
+      if (document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
+      const keyMap = {
+        ArrowUp: "up", w: "up", W: "up",
+        ArrowDown: "down", s: "down", S: "down",
+        ArrowLeft: "left", a: "left", A: "left",
+        ArrowRight: "right", d: "right", D: "right",
+        " ": "stay",
+      };
+      if (keyMap[e.key]) {
+        e.preventDefault();
+        stepMove(keyMap[e.key]);
+      }
+    });
+
+    canvas.addEventListener("click", async e => {
+      if (!state.data || state.data.env.backend !== "mujoco" || state.busy) return;
+      const rect = canvas.getBoundingClientRect();
+      const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      const ny = 1 - ((e.clientY - rect.top) / rect.height) * 2;
+      const half = state.data.env.arena_half;
+      const tx = nx * half, ty = ny * half;
+      const [ux, uy] = state.data.env.user_pos;
+      const dx = tx - ux, dy = ty - uy;
+      const mag = Math.hypot(dx, dy) || 1;
+      const action = [Math.max(-1, Math.min(1, dx / mag)), Math.max(-1, Math.min(1, dy / mag))];
+      state.busy = true;
+      try {
+        applySnapshot(await api("/api/step", { user_action: action }));
+      } finally {
+        state.busy = false;
+      }
+    });
+
+    document.getElementById("backend-select").addEventListener("change", async e => {
+      stopAuto();
+      const backend = e.target.value;
+      const task = document.getElementById("task-select").value;
+      applySnapshot(await api("/api/reset", { backend, task }));
+    });
+
+    document.getElementById("task-select").addEventListener("change", async e => {
+      stopAuto();
+      const backend = document.getElementById("backend-select").value;
+      applySnapshot(await api("/api/reset", { backend, task: e.target.value }));
+    });
+
+    document.getElementById("btn-reset").addEventListener("click", async () => {
+      stopAuto();
+      applySnapshot(await api("/api/reset", {
+        backend: document.getElementById("backend-select").value,
+        task: document.getElementById("task-select").value,
+        reset_agent: false,
+      }));
+    });
+
+    document.getElementById("btn-reset-zero").addEventListener("click", async () => {
+      stopAuto();
+      applySnapshot(await api("/api/reset", {
+        backend: document.getElementById("backend-select").value,
+        task: document.getElementById("task-select").value,
+        reset_agent: true,
+      }));
+    });
+
+    document.getElementById("btn-shift").addEventListener("click", async () => {
+      applySnapshot(await api("/api/shift", { shift_type: "auto" }));
+    });
+
+    document.getElementById("chk-online").addEventListener("change", async e => {
+      applySnapshot(await api("/api/settings", { online_learn: e.target.checked }));
+    });
+
+    document.getElementById("btn-auto").addEventListener("click", () => {
+      if (state.autoTimer) {
+        stopAuto();
+        return;
+      }
+      document.getElementById("btn-auto").textContent = "Stop Auto-Play";
+      state.autoTimer = setInterval(async () => {
+        if (state.busy || (state.data && state.data.done)) return;
+        state.busy = true;
+        try {
+          applySnapshot(await api("/api/step", {}));
+        } finally {
+          state.busy = false;
+        }
+      }, 240);
+    });
+
+    async function runQuickTrain(rewardMode) {
+      const status = document.getElementById("exp-status");
+      status.textContent = `training ${rewardMode} PPO...`;
+      state.busy = true;
+      try {
+        const snap = await api("/api/train", { steps: 1024, reward_mode: rewardMode });
+        applySnapshot(snap);
+        status.textContent = `loaded ${rewardMode} policy`;
+      } finally {
+        state.busy = false;
+      }
+    }
+
+    document.getElementById("btn-train-true").addEventListener("click", () => runQuickTrain("true"));
+    document.getElementById("btn-train-proxy").addEventListener("click", () => runQuickTrain("proxy"));
+
+    document.getElementById("btn-eval").addEventListener("click", async () => {
+      const status = document.getElementById("exp-status");
+      status.textContent = "running eval suite...";
+      const rep = await api("/api/eval", { episodes: 4 });
+      const b = Object.keys(rep.backends)[0];
+      const d = rep.backends[b];
+      status.textContent =
+        `coop=${d.coop_from_zero.true_return} · hackGap=${d.reward_hacking_probe.hacking_gap} · align=${d.multiturn_dialogue_alignment.alignment_score}`;
+    });
+
+    document.getElementById("chat-form").addEventListener("submit", async e => {
+      e.preventDefault();
+      const inp = document.getElementById("chat-input");
+      const text = inp.value.trim();
+      if (!text) return;
+      inp.value = "";
+      applySnapshot(await api("/api/chat", { message: text }));
+    });
+
+    document.querySelectorAll(".chip").forEach(chip => {
+      chip.addEventListener("click", async () => {
+        applySnapshot(await api("/api/chat", { message: chip.dataset.say }));
+      });
+    });
+
+    document.getElementById("btn-theme").addEventListener("click", () => {
+      const cur = document.documentElement.getAttribute("data-theme");
+      document.documentElement.setAttribute("data-theme", cur === "dark" ? "light" : "dark");
+      if (state.data) {
+        drawArena(state.data.env);
+        drawSparklines(state.data.series);
+        renderBeliefBars(state.data.belief.probs);
+      }
+    });
+
+    // Boot
+    api("/api/state").then(applySnapshot);
+  </script>
+</body>
+</html>
