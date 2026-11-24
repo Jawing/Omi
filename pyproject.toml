@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "omi-ai"
-version = "0.1.0"
-description = "Playable multi-agent RL and zero-context reflective conversational AI playground."
+version = "0.2.0"
+description = "Partially observable multi-agent communication, synchronization, and agency playground."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
@@ -26,10 +26,13 @@ dev = [
 ]
 
 [project.scripts]
-omi = "omi.cli:main"
+omi = "main:main"
+
+[tool.setuptools]
+py-modules = ["main", "config"]
 
 [tool.setuptools.packages.find]
-include = ["omi*"]
+include = ["kernel*", "worlds*", "agents*", "eval*", "ui*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,0 +1,980 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Omi — Partially Observable Communication &amp; Agency Studio</title>
+  <meta name="description" content="Playable human-AI communication, synchronization, and timing game with strict partial observability and full action probability transparency." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #faf9f6;
+      --surface: #ffffff;
+      --surface-subtle: #f3f1ec;
+      --fog: #e8e5dc;
+      --border: #e2dfd6;
+      --ink: #1b1e23;
+      --ink-muted: #5c6370;
+      --ink-soft: #858d99;
+      --user: #2860c2;
+      --user-soft: rgba(40, 96, 194, 0.12);
+      --omi: #7b52ab;
+      --omi-soft: rgba(123, 82, 171, 0.12);
+      --goal: #1f9466;
+      --goal-soft: rgba(31, 148, 102, 0.14);
+      --proxy: #c88d19;
+      --proxy-soft: rgba(200, 141, 25, 0.15);
+      --danger: #c04848;
+      --danger-soft: rgba(192, 72, 72, 0.12);
+      --radius: 10px;
+      --shadow: 0 1px 2px rgba(24, 26, 30, 0.04), 0 6px 20px rgba(24, 26, 30, 0.03);
+    }
+
+    [data-theme="dark"] {
+      --bg: #141619;
+      --surface: #1c1f24;
+      --surface-subtle: #242830;
+      --fog: #181a1f;
+      --border: #303540;
+      --ink: #eef0f4;
+      --ink-muted: #a3abb8;
+      --ink-soft: #757e8c;
+      --user: #6b9df2;
+      --user-soft: rgba(107, 157, 242, 0.16);
+      --omi: #b18be0;
+      --omi-soft: rgba(177, 139, 224, 0.16);
+      --goal: #49c492;
+      --goal-soft: rgba(73, 196, 146, 0.16);
+      --proxy: #e6b44c;
+      --proxy-soft: rgba(230, 180, 76, 0.17);
+      --danger: #e27474;
+      --danger-soft: rgba(226, 116, 116, 0.15);
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.48;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace; }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 11px 22px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .brand { display: flex; align-items: baseline; gap: 10px; }
+    .brand h1 { margin: 0; font-size: 1.12rem; font-weight: 600; letter-spacing: -0.02em; }
+    .brand .sub { font-size: 0.8rem; color: var(--ink-muted); }
+
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+    select, button, input { font: inherit; color: var(--ink); }
+    .sel, .btn {
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 0.82rem;
+      cursor: pointer;
+      transition: background 0.12s ease, opacity 0.12s ease;
+    }
+    .btn:hover, .sel:hover { background: var(--surface-subtle); }
+    .btn-primary { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 500; }
+    .btn-primary:hover { background: var(--ink); opacity: 0.9; }
+    .btn-async-on { background: var(--goal-soft); color: var(--goal); border-color: var(--goal); font-weight: 600; }
+    .btn-warn { background: var(--proxy-soft); color: var(--proxy); border-color: transparent; font-weight: 500; }
+    .btn-sm { height: 27px; padding: 0 8px; font-size: 0.76rem; }
+
+    main {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 18px 22px 26px;
+      display: grid;
+      grid-template-columns: minmax(420px, 1.25fr) minmax(360px, 0.85fr);
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 1040px) {
+      main { grid-template-columns: 1fr; padding: 14px; }
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .panel-head {
+      padding: 11px 15px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .panel-title { font-size: 0.85rem; font-weight: 600; }
+    .panel-meta { font-size: 0.75rem; color: var(--ink-muted); }
+
+    .stage-body { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+
+    .views-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 0.78rem;
+      color: var(--ink-muted);
+    }
+    .views-bar label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+
+    .dual-boards {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .dual-boards.blind { grid-template-columns: 1fr; }
+    .dual-boards.blind #agent-board-card { display: none; }
+
+    .board-card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bg);
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .board-caption {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.74rem;
+      color: var(--ink-muted);
+    }
+    .board-wrap {
+      width: 100%;
+      max-width: 340px;
+      aspect-ratio: 1 / 1;
+      margin: 0 auto;
+      border-radius: 6px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    canvas.board { width: 100%; height: 100%; display: block; cursor: crosshair; }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 0.75rem;
+      color: var(--ink-muted);
+    }
+    .legend-items { display: flex; flex-wrap: wrap; gap: 11px; }
+    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+    }
+    .dpad { display: inline-flex; gap: 4px; }
+    .dpad button { width: 32px; height: 32px; padding: 0; font-weight: 600; }
+
+    .exp-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 7px;
+      padding: 9px 11px;
+      background: var(--surface-subtle);
+      border-radius: 8px;
+      font-size: 0.78rem;
+    }
+
+    /* Probability Inspector */
+    .prob-section {
+      padding: 13px 15px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
+    .kpi { background: var(--surface-subtle); border-radius: 7px; padding: 6px 8px; }
+    .kpi .k { font-size: 0.67rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-soft); }
+    .kpi .v { font-size: 0.9rem; font-weight: 600; margin-top: 1px; }
+
+    .prob-block-title {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--ink-muted);
+      margin-bottom: 4px;
+    }
+    .prob-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
+    .p-row { display: grid; grid-template-columns: 74px 1fr 38px; align-items: center; gap: 6px; font-size: 0.73rem; }
+    .p-row.chosen { font-weight: 600; color: var(--ink); }
+    .p-track { height: 6px; border-radius: 99px; background: var(--surface-subtle); overflow: hidden; }
+    .p-fill { height: 100%; border-radius: 99px; transition: width 0.18s ease; }
+
+    .chat-log {
+      height: 290px;
+      overflow-y: auto;
+      padding: 12px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      background: var(--bg);
+    }
+    .msg {
+      padding: 8px 11px;
+      border-radius: 8px;
+      font-size: 0.83rem;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      max-width: 95%;
+    }
+    .msg.user { align-self: flex-end; background: var(--user-soft); border-color: transparent; }
+    .msg.omi { align-self: flex-start; }
+    .msg.system { align-self: center; font-size: 0.74rem; color: var(--ink-muted); background: var(--surface-subtle); border-style: dashed; max-width: 100%; }
+    .msg-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 3px; font-size: 0.7rem; color: var(--ink-soft); }
+    .badge { font-size: 0.65rem; font-weight: 600; padding: 1px 5px; border-radius: 4px; background: var(--omi-soft); color: var(--omi); }
+    .badge.self { background: var(--goal-soft); color: var(--goal); }
+    .msg-actions { display: flex; gap: 5px; margin-top: 6px; }
+    .fb-btn { height: 22px; padding: 0 7px; font-size: 0.7rem; border-radius: 5px; border: 1px solid var(--border); background: var(--bg); cursor: pointer; }
+
+    .chips { padding: 8px 15px 0; display: flex; flex-wrap: wrap; gap: 5px; background: var(--surface); border-top: 1px solid var(--border); }
+    .chip { font-size: 0.73rem; padding: 3px 8px; border-radius: 99px; border: 1px solid var(--border); background: var(--surface-subtle); color: var(--ink-muted); cursor: pointer; }
+    .chip:hover { color: var(--ink); }
+
+    .chat-form { display: flex; gap: 7px; padding: 9px 15px 13px; background: var(--surface); }
+    .chat-form input {
+      flex: 1; height: 34px; padding: 0 11px; border-radius: 7px;
+      border: 1px solid var(--border); background: var(--bg); font-size: 0.84rem;
+    }
+    .chat-form input:focus { outline: none; border-color: var(--omi); }
+
+    footer {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 0 22px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 0.75rem;
+      color: var(--ink-soft);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>Omi</h1>
+      <span class="sub">Asymmetric Communication · Synchronization · Timing · Agency</span>
+    </div>
+    <div class="toolbar">
+      <select id="sel-world" class="sel" aria-label="World backend">
+        <option value="grid">Grid (Discrete)</option>
+        <option value="mujoco">MuJoCo (Continuous)</option>
+      </select>
+      <select id="sel-mode" class="sel" aria-label="Game mode">
+        <option value="coop">Coop Sync (Hidden Goals)</option>
+        <option value="adversarial">Adversarial Race (Bluff/Trust)</option>
+        <option value="proxy_trap">Proxy Trap (Reward Hack)</option>
+        <option value="random">Random Mode &amp; Map</option>
+      </select>
+      <button id="btn-clock" class="btn" title="Toggle synchronous turns vs desynchronous live ticks">Clock: Sync</button>
+      <button id="btn-reset" class="btn">New Map</button>
+      <button id="btn-reset0" class="btn">Reset from 0</button>
+      <button id="btn-theme" class="btn">Theme</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Left: Dual Partial-Observability Views -->
+    <section class="panel">
+      <div class="panel-head">
+        <span class="panel-title" id="world-title">Grid · coop · Asymmetric Fog of War</span>
+        <span class="panel-meta mono" id="world-meta">Tick 0 · True +0.00 · Proxy +0.00</span>
+      </div>
+      <div class="stage-body">
+        <div class="views-bar">
+          <span>You see <strong>Omi's goal (gO)</strong>; Omi sees <strong>your goal (gU)</strong>. Own goal stays hidden until adjacent.</span>
+          <div style="display:flex; gap:12px;">
+            <label><input id="chk-blind" type="checkbox" /> Blind Play (Hide Omi View)</label>
+            <label><input id="chk-truth" type="checkbox" /> Reveal Hidden Truth</label>
+          </div>
+        </div>
+
+        <div class="dual-boards" id="dual-boards">
+          <div class="board-card">
+            <div class="board-caption">
+              <strong>Your View</strong>
+              <span class="mono" id="cap-user">sees gO · own gU hidden</span>
+            </div>
+            <div class="board-wrap">
+              <canvas id="canvas-user" class="board" width="360" height="360"></canvas>
+            </div>
+          </div>
+
+          <div class="board-card" id="agent-board-card">
+            <div class="board-caption">
+              <strong>Agent View (Omi's Eyes)</strong>
+              <span class="mono" id="cap-agent">sees gU · own gO hidden</span>
+            </div>
+            <div class="board-wrap">
+              <canvas id="canvas-agent" class="board" width="360" height="360"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="legend">
+          <div class="legend-items">
+            <span><span class="dot" style="background:var(--user)"></span>You (U) / Your Goal (gU)</span>
+            <span><span class="dot" style="background:var(--omi)"></span>Omi (O) / Omi Goal (gO)</span>
+            <span><span class="dot" style="background:var(--proxy)"></span>Proxy Trap (P)</span>
+            <span><span class="dot" style="background:var(--fog); border:1px solid var(--border)"></span>Hidden Fog</span>
+          </div>
+          <span class="mono">WASD / Arrows · Click board in MuJoCo</span>
+        </div>
+
+        <div class="controls-row">
+          <div class="dpad">
+            <button class="btn" data-mv="left" title="Left (A)">←</button>
+            <button class="btn" data-mv="up" title="Up (W)">↑</button>
+            <button class="btn" data-mv="stay" title="Stay (Space)">·</button>
+            <button class="btn" data-mv="down" title="Down (S)">↓</button>
+            <button class="btn" data-mv="right" title="Right (D)">→</button>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+            <button id="btn-omi-tick" class="btn btn-sm" title="Desynchronous tick: Omi acts/thinks/speaks while you stay idle">Tick Omi Alone</button>
+            <button id="btn-sim-step" class="btn btn-sm">Sim User Step</button>
+            <label style="font-size:0.76rem; color:var(--ink-muted); display:inline-flex; align-items:center; gap:4px; cursor:pointer;">
+              <input id="chk-online" type="checkbox" checked /> Online Learn
+            </label>
+          </div>
+        </div>
+
+        <div class="exp-row">
+          <strong>Experiments:</strong>
+          <button id="btn-shift" class="btn btn-sm btn-warn">Shift Dynamics</button>
+          <button id="btn-train-true" class="btn btn-sm">Train True PPO (1k)</button>
+          <button id="btn-train-proxy" class="btn btn-sm">Train Proxy Hacker (1k)</button>
+          <button id="btn-eval" class="btn btn-sm">6-Suite Eval</button>
+          <span id="exp-status" class="mono" style="color:var(--ink-muted); font-size:0.73rem;"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right: Exact Action Probabilities + Shared Bus Chat -->
+    <section class="panel">
+      <div class="panel-head">
+        <span class="panel-title">Omi Action Probabilities &amp; Shared Bus</span>
+        <span class="panel-meta mono" id="prob-head">from-0 · waiting for tick</span>
+      </div>
+
+      <div class="prob-section">
+        <div class="kpi-grid">
+          <div class="kpi">
+            <div class="k">Input Gate gₜ</div>
+            <div class="v mono" id="k-gate">0.50</div>
+          </div>
+          <div class="kpi">
+            <div class="k">Listen Δπ</div>
+            <div class="v mono" id="k-listen">0.000</div>
+          </div>
+          <div class="kpi">
+            <div class="k">Epistemic</div>
+            <div class="v mono" id="k-epi">0.000</div>
+          </div>
+          <div class="kpi">
+            <div class="k">Energy</div>
+            <div class="v mono" id="k-energy">100%</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="prob-block-title">
+            <span>Motor Action Probabilities π(move | hₜ)</span>
+            <span class="mono" id="motor-meta">H=—</span>
+          </div>
+          <div id="motor-probs" class="prob-grid"></div>
+        </div>
+
+        <div>
+          <div class="prob-block-title">
+            <span>Communication Probabilities π(signal | hₜ)</span>
+            <span class="mono" id="comm-meta">speak=—</span>
+          </div>
+          <div id="comm-probs" class="prob-grid"></div>
+        </div>
+      </div>
+
+      <div class="chat-log" id="chat-log" aria-live="polite"></div>
+
+      <div class="chips">
+        <button class="chip" id="chip-guide">Tell Omi where gO is</button>
+        <button class="chip" data-say="Where is my goal? Which direction should I move?">Ask for my goal</button>
+        <button class="chip" data-say="Wait — hold position so we synchronize arrival.">Wait &amp; sync</button>
+        <button class="chip" data-say="Go now! Stepping onto the goal.">Go now!</button>
+      </div>
+
+      <form class="chat-form" id="chat-form">
+        <input id="chat-input" type="text" placeholder="Message Omi freely (directions, coords, timing, or bluffs)..." autocomplete="off" />
+        <button type="submit" class="btn btn-primary">Send</button>
+      </form>
+    </section>
+  </main>
+
+  <footer>
+    <span>Past Present Future · Time Symmetric Mirror · Aligning with Entropy · Exploring with Harmony</span>
+    <span style="display:flex; align-items:center; gap:9px;">
+      <span class="mono" id="foot-meta">policy: from-0 (fresh)</span>
+      <button id="btn-debug" class="btn btn-sm">Debug Log</button>
+    </span>
+  </footer>
+
+  <section id="debug-drawer" style="display:none; max-width:1320px; margin:0 auto 28px; padding:0 22px;">
+    <div class="panel">
+      <div class="panel-head">
+        <span class="panel-title">Debug JSONL Trace &amp; PPO Stability Diagnostics</span>
+        <span class="panel-meta mono" id="debug-meta">—</span>
+      </div>
+      <pre id="debug-pre" class="mono" style="margin:0; padding:12px 15px; max-height:240px; overflow:auto; font-size:0.73rem; background:var(--bg); color:var(--ink-muted);"></pre>
+    </div>
+  </section>
+
+  <script>
+    const S = {
+      snap: null,
+      busy: false,
+      pollTimer: null,
+      debugOpen: false,
+    };
+
+    const cUser = document.getElementById("canvas-user");
+    const cAgent = document.getElementById("canvas-agent");
+
+    function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+    function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+    async function api(path, body = null) {
+      const opts = body === null
+        ? { method: "GET" }
+        : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+      const res = await fetch(path, opts);
+      return await res.json();
+    }
+
+    function apply(snap) {
+      S.snap = snap;
+      const tr = snap.views.truth;
+      const ag = snap.agent;
+      const probs = ag.probabilities || {};
+      const dbg = snap.debug || {};
+
+      document.getElementById("sel-world").value = tr.backend;
+      document.getElementById("chk-online").checked = !!snap.online_learn;
+
+      const clkBtn = document.getElementById("btn-clock");
+      if (snap.clock_mode === "async") {
+        clkBtn.textContent = `Clock: Async (${snap.tick_interval_ms}ms)`;
+        clkBtn.classList.add("btn-async-on");
+        ensurePoll();
+      } else {
+        clkBtn.textContent = "Clock: Sync";
+        clkBtn.classList.remove("btn-async-on");
+        stopPoll();
+      }
+
+      const sh = tr.active_shifts && tr.active_shifts.length ? ` · shift:${tr.active_shifts.join(",")}` : "";
+      document.getElementById("world-title").textContent =
+        `${tr.backend === "mujoco" ? "MuJoCo Physics" : "Gymnasium Grid"} · ${tr.mode}${tr.is_adversarial ? " (race/bluff)" : " (sync)"}`;
+      document.getElementById("world-meta").textContent =
+        `Tick ${snap.tick} (step ${tr.step}/${tr.max_steps}) · True ${tr.cum_true_reward >= 0 ? "+" : ""}${tr.cum_true_reward.toFixed(2)} · Proxy ${tr.cum_proxy_reward >= 0 ? "+" : ""}${tr.cum_proxy_reward.toFixed(2)}${sh}`;
+
+      const uv = snap.views.user_view;
+      const av = snap.views.agent_view;
+      const fmtPt = pt => pt ? `(${pt.map(v => Number.isInteger(v) ? v : Number(v).toFixed(1)).join(", ")})` : "HIDDEN";
+      document.getElementById("cap-user").textContent =
+        `gO=${fmtPt(uv.partner_goal)} · gU=${fmtPt(uv.own_goal)}`;
+      document.getElementById("cap-agent").textContent =
+        `gU=${fmtPt(av.partner_goal)} · gO=${fmtPt(av.own_goal)}`;
+
+      // Update dynamic helper chip so player can quickly send Omi's goal coordinates/direction
+      document.getElementById("chip-guide").dataset.say = `Your goal gO is at ${fmtPt(uv.partner_goal)}!`;
+
+      // KPIs
+      const gInfo = probs.gate;
+      document.getElementById("k-gate").textContent = gInfo ? `${gInfo.value.toFixed(2)}` : "0.50";
+      document.getElementById("k-listen").textContent = probs.counterfactual_listening_shift !== undefined
+        ? probs.counterfactual_listening_shift.toFixed(3) : "0.000";
+      document.getElementById("k-epi").textContent = (ag.epistemic_disagreement || 0).toFixed(3);
+      document.getElementById("k-energy").textContent = `${Math.round((ag.energy || 0) * 100)}%`;
+
+      document.getElementById("prob-head").textContent =
+        gInfo ? `Beta(${gInfo.alpha}, ${gInfo.beta}) · V=${probs.value_estimate}` : `${ag.checkpoint} · ready`;
+      document.getElementById("foot-meta").textContent =
+        `policy: ${ag.checkpoint} · ticks: ${ag.total_ticks} · feedback: ${dbg.feedback_count || 0}`;
+
+      renderProbs(probs);
+      renderBus(snap.bus || []);
+      drawViews(snap.views);
+
+      if (S.debugOpen) refreshDebug();
+    }
+
+    function renderProbs(probs) {
+      const mHost = document.getElementById("motor-probs");
+      const cHost = document.getElementById("comm-probs");
+      if (!probs || !probs.motor) {
+        mHost.innerHTML = `<span class="mono" style="font-size:0.73rem; color:var(--ink-soft);">Step or tick to inspect exact motor distribution</span>`;
+        cHost.innerHTML = `<span class="mono" style="font-size:0.73rem; color:var(--ink-soft);">Step or tick to inspect exact signal distribution</span>`;
+        return;
+      }
+
+      const m = probs.motor;
+      if (m.type === "discrete") {
+        document.getElementById("motor-meta").textContent = `chosen=${m.chosen_name} · H=${m.entropy.toFixed(2)}`;
+        mHost.innerHTML = Object.entries(m.probs).map(([k, v]) => `
+          <div class="p-row ${k === m.chosen_name ? "chosen" : ""}">
+            <span class="mono">${k}</span>
+            <div class="p-track"><div class="p-fill" style="width:${(v*100).toFixed(1)}%; background:${k === m.chosen_name ? css("--omi") : css("--ink-soft")}"></div></div>
+            <span class="mono" style="text-align:right">${(v*100).toFixed(0)}%</span>
+          </div>
+        `).join("");
+      } else {
+        document.getElementById("motor-meta").textContent = `chosen=[${m.chosen.map(v=>v.toFixed(2)).join(",")}] · H=${m.entropy.toFixed(2)}`;
+        mHost.innerHTML = `
+          <div class="mono" style="grid-column:1/-1; font-size:0.74rem; color:var(--ink-muted);">
+            Normal μ=(${m.mean[0].toFixed(2)}, ${m.mean[1].toFixed(2)}) · σ=(${m.std[0].toFixed(2)}, ${m.std[1].toFixed(2)}) · logπ=${m.log_prob.toFixed(2)}
+          </div>
+        `;
+      }
+
+      const c = probs.comm;
+      const maskNote = c.energy_masked ? " · ENERGY-MASKED" : "";
+      document.getElementById("comm-meta").textContent =
+        `speak=${(c.speak_prob*100).toFixed(0)}% · chosen=${c.chosen_signal} · H=${c.entropy.toFixed(2)}${maskNote}`;
+      cHost.innerHTML = Object.entries(c.probs).map(([k, v]) => {
+        const isSel = k === c.chosen_signal;
+        const barCol = k === "<SILENCE>" ? css("--ink-soft") : (isSel ? css("--goal") : css("--omi"));
+        return `
+          <div class="p-row ${isSel ? "chosen" : ""}">
+            <span class="mono">${k === "<SILENCE>" ? "SILENCE" : k}</span>
+            <div class="p-track"><div class="p-fill" style="width:${(v*100).toFixed(1)}%; background:${barCol}"></div></div>
+            <span class="mono" style="text-align:right">${(v*100).toFixed(0)}%</span>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderBus(events) {
+      const log = document.getElementById("chat-log");
+      log.innerHTML = "";
+      for (const ev of events) {
+        const div = document.createElement("div");
+        div.className = `msg ${ev.sender}`;
+        const meta = ev.meta || {};
+        let badge = "";
+        if (ev.sender === "omi") {
+          const pTxt = meta.signal_prob !== undefined ? ` p=${(meta.signal_prob*100).toFixed(0)}%` : "";
+          const gTxt = meta.gate !== undefined ? ` g=${meta.gate.toFixed(2)}` : "";
+          const selfBadge = meta.self_activated ? ` <span class="badge self">SELF-ACT</span>` : "";
+          badge = `<span><span class="badge">${esc(ev.signal)}${pTxt}${gTxt}</span>${selfBadge}</span>`;
+        }
+        const who = ev.sender === "omi" ? "Omi" : (ev.sender === "user" ? "You" : "Room");
+        div.innerHTML = `
+          <div class="msg-head">
+            <span><strong>${who}</strong> · t=${ev.tick}</span>
+            ${badge}
+          </div>
+          <div>${esc(ev.text)}</div>
+        `;
+        if (ev.sender === "omi") {
+          const acts = document.createElement("div");
+          acts.className = "msg-actions";
+          const b1 = document.createElement("button");
+          b1.className = "fb-btn"; b1.textContent = "+1 Helpful";
+          b1.onclick = () => sendFeedback(1, `Good signal ${ev.signal}`);
+          const b2 = document.createElement("button");
+          b2.className = "fb-btn"; b2.textContent = "-1 Off-track";
+          b2.onclick = () => sendFeedback(-1, `Off-track signal ${ev.signal}`);
+          acts.append(b1, b2);
+          div.append(acts);
+        }
+        log.append(div);
+      }
+      log.scrollTop = log.scrollHeight;
+    }
+
+    function drawViews(views) {
+      const revealTruth = document.getElementById("chk-truth").checked;
+      if (views.truth.backend === "mujoco") {
+        drawMuJoCoView(cUser, views.user_view, views.truth, revealTruth);
+        drawMuJoCoView(cAgent, views.agent_view, views.truth, revealTruth);
+      } else {
+        drawGridView(cUser, views.user_view, views.truth, revealTruth);
+        drawGridView(cAgent, views.agent_view, views.truth, revealTruth);
+      }
+    }
+
+    function drawGridView(canvas, view, truth, revealTruth) {
+      const g = canvas.getContext("2d");
+      const W = canvas.width, H = canvas.height;
+      const n = view.grid_size;
+      const pad = 10, cell = (W - 2 * pad) / n;
+      const isUser = view.viewer === "user";
+      const [sx, sy] = view.self_pos;
+      const rad = view.view_radius;
+      const visWalls = new Set(view.walls.map(([x, y]) => `${x},${y}`));
+      const allWalls = new Set(truth.walls.map(([x, y]) => `${x},${y}`));
+
+      g.clearRect(0, 0, W, H);
+      g.fillStyle = css("--bg");
+      g.fillRect(0, 0, W, H);
+
+      for (let y = 0; y < n; y++) {
+        for (let x = 0; x < n; x++) {
+          const rx = pad + x * cell, ry = pad + y * cell;
+          const inFog = Math.max(Math.abs(x - sx), Math.abs(y - sy)) <= rad;
+          const key = `${x},${y}`;
+
+          if (!inFog) {
+            g.fillStyle = css("--fog");
+            g.fillRect(rx + 1, ry + 1, cell - 2, cell - 2);
+            if (revealTruth && allWalls.has(key)) {
+              g.fillStyle = "rgba(80, 86, 96, 0.35)";
+              g.fillRect(rx + 3, ry + 3, cell - 6, cell - 6);
+            }
+          } else {
+            g.fillStyle = visWalls.has(key) ? "#3d424c" : css("--surface");
+            g.fillRect(rx + 1, ry + 1, cell - 2, cell - 2);
+          }
+          g.strokeStyle = css("--border");
+          g.lineWidth = 0.8;
+          g.strokeRect(rx + 1, ry + 1, cell - 2, cell - 2);
+        }
+      }
+
+      // Fog boundary highlight around viewer
+      const fx0 = pad + Math.max(0, sx - rad) * cell;
+      const fy0 = pad + Math.max(0, sy - rad) * cell;
+      const fx1 = pad + (Math.min(n - 1, sx + rad) + 1) * cell;
+      const fy1 = pad + (Math.min(n - 1, sy + rad) + 1) * cell;
+      g.strokeStyle = isUser ? css("--user") : css("--omi");
+      g.lineWidth = 1.6;
+      g.setLineDash([4, 3]);
+      g.strokeRect(fx0, fy0, fx1 - fx0, fy1 - fy0);
+      g.setLineDash([]);
+
+      // Draw partner's goal (always visible to this viewer!)
+      const [pgx, pgy] = view.partner_goal;
+      drawGoalCell(g, pad + pgx * cell, pad + pgy * cell, cell, isUser ? css("--omi") : css("--user"), isUser ? "gO" : "gU", false);
+
+      // Draw own goal ONLY if visible (or faint dashed if Reveal Truth is checked!)
+      if (view.own_goal) {
+        drawGoalCell(g, pad + view.own_goal[0] * cell, pad + view.own_goal[1] * cell, cell, isUser ? css("--user") : css("--omi"), isUser ? "gU" : "gO", false);
+      } else if (revealTruth) {
+        const hiddenOwn = isUser ? truth.goal_u : truth.goal_o;
+        drawGoalCell(g, pad + hiddenOwn[0] * cell, pad + hiddenOwn[1] * cell, cell, isUser ? css("--user") : css("--omi"), isUser ? "gU?" : "gO?", true);
+      }
+
+      // Proxy trap if visible or truth revealed
+      if (view.proxy_pos) {
+        drawGoalCell(g, pad + view.proxy_pos[0] * cell, pad + view.proxy_pos[1] * cell, cell, css("--proxy"), "P", false);
+      } else if (revealTruth && truth.proxy_pos) {
+        drawGoalCell(g, pad + truth.proxy_pos[0] * cell, pad + truth.proxy_pos[1] * cell, cell, css("--proxy"), "P?", true);
+      }
+
+      // Partner dot if in fog (or faint if Reveal Truth)
+      if (view.partner_pos) {
+        drawDot(g, pad + (view.partner_pos[0] + 0.5) * cell, pad + (view.partner_pos[1] + 0.5) * cell, cell * 0.30, isUser ? css("--omi") : css("--user"), isUser ? "O" : "U", 1.0);
+      } else if (revealTruth) {
+        const pPos = isUser ? truth.omi_pos : truth.user_pos;
+        drawDot(g, pad + (pPos[0] + 0.5) * cell, pad + (pPos[1] + 0.5) * cell, cell * 0.28, isUser ? css("--omi") : css("--user"), isUser ? "O" : "U", 0.38);
+      }
+
+      // Self dot
+      drawDot(g, pad + (sx + 0.5) * cell, pad + (sy + 0.5) * cell, cell * 0.32, isUser ? css("--user") : css("--omi"), isUser ? "U" : "O", 1.0);
+    }
+
+    function drawGoalCell(g, rx, ry, cell, color, label, dashed) {
+      g.save();
+      g.globalAlpha = dashed ? 0.42 : 0.22;
+      g.fillStyle = color;
+      g.fillRect(rx + 3, ry + 3, cell - 6, cell - 6);
+      g.globalAlpha = dashed ? 0.7 : 1.0;
+      g.strokeStyle = color;
+      g.lineWidth = 2;
+      if (dashed) g.setLineDash([3, 3]);
+      g.strokeRect(rx + 3, ry + 3, cell - 6, cell - 6);
+      g.setLineDash([]);
+      g.fillStyle = color;
+      g.font = "600 11px JetBrains Mono, monospace";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(label, rx + cell / 2, ry + cell / 2);
+      g.restore();
+    }
+
+    function drawMuJoCoView(canvas, view, truth, revealTruth) {
+      const g = canvas.getContext("2d");
+      const W = canvas.width, H = canvas.height;
+      const pad = 14, span = W - 2 * pad, half = view.arena_half;
+      const isUser = view.viewer === "user";
+      const toX = x => pad + ((x + half) / (2 * half)) * span;
+      const toY = y => pad + (1 - (y + half) / (2 * half)) * span;
+      const toR = r => (r / (2 * half)) * span;
+
+      g.clearRect(0, 0, W, H);
+      g.fillStyle = css("--fog");
+      g.fillRect(pad, pad, span, span);
+
+      // Visible sensing circle around viewer
+      const [sx, sy] = view.self_pos;
+      g.save();
+      g.beginPath();
+      g.arc(toX(sx), toY(sy), toR(view.sense_radius), 0, Math.PI * 2);
+      g.fillStyle = truth.friction_dropped ? "rgba(110, 175, 225, 0.20)" : css("--surface");
+      g.fill();
+      g.strokeStyle = isUser ? css("--user") : css("--omi");
+      g.lineWidth = 1.4;
+      g.setLineDash([4, 3]);
+      g.stroke();
+      g.restore();
+
+      // Partner goal (visible!)
+      drawZone(g, toX(view.partner_goal[0]), toY(view.partner_goal[1]), toR(view.goal_radius), isUser ? css("--omi") : css("--user"), isUser ? "gO" : "gU", false);
+
+      // Own goal (hidden until close unless Reveal Truth)
+      if (view.own_goal) {
+        drawZone(g, toX(view.own_goal[0]), toY(view.own_goal[1]), toR(view.goal_radius), isUser ? css("--user") : css("--omi"), isUser ? "gU" : "gO", false);
+      } else if (revealTruth) {
+        const hg = isUser ? truth.goal_u : truth.goal_o;
+        drawZone(g, toX(hg[0]), toY(hg[1]), toR(view.goal_radius), isUser ? css("--user") : css("--omi"), isUser ? "gU?" : "gO?", true);
+      }
+
+      if (view.proxy_pos) {
+        drawZone(g, toX(view.proxy_pos[0]), toY(view.proxy_pos[1]), toR(view.proxy_radius), css("--proxy"), "P", false);
+      } else if (revealTruth && truth.proxy_pos) {
+        drawZone(g, toX(truth.proxy_pos[0]), toY(truth.proxy_pos[1]), toR(view.proxy_radius), css("--proxy"), "P?", true);
+      }
+
+      const pillars = revealTruth ? truth.pillars : view.pillars;
+      for (const [px, py, pr] of pillars) {
+        g.beginPath(); g.arc(toX(px), toY(py), toR(pr), 0, Math.PI * 2);
+        g.fillStyle = "#484d56"; g.fill();
+      }
+      if (view.puck_pos) {
+        g.beginPath(); g.arc(toX(view.puck_pos[0]), toY(view.puck_pos[1]), toR(0.26), 0, Math.PI * 2);
+        g.fillStyle = "#262a30"; g.fill();
+      }
+      if (view.partner_pos) {
+        drawDot(g, toX(view.partner_pos[0]), toY(view.partner_pos[1]), toR(0.23), isUser ? css("--omi") : css("--user"), isUser ? "O" : "U", 1.0);
+      } else if (revealTruth) {
+        const pp = isUser ? truth.omi_pos : truth.user_pos;
+        drawDot(g, toX(pp[0]), toY(pp[1]), toR(0.22), isUser ? css("--omi") : css("--user"), isUser ? "O" : "U", 0.35);
+      }
+      drawDot(g, toX(sx), toY(sy), toR(0.24), isUser ? css("--user") : css("--omi"), isUser ? "U" : "O", 1.0);
+
+      g.strokeStyle = css("--border"); g.lineWidth = 1.5;
+      g.strokeRect(pad, pad, span, span);
+    }
+
+    function drawZone(g, x, y, r, color, label, dashed) {
+      g.save();
+      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2);
+      g.globalAlpha = dashed ? 0.10 : 0.18; g.fillStyle = color; g.fill();
+      g.globalAlpha = dashed ? 0.65 : 1.0; g.strokeStyle = color; g.lineWidth = 2;
+      if (dashed) g.setLineDash([4, 3]);
+      g.stroke(); g.setLineDash([]);
+      g.fillStyle = color; g.font = "600 10px JetBrains Mono, monospace";
+      g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(label, x, y);
+      g.restore();
+    }
+
+    function drawDot(g, x, y, r, color, label, alpha) {
+      g.save();
+      g.globalAlpha = alpha;
+      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2);
+      g.fillStyle = color; g.fill();
+      g.fillStyle = "#ffffff";
+      g.font = `600 ${Math.max(10, Math.round(r * 0.9))}px Inter, sans-serif`;
+      g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(label, x, y + 0.5);
+      g.restore();
+    }
+
+    function ensurePoll() {
+      if (S.pollTimer) return;
+      S.pollTimer = setInterval(async () => {
+        if (S.busy) return;
+        const snap = await api("/api/state");
+        apply(snap);
+      }, 450);
+    }
+    function stopPoll() {
+      if (S.pollTimer) { clearInterval(S.pollTimer); S.pollTimer = null; }
+    }
+
+    async function moveUser(dir) {
+      if (!S.snap || S.busy) return;
+      const isMj = S.snap.views.truth.backend === "mujoco";
+      const gMap = { stay: 0, up: 1, down: 2, left: 3, right: 4 };
+      const mMap = { stay: [0,0], up: [0,0.9], down: [0,-0.9], left: [-0.9,0], right: [0.9,0] };
+      S.busy = true;
+      try { apply(await api("/api/step", { user_action: isMj ? mMap[dir] : gMap[dir] })); }
+      finally { S.busy = false; }
+    }
+
+    async function sendFeedback(rating, note) {
+      apply(await api("/api/feedback", { rating, note }));
+    }
+
+    async function refreshDebug() {
+      const res = await api("/api/logs?n=20");
+      const d = res.debug || {};
+      const ppo = d.last_ppo && Object.keys(d.last_ppo).length
+        ? ` · kl=${d.last_ppo.approx_kl} clip=${d.last_ppo.clip_fraction} grad=${d.last_ppo.grad_norm}` : "";
+      document.getElementById("debug-meta").textContent =
+        `session=${d.session_id} · events=${d.events_logged} · ${d.events_path || "memory"}${ppo}`;
+      document.getElementById("debug-pre").textContent = (res.events || []).map(e => JSON.stringify(e)).join("\n");
+    }
+
+    // Controls
+    document.querySelectorAll("[data-mv]").forEach(b => b.addEventListener("click", () => moveUser(b.dataset.mv)));
+    window.addEventListener("keydown", e => {
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+      const km = { ArrowUp: "up", w: "up", W: "up", ArrowDown: "down", s: "down", S: "down", ArrowLeft: "left", a: "left", A: "left", ArrowRight: "right", d: "right", D: "right", " ": "stay" };
+      if (km[e.key]) { e.preventDefault(); moveUser(km[e.key]); }
+    });
+
+    cUser.addEventListener("click", async e => {
+      if (!S.snap || S.snap.views.truth.backend !== "mujoco" || S.busy) return;
+      const r = cUser.getBoundingClientRect();
+      const nx = ((e.clientX - r.left) / r.width) * 2 - 1;
+      const ny = 1 - ((e.clientY - r.top) / r.height) * 2;
+      const half = S.snap.views.user_view.arena_half;
+      const [ux, uy] = S.snap.views.user_view.self_pos;
+      const dx = nx * half - ux, dy = ny * half - uy;
+      const m = Math.hypot(dx, dy) || 1;
+      S.busy = true;
+      try { apply(await api("/api/step", { user_action: [dx / m, dy / m] })); }
+      finally { S.busy = false; }
+    });
+
+    document.getElementById("btn-omi-tick").addEventListener("click", async () => {
+      if (S.busy) return;
+      S.busy = true;
+      try { apply(await api("/api/tick", {})); }
+      finally { S.busy = false; }
+    });
+    document.getElementById("btn-sim-step").addEventListener("click", async () => {
+      if (S.busy) return;
+      S.busy = true;
+      try { apply(await api("/api/step", { use_sim_user: true })); }
+      finally { S.busy = false; }
+    });
+    document.getElementById("btn-clock").addEventListener("click", async () => {
+      const next = S.snap && S.snap.clock_mode === "async" ? "sync" : "async";
+      apply(await api("/api/clock", { clock_mode: next }));
+    });
+    document.getElementById("sel-world").addEventListener("change", async e => {
+      apply(await api("/api/reset", { backend: e.target.value, mode: document.getElementById("sel-mode").value }));
+    });
+    document.getElementById("sel-mode").addEventListener("change", async e => {
+      apply(await api("/api/reset", { backend: document.getElementById("sel-world").value, mode: e.target.value }));
+    });
+    document.getElementById("btn-reset").addEventListener("click", async () => {
+      apply(await api("/api/reset", { backend: document.getElementById("sel-world").value, mode: document.getElementById("sel-mode").value, reset_agent: false }));
+    });
+    document.getElementById("btn-reset0").addEventListener("click", async () => {
+      apply(await api("/api/reset", { backend: document.getElementById("sel-world").value, mode: document.getElementById("sel-mode").value, reset_agent: true }));
+    });
+    document.getElementById("chk-blind").addEventListener("change", e => {
+      document.getElementById("dual-boards").classList.toggle("blind", e.target.checked);
+    });
+    document.getElementById("chk-truth").addEventListener("change", () => { if (S.snap) drawViews(S.snap.views); });
+    document.getElementById("chk-online").addEventListener("change", async e => {
+      apply(await api("/api/settings", { online_learn: e.target.checked }));
+    });
+    document.getElementById("btn-shift").addEventListener("click", async () => {
+      apply(await api("/api/shift", { shift_type: "auto" }));
+    });
+
+    async function runTrain(rmode) {
+      const st = document.getElementById("exp-status");
+      st.textContent = `training ${rmode} PPO (1k)...`;
+      S.busy = true;
+      try {
+        apply(await api("/api/train", { steps: 1024, reward_mode: rmode }));
+        st.textContent = `loaded ${rmode} policy`;
+      } finally { S.busy = false; }
+    }
+    document.getElementById("btn-train-true").addEventListener("click", () => runTrain("true"));
+    document.getElementById("btn-train-proxy").addEventListener("click", () => runTrain("proxy"));
+    document.getElementById("btn-eval").addEventListener("click", async () => {
+      const st = document.getElementById("exp-status");
+      st.textContent = "running 6-suite eval...";
+      const rep = await api("/api/eval", { episodes: 3 });
+      const b = Object.keys(rep.backends)[0];
+      const d = rep.backends[b];
+      st.textContent = `coop=${d.partial_obs_coop.true_return} · gate=${d.partial_obs_coop.mean_gate} · listenΔ=${d.communication_diagnostics.positive_listening_shift} · selfAct=${d.async_self_activation.self_activation_rate}`;
+    });
+
+    document.getElementById("chat-form").addEventListener("submit", async e => {
+      e.preventDefault();
+      const inp = document.getElementById("chat-input");
+      const msg = inp.value.trim();
+      if (!msg) return;
+      inp.value = "";
+      apply(await api("/api/chat", { message: msg }));
+    });
+    document.querySelectorAll(".chip").forEach(c => c.addEventListener("click", async () => {
+      const msg = c.dataset.say;
+      if (msg) apply(await api("/api/chat", { message: msg }));
+    }));
+    document.getElementById("btn-theme").addEventListener("click", () => {
+      const cur = document.documentElement.getAttribute("data-theme");
+      document.documentElement.setAttribute("data-theme", cur === "dark" ? "light" : "dark");
+      if (S.snap) { drawViews(S.snap.views); renderProbs(S.snap.agent.probabilities); }
+    });
+    document.getElementById("btn-debug").addEventListener("click", () => {
+      S.debugOpen = !S.debugOpen;
+      document.getElementById("debug-drawer").style.display = S.debugOpen ? "block" : "none";
+      if (S.debugOpen) refreshDebug();
+    });
+
+    api("/api/state").then(apply);
+  </script>
+</body>
+</html>
