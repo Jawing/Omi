@@ -1,4 +1,4 @@
-"""Symmetric Spatial Acoustic Field: per-peer slots, continuous loudness (whisper->shout) & pointing rays."""
+"""Unlabeled Continuous Perturbation Field: lingering spatial waves, interference & per-peer sensory slots."""
 
 from __future__ import annotations
 
@@ -13,52 +13,50 @@ import numpy as np
 
 
 @dataclass
-class BusEvent:
-    """Single spatial ripple carrying symbol, continuous pointing ray, loudness & optional text timbre."""
+class WaveEvent:
+    """Single unlabeled perturbation radiating through the continuous medium."""
 
     tick: int
-    sender: str  # "A" | "B" | "C" | "system" | "vault"
-    text: str
-    signal: str = "<MESSAGE>"
-    point_vec: list[float] = field(default_factory=lambda: [0.0, 0.0])
-    loudness: float = 0.65
+    sender: str  # "A" | "B" | "C" | "field" | "system"
+    amp: float = 0.0
+    wave: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0, 0.0])
     origin: list[float] | None = None
-    ttl: int = 3
-    max_ttl: int = 3
-    radius: float = 7.2
-    slot_vec: list[float] = field(default_factory=list)
+    ttl: int = 6
+    max_ttl: int = 6
+    radius: float = 1.2
+    note: str = ""
     ts: float = field(default_factory=lambda: round(time.time(), 4))
     meta: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        d = asdict(self)
-        d.pop("slot_vec", None)
-        return d
+        return asdict(self)
 
 
-class SharedBus:
-    """Thread-safe spatial acoustic field with per-peer slots, decaying ripples & whisper-to-shout radius.
+class SharedField:
+    """Thread-safe continuous perturbation field with zero predefined vocabulary.
 
-    Design for general, symmetric communication across N=2 and N=3:
-      - Every spoken ripple carries an 8-dim carrier vector ``slot_vec``, a continuous
-        ``point_vec`` in ``[-1, 1]^2``, and continuous ``loudness`` in ``[0, 1]`` mapping
-        linearly to ``radius in [r_min, r_max]`` (private whisper vs. map-wide shout).
-      - ``perceive_for(seat, listener_pos)`` returns a fixed **16-dim (2 x 8) per-peer tensor**
-        aligned to ``peer_slots(seat)`` so the agent's 2-channel Beta Attention Gate
-        ``g_t = (g_0, g_1)`` can independently tune into one peer while muting a bluffer!
+    Every emitted wave carries:
+      - ``amp in [0, 1]``: presence / intensity (maps smoothly to spatial reach ``r_min..r_max``).
+      - ``wave in [-1, 1]^4``: unlabeled continuous signature (phase, harmonic texture, lean).
+    ``perceive_for(seat, pos)`` returns:
+      - strongest audible ``WaveEvent`` (or ``None`` if silent/out-of-range),
+      - a fixed ``(peer_slots * 6)`` = 12-dim tensor where each peer slot holds
+        ``[w0, w1, w2, w3, rel_dx, rel_dy]`` weighted by temporal & spatial decay,
+      - unit direction ``(hear_dx, hear_dy)`` pointing toward the strongest perceived wave.
     """
 
     def __init__(
         self,
-        slot_dim: int = 8,
+        wave_dim: int = 4,
         peer_slots: int = 2,
         seats: tuple[str, ...] = ("A", "B"),
-        ripple_ttl: int = 3,
-        r_min: float = 3.0,
-        r_max: float = 9.5,
+        ripple_ttl: int = 6,
+        r_min: float = 0.45,
+        r_max: float = 2.40,
         max_history: int = 120,
     ) -> None:
-        self.slot_dim = int(slot_dim)
+        self.wave_dim = int(wave_dim)
+        self.slot_dim = self.wave_dim + 2
         self.peer_slots = int(peer_slots)
         self.msg_dim = self.slot_dim * self.peer_slots
         self.seats = tuple(seats)
@@ -66,25 +64,30 @@ class SharedBus:
         self.r_min = float(r_min)
         self.r_max = float(r_max)
         self._lock = threading.Lock()
-        self._history: deque[BusEvent] = deque(maxlen=max_history)
-        self._ripples: list[BusEvent] = []
+        self._history: deque[WaveEvent] = deque(maxlen=max_history)
+        self._waves: list[WaveEvent] = []
         self.tick: int = 0
         self.silent_ticks: int = 0
         self.silent_since: dict[str, int] = {s: 0 for s in self.seats}
 
     def peer_order(self, seat: str) -> list[str]:
-        """Deterministic cyclic ordering of OTHER seats (up to ``peer_slots``)."""
         if seat not in self.seats:
             return [s for s in self.seats if s != seat][: self.peer_slots]
         idx = self.seats.index(seat)
         n = len(self.seats)
         return [self.seats[(idx + k) % n] for k in range(1, n)][: self.peer_slots]
 
-    def radius_for_loudness(self, loudness: float) -> float:
-        a = max(0.0, min(1.0, float(loudness)))
+    def radius_for_amp(self, amp: float) -> float:
+        a = max(0.0, min(1.0, float(amp)))
         return self.r_min + a * (self.r_max - self.r_min)
 
-    def reset(self, seats: tuple[str, ...] | None = None, *, r_min: float | None = None, r_max: float | None = None) -> None:
+    def reset(
+        self,
+        seats: tuple[str, ...] | None = None,
+        *,
+        r_min: float | None = None,
+        r_max: float | None = None,
+    ) -> None:
         with self._lock:
             if seats is not None:
                 self.seats = tuple(seats)
@@ -93,53 +96,48 @@ class SharedBus:
             if r_max is not None:
                 self.r_max = float(r_max)
             self._history.clear()
-            self._ripples.clear()
+            self._waves.clear()
             self.tick = 0
             self.silent_ticks = 0
             self.silent_since = {s: 0 for s in self.seats}
 
-    def publish(
+    def emit(
         self,
         *,
         sender: str,
-        text: str,
-        signal: str = "<MESSAGE>",
-        point_vec: tuple[float, float] | list[float] | np.ndarray = (0.0, 0.0),
-        loudness: float = 0.65,
+        amp: float = 0.0,
+        wave: tuple[float, ...] | list[float] | np.ndarray | None = None,
         origin: tuple[float, float] | list[float] | np.ndarray | None = None,
-        slot_vec: np.ndarray | list[float] | None = None,
         radius: float | None = None,
         ttl: int | None = None,
+        note: str = "",
         meta: dict[str, Any] | None = None,
-    ) -> BusEvent:
-        sv = (
-            np.asarray(slot_vec, dtype=np.float32).tolist()
-            if slot_vec is not None
-            else [0.0] * self.slot_dim
-        )
-        pv = [round(float(np.clip(point_vec[0], -1.0, 1.0)), 3), round(float(np.clip(point_vec[1], -1.0, 1.0)), 3)]
-        loud = round(max(0.0, min(1.0, float(loudness))), 3)
+    ) -> WaveEvent:
+        w_arr = np.zeros(self.wave_dim, dtype=np.float32)
+        if wave is not None:
+            raw = np.asarray(wave, dtype=np.float32).reshape(-1)
+            k = min(self.wave_dim, raw.shape[0])
+            w_arr[:k] = np.clip(raw[:k], -1.0, 1.0)
+        a = round(max(0.0, min(1.0, float(amp))), 3)
         orig = [round(float(origin[0]), 3), round(float(origin[1]), 3)] if origin is not None else None
         r_ttl = max(1, int(ttl if ttl is not None else self.ripple_ttl))
-        rad = round(float(radius if radius is not None else self.radius_for_loudness(loud)), 3)
+        rad = round(float(radius if radius is not None else self.radius_for_amp(a)), 3)
         with self._lock:
-            ev = BusEvent(
+            ev = WaveEvent(
                 tick=self.tick,
                 sender=sender,
-                text=text,
-                signal=signal,
-                point_vec=pv,
-                loudness=loud,
+                amp=a,
+                wave=[round(float(v), 3) for v in w_arr.tolist()],
                 origin=orig,
                 ttl=r_ttl,
                 max_ttl=r_ttl,
                 radius=rad,
-                slot_vec=sv,
+                note=note,
                 meta=meta or {},
             )
             self._history.append(ev)
-            if sender != "system" and signal != "<SILENCE>":
-                self._ripples.append(ev)
+            if sender != "system" and a >= 0.05:
+                self._waves.append(ev)
                 if sender in self.silent_since:
                     self.silent_since[sender] = 0
                 self.silent_ticks = 0
@@ -149,31 +147,26 @@ class SharedBus:
         self,
         seat: str,
         listener_pos: tuple[float, float] | list[float] | np.ndarray,
-    ) -> tuple[BusEvent | None, np.ndarray, tuple[float, float]]:
-        """Return ``(strongest_event, per_peer_16d_vec, strongest_hear_dir_xy)`` for ``seat``.
-
-        Slot 0 (dims ``0..7``) carries ripples from cyclic peer 0; slot 1 (dims ``8..15``)
-        carries ripples from cyclic peer 1 (always zeros in N=2).
-        """
+    ) -> tuple[WaveEvent | None, np.ndarray, tuple[float, float]]:
+        """Perceive active spatial waves into ``(strongest, peer_slots_12d, hear_dir_xy)``."""
         lx, ly = float(listener_pos[0]), float(listener_pos[1])
         peers = self.peer_order(seat)
         peer_to_slot = {p: i for i, p in enumerate(peers)}
 
         with self._lock:
             out = np.zeros(self.msg_dim, dtype=np.float32)
-            slot_best_w = [0.0] * self.peer_slots
-            strongest: BusEvent | None = None
+            slot_w = [0.0] * self.peer_slots
+            strongest: WaveEvent | None = None
             best_w = 0.0
             best_dir = (0.0, 0.0)
 
-            for r in self._ripples:
-                if r.sender == seat or r.ttl <= 0:
+            for r in self._waves:
+                if r.sender == seat or r.ttl <= 0 or r.amp < 0.05:
                     continue
-                slot_idx = peer_to_slot.get(r.sender)
-                if slot_idx is None:
-                    # Non-seat world resonance ripples (e.g. warm Vault pulse) enter slot 0 softly
-                    if r.sender == "vault":
-                        slot_idx = 0
+                si = peer_to_slot.get(r.sender)
+                if si is None:
+                    if r.sender == "field":
+                        si = 0
                     else:
                         continue
 
@@ -183,63 +176,73 @@ class SharedBus:
                     dist = math.hypot(dx, dy)
                     if dist > r.radius:
                         continue
-                    spatial_w = max(0.25, 1.0 - 0.60 * (dist / max(r.radius, 1e-5)))
+                    ux, uy = (dx / dist, dy / dist) if dist > 1e-5 else (0.0, 0.0)
+                    spatial_w = max(0.20, 1.0 - 0.65 * (dist / max(r.radius, 1e-5)))
                 else:
-                    dx = dy = dist = 0.0
-                    spatial_w = 1.0
+                    ux, uy, spatial_w = 0.0, 0.0, 1.0
 
                 decay_w = float(r.ttl) / max(1.0, float(r.max_ttl))
-                w = decay_w * spatial_w
-                vec = np.asarray(r.slot_vec, dtype=np.float32)
-                if vec.shape[0] == self.slot_dim and w >= slot_best_w[slot_idx]:
-                    slot_best_w[slot_idx] = w
-                    off = slot_idx * self.slot_dim
-                    out[off : off + self.slot_dim] = (vec * min(1.0, w)).astype(np.float32)
+                w = decay_w * spatial_w * r.amp
+                if w > 1e-5:
+                    # Superpose waves smoothly inside each peer slot (true wave interference!)
+                    off = si * self.slot_dim
+                    wv = np.asarray(r.wave, dtype=np.float32)
+                    out[off : off + self.wave_dim] += w * wv
+                    out[off + self.wave_dim] += w * ux
+                    out[off + self.wave_dim + 1] += w * uy
+                    slot_w[si] += w
 
                 if w >= best_w:
                     best_w = w
                     strongest = r
-                    best_dir = (dx / dist, dy / dist) if dist > 1e-5 else (0.0, 0.0)
+                    best_dir = (ux, uy)
 
+            # Soft-saturate superposed slots smoothly into [-1, 1]
+            out = np.tanh(out).astype(np.float32)
             return strongest, out, best_dir
 
-    def active_ripples(self) -> list[dict[str, Any]]:
-        """Active visual ripples (including continuous pointing ray & loudness radius) for canvas."""
+    def active_waves(self) -> list[dict[str, Any]]:
+        """Active waves for smooth harmonic rendering on canvas."""
         with self._lock:
             return [
                 {
                     "sender": r.sender,
-                    "signal": r.signal,
-                    "point_vec": r.point_vec,
-                    "loudness": r.loudness,
+                    "amp": r.amp,
+                    "wave": r.wave,
                     "origin": r.origin,
                     "ttl": r.ttl,
                     "max_ttl": r.max_ttl,
                     "radius": r.radius,
                     "strength": round(r.ttl / max(1, r.max_ttl), 3),
+                    "note": r.note,
                 }
-                for r in self._ripples
+                for r in self._waves
                 if r.ttl > 0 and r.origin is not None
             ]
 
-    def advance_tick(self, spoke_seats: set[str] | None = None) -> int:
-        spoke = spoke_seats or set()
+    def advance_tick(self, emitted_seats: set[str] | None = None) -> int:
+        emitted = emitted_seats or set()
         with self._lock:
             self.tick += 1
             for s in self.seats:
-                self.silent_since[s] = 0 if s in spoke else self.silent_since.get(s, 0) + 1
-            if spoke:
+                self.silent_since[s] = 0 if s in emitted else self.silent_since.get(s, 0) + 1
+            if emitted:
                 self.silent_ticks = 0
             else:
                 self.silent_ticks += 1
-            kept: list[BusEvent] = []
-            for r in self._ripples:
+            kept: list[WaveEvent] = []
+            for r in self._waves:
                 r.ttl -= 1
                 if r.ttl > 0:
                     kept.append(r)
-            self._ripples = kept
+            self._waves = kept
             return self.tick
 
     def recent(self, n: int = 40) -> list[dict[str, Any]]:
         with self._lock:
             return [e.to_dict() for e in list(self._history)[-n:]]
+
+
+# Clean alias for backwards readability
+SharedBus = SharedField
+BusEvent = WaveEvent

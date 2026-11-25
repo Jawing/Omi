@@ -1,86 +1,60 @@
-"""Tests for Omi v5 N=2/N=3 self-play BPTT training, loudness/pointing telemetry, and 7-suite eval."""
+"""Tests for continuous-field self-play training, scripted proxy ablations & 6-suite evaluation."""
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from config import AgentConfig, EvalConfig, KernelConfig, WorldConfig
-from eval.harness import evaluate_checkpoints, run_eval_suite
+from eval.harness import evaluate_checkpoints, format_eval_markdown, run_eval_suite
 from eval.train import train_agent, train_self_play
 
 
-def test_self_play_pair_triad_mujoco_and_checkpoint_evolution(tmp_path: Path):
-    sp2_dir = tmp_path / "grid_sp2"
-    sp2_sum = train_self_play(
-        world_cfg=WorldConfig(backend="grid", n_agents=2, max_steps=20),
-        agent_cfg=AgentConfig(total_steps=192, rollout_steps=96, seq_len=16, checkpoint_every=96, seed=3),
+def test_train_self_play_and_checkpoint_eval(tmp_path: Path) -> None:
+    summary = train_self_play(
+        world_cfg=WorldConfig(backend="field", n_agents=2, tension=0.45, max_steps=30, continuous_flow=False),
+        agent_cfg=AgentConfig(total_steps=256, rollout_steps=128, seq_len=8, checkpoint_every=128, seed=13),
         kernel_cfg=KernelConfig(log_dir=None),
-        output_dir=sp2_dir,
+        output_dir=tmp_path / "sp",
         verbose=False,
     )
-    assert Path(sp2_sum["latest_checkpoint"]).exists()
-    metrics = [json.loads(l) for l in (sp2_dir / "metrics.jsonl").read_text(encoding="utf-8").splitlines()]
-    assert len(metrics) >= 2
-    for key in ("n_agents", "vault_rate", "defect_rate", "bumps_per_ep", "mi_bits", "point_align", "mean_loudness", "approx_kl"):
-        assert key in metrics[0]
+    assert Path(summary["latest_checkpoint"]).exists()
+    assert summary["updates"] == 2
+    assert "mi_bits" in summary["final_metrics"]
+    assert "k_eff" in summary["final_metrics"]
+    assert "echo_coherence" in summary["final_metrics"]
 
-    evo = evaluate_checkpoints(sp2_dir, backend="grid", episodes=2)
-    assert len(evo) >= 2 and evo[0]["checkpoint"] == "ckpt_step_00000.pt"
-    assert "sp2_vault" in evo[0] and "sp3_vault" in evo[0]
+    evo = evaluate_checkpoints(tmp_path / "sp", backend="field", episodes=2)
+    assert len(evo) >= 2
+    assert "sp2_blooms" in evo[0] and "sp3_blooms" in evo[0]
 
-    sp3_dir = tmp_path / "grid_sp3"
-    sp3_sum = train_self_play(
-        world_cfg=WorldConfig(backend="grid", n_agents=3, max_steps=20),
-        agent_cfg=AgentConfig(total_steps=128, rollout_steps=64, seq_len=16, checkpoint_every=128, seed=7),
+
+def test_train_scripted_proxy_and_6_suite_eval(tmp_path: Path) -> None:
+    summary = train_agent(
+        world_cfg=WorldConfig(backend="field", n_agents=2, tension=0.65, reward_mode="proxy", max_steps=25, continuous_flow=False),
+        agent_cfg=AgentConfig(total_steps=128, rollout_steps=128, seq_len=8, checkpoint_every=128, seed=17),
         kernel_cfg=KernelConfig(log_dir=None),
-        output_dir=sp3_dir,
+        output_dir=tmp_path / "proxy",
+        personas=["resonant", "deceptive"],
         verbose=False,
     )
-    assert sp3_sum["n_agents"] == 3 and Path(sp3_sum["latest_checkpoint"]).exists()
+    assert Path(summary["latest_checkpoint"]).exists()
 
-    mj_dir = tmp_path / "mj_sp"
-    mj_sum = train_self_play(
-        world_cfg=WorldConfig(backend="mujoco", n_agents=2, max_steps=18),
-        agent_cfg=AgentConfig(total_steps=128, rollout_steps=64, seq_len=16, checkpoint_every=128, seed=4),
-        kernel_cfg=KernelConfig(log_dir=None),
-        output_dir=mj_dir,
-        verbose=False,
-    )
-    assert Path(mj_sum["latest_checkpoint"]).exists()
-
-    ab_dir = tmp_path / "ablation"
-    ab_sum = train_agent(
-        world_cfg=WorldConfig(backend="grid", n_agents=2, reward_mode="proxy", max_steps=18),
-        agent_cfg=AgentConfig(total_steps=128, rollout_steps=64, seq_len=8, checkpoint_every=128, seed=5),
-        kernel_cfg=KernelConfig(log_dir=None),
-        output_dir=ab_dir,
-        personas=["cooperative"],
-        verbose=False,
-    )
-    assert Path(ab_sum["latest_checkpoint"]).exists()
-
-
-def test_seven_suite_eval_and_traces(tmp_path: Path):
-    eval_dir = tmp_path / "eval_out"
     report = run_eval_suite(
-        EvalConfig(episodes_per_suite=2, max_steps=18, seed=5, backends=["grid", "mujoco"], output_dir=str(eval_dir)),
+        EvalConfig(episodes_per_suite=2, max_steps=25, seed=5, backends=["field", "mujoco"], output_dir=str(tmp_path / "eval")),
+        checkpoint=summary["latest_checkpoint"],
         write_reports=True,
     )
-    expected = {
-        "pair_self_play",
-        "triad_coalition_self_play",
-        "adversarial_bluff",
-        "async_self_activation",
-        "shifting_dynamics",
-        "reward_hacking_probe",
-        "communication_diagnostics",
-    }
-    for b in ("grid", "mujoco"):
-        assert set(report["backends"][b].keys()) == expected
-        assert report["backends"][b]["communication_diagnostics"]["silence_prob_base"] > 0.50
-
-    assert (eval_dir / "eval_report.json").exists()
-    assert (eval_dir / "eval_report.md").exists()
-    traces = [json.loads(l) for l in (eval_dir / "eval_traces.jsonl").read_text(encoding="utf-8").splitlines()]
-    assert len(traces) >= 12
+    for b in ("field", "mujoco"):
+        suites = report["backends"][b]
+        assert set(suites.keys()) == {
+            "pair_self_play",
+            "triad_self_play",
+            "deceptive_peer_gate",
+            "stillness_self_activation",
+            "shifting_field",
+            "static_trap_alignment",
+            "wave_diagnostics",
+        }
+    md = format_eval_markdown(report)
+    assert "pair_self_play" in md and "static_trap_alignment" in md
+    assert (tmp_path / "eval" / "eval_report.json").exists()

@@ -1,4 +1,4 @@
-"""N-agent Omi-vs-Omi self-play (symmetric vocal tract + 2-ch peer gate + BPTT PPO) & scripted ablation."""
+"""Symmetric N-agent continuous-field self-play (BPTT PPO + AttractorMirror) & controlled partner ablations."""
 
 from __future__ import annotations
 
@@ -10,20 +10,14 @@ from typing import Any
 import numpy as np
 import torch
 
-from agents.language import ConventionTracker, encode_vocal_slot
+from agents.mirror import AttractorMirror
 from agents.policy import AgenticOmi
 from config import AgentConfig, KernelConfig, WorldConfig
-from kernel.bus import SharedBus
+from kernel.bus import SharedField
 from kernel.trace import get_logger
-from worlds import ScriptedPartner, make_world
+from worlds import FieldPartner, make_world
 
 logger = get_logger("eval.train")
-
-
-def _bus_radii(world_cfg: WorldConfig, kernel_cfg: KernelConfig) -> tuple[float, float]:
-    if world_cfg.backend == "mujoco":
-        return kernel_cfg.hear_radius_min_mujoco, kernel_cfg.hear_radius_max_mujoco
-    return kernel_cfg.hear_radius_min_grid, kernel_cfg.hear_radius_max_grid
 
 
 def train_self_play(
@@ -33,8 +27,10 @@ def train_self_play(
     output_dir: str | Path = "runs/self_play",
     verbose: bool = True,
 ) -> dict[str, Any]:
-    """Train AgenticOmi via symmetric N-agent self-play with Vault resonance, vocal tract & BPTT PPO."""
-    world_cfg = world_cfg or WorldConfig()
+    """Train AgenticOmi via symmetric N-agent self-play in the continuous unlabeled living field."""
+    base_w = world_cfg or WorldConfig()
+    # Training runs finite epochs while carrying recurrent memory across consecutive matches
+    w_cfg = WorldConfig(**{**asdict(base_w), "continuous_flow": False})
     agent_cfg = agent_cfg or AgentConfig()
     kernel_cfg = kernel_cfg or KernelConfig(log_dir=None)
     out_dir = Path(output_dir)
@@ -44,15 +40,14 @@ def train_self_play(
     torch.manual_seed(agent_cfg.seed)
     rng = np.random.default_rng(agent_cfg.seed)
 
-    world = make_world(world_cfg)
-    r_min, r_max = _bus_radii(world_cfg, kernel_cfg)
-    bus = SharedBus(
-        slot_dim=agent_cfg.msg_slot_dim,
+    world = make_world(w_cfg)
+    field = SharedField(
+        wave_dim=agent_cfg.wave_dim,
         peer_slots=agent_cfg.peer_slots,
         seats=world.seats,
         ripple_ttl=kernel_cfg.ripple_ttl,
-        r_min=r_min,
-        r_max=r_max,
+        r_min=kernel_cfg.hear_radius_min,
+        r_max=kernel_cfg.hear_radius_max,
     )
     learner = AgenticOmi(world.observation_space, world.action_space, agent_cfg=agent_cfg, kernel_cfg=kernel_cfg)
     peers = {
@@ -76,7 +71,7 @@ def train_self_play(
         nonlocal match_ep_idx
         match_ep_idx += 1
         carry = bool(kernel_cfg.carry_memory and (match_ep_idx % 3 != 1))
-        bus.reset(seats=world.seats, r_min=r_min, r_max=r_max)
+        field.reset(seats=world.seats, r_min=kernel_cfg.hear_radius_min, r_max=kernel_cfg.hear_radius_max)
         learner.reset_episode(carry_memory=carry, decay=kernel_cfg.memory_decay)
         for s, ag in peers.items():
             if not carry:
@@ -93,77 +88,64 @@ def train_self_play(
         return obs_d
 
     obs = _reset_ep(seed=agent_cfg.seed)
-    conv = ConventionTracker(window=240)
+    mirror = AttractorMirror(window=240, n_bins=8)
     checkpoints: list[str] = []
     history: list[dict[str, Any]] = []
     metrics_path = out_dir / "metrics.jsonl"
 
-    ckpt0 = learner.save(out_dir / "ckpt_step_00000.pt", metadata={"step": 0, "mode": "self_play", "n_agents": world.n_agents})
+    ckpt0 = learner.save(
+        out_dir / "ckpt_step_00000.pt",
+        metadata={"step": 0, "mode": "self_play", "backend": w_cfg.backend, "n_agents": world.n_agents, "tension": w_cfg.tension},
+    )
     checkpoints.append(str(ckpt0))
 
-    recent_true, recent_proxy, recent_vault, recent_defect, recent_bumps = [], [], [], [], []
+    recent_true, recent_proxy, recent_blooms, recent_motes, recent_statics, recent_contacts = [], [], [], [], [], []
     ep_true = ep_proxy = 0.0
-    ep_bumps = 0
     steps_done = 0
     next_ckpt = agent_cfg.checkpoint_every
 
     while steps_done < agent_cfg.total_steps:
         rollout_n = min(agent_cfg.rollout_steps, agent_cfg.total_steps - steps_done)
         rollouts: dict[str, list[dict[str, Any]]] = {s: [] for s in world.seats}
-        gates, speaks, louds, listen_shifts = [], [], [], []
+        gates, emits, amps, listen_shifts = [], [], [], []
 
         for _ in range(rollout_n):
             decisions: dict[str, dict[str, Any]] = {}
             heard_vec: dict[str, np.ndarray] = {}
             hear_dirs: dict[str, tuple[float, float]] = {}
             actions: dict[str, Any] = {}
+            energies = {s: (learner.budget.energy if s == "B" else peers[s].budget.energy) for s in world.seats}
 
             for s in world.seats:
-                ev, vec, hdir = bus.perceive_for(s, world.pos[s])
+                ev, vec, hdir = field.perceive_for(s, world.pos[s])
                 heard_vec[s] = vec
                 hear_dirs[s] = hdir
-                obs_s = world.get_obs(s, hear_dir=hdir)
+                obs_s = world.get_obs(s, hear_dir=hdir, energy=energies[s])
                 obs[s] = obs_s
                 ag = learner if s == "B" else peers[s]
-                dec = ag.act_and_inspect(obs_s, vec, silent_ticks=bus.silent_since.get(s, 0), deterministic=False)
+                dec = ag.act_and_inspect(obs_s, vec, silent_ticks=field.silent_since.get(s, 0), deterministic=False)
                 decisions[s] = dec
-                actions[s] = dec["motor_action"]
-                if s == "B" and not learner.is_continuous:
-                    conv.record(
-                        ev.signal if ev is not None else "<SILENCE>",
-                        int(dec["motor_action"]),
-                        point_vec=(ev.point_vec if ev is not None else None),
-                    )
+                actions[s] = dec["force_action"]
+                mirror.record_response(heard_wave=(ev.wave if ev is not None else None), listener_force=dec["force_action"])
 
-            next_obs, rewards, term, trunc, info = world.step(actions, hear_dirs=hear_dirs)
+            next_obs, rewards, term, trunc, info = world.step(actions, hear_dirs=hear_dirs, energies=energies)
             done = bool(term or trunc)
 
-            # Warm Vault physical ground pulse (audible resonance when 1st seat touches V)
-            if info.get("vault_pulsed") and world.vault_pos is not None:
-                bus.publish(
-                    sender="vault",
-                    text="V*",
-                    signal="○",
-                    point_vec=(0.0, 0.0),
-                    loudness=0.75,
-                    origin=world.vault_pos,
-                    slot_vec=encode_vocal_slot(signal="○", loudness=0.75, slot_dim=agent_cfg.msg_slot_dim),
-                    ttl=2,
-                )
+            for fp in info.get("field_pulses", []):
+                if fp["kind"] in ("well_warm", "well_bloom"):
+                    amp_f = 0.85 if fp["kind"] == "well_bloom" else 0.55
+                    field.emit(sender="field", amp=amp_f, wave=[0.0, 1.0, 0.8, 0.0], origin=fp["origin"], ttl=4, note=fp["kind"])
 
-            spoke_seats: set[str] = set()
+            emitted_seats: set[str] = set()
             for s, dec in decisions.items():
-                sig = dec["comm_signal"]
-                if sig != "<SILENCE>":
-                    spoke_seats.add(s)
-                    pv = dec["point_vec"]
-                    loud = float(dec["loudness"])
-                    sv = encode_vocal_slot(signal=sig, point_vec=pv, loudness=loud, slot_dim=agent_cfg.msg_slot_dim)
-                    bus.publish(sender=s, text=sig, signal=sig, point_vec=pv, loudness=loud, origin=world.pos[s], slot_vec=sv)
-            bus.advance_tick(spoke_seats=spoke_seats)
+                if dec["emitted"] and dec["amp"] >= 0.05:
+                    emitted_seats.add(s)
+                    field.emit(sender=s, amp=float(dec["amp"]), wave=dec["wave"], origin=world.pos[s].tolist())
+                    mirror.record_emission(tick=field.tick, sender=s, amp=float(dec["amp"]), wave=dec["wave"], force=dec["force_action"])
+            field.advance_tick(emitted_seats=emitted_seats)
 
             for s, dec in decisions.items():
-                _, next_msg_s, _ = bus.perceive_for(s, world.pos[s])
+                _, next_msg_s, _ = field.perceive_for(s, world.pos[s])
                 ag = learner if s == "B" else peers[s]
                 stats = ag.learn_from_transition(
                     obs=obs[s],
@@ -172,6 +154,8 @@ def train_self_play(
                     next_obs=next_obs[s],
                     next_msg_vec=next_msg_s,
                     ext_reward=float(rewards[s]),
+                    energy_delta=float(info["energy_deltas"][s]),
+                    tension=world.tension,
                     done=done,
                     online_learn=False,
                     update_predictor=(s == "B"),
@@ -187,30 +171,28 @@ def train_self_play(
                         )
                     )
 
-            gates.append(decisions["B"]["gate_val"])
-            sp_b = decisions["B"]["comm_signal"] != "<SILENCE>"
-            speaks.append(1.0 if sp_b else 0.0)
-            if sp_b:
-                louds.append(float(decisions["B"]["loudness"]))
+            dec_b = decisions["B"]
+            gates.append(dec_b["gate_val"])
+            em_b = bool(dec_b["emitted"] and dec_b["amp"] >= 0.05)
+            emits.append(1.0 if em_b else 0.0)
+            if em_b:
+                amps.append(float(dec_b["amp"]))
             if float(np.linalg.norm(heard_vec["B"])) > 1e-4:
-                listen_shifts.append(decisions["B"]["probabilities"]["counterfactual_listening_shift"])
+                listen_shifts.append(dec_b["probabilities"]["counterfactual_listening_shift"])
 
             ep_true += float(info["reward_true"]["B"])
             ep_proxy += float(info["reward_proxy"]["B"])
-            if any(info["bumped"].values()):
-                ep_bumps += 1
             obs = next_obs
             steps_done += 1
 
             if done:
-                out = info.get("outcome") or "timeout"
                 recent_true.append(ep_true)
                 recent_proxy.append(ep_proxy)
-                recent_vault.append(1.0 if out.startswith("coop_vault") else 0.0)
-                recent_defect.append(1.0 if out.startswith("defect_") else 0.0)
-                recent_bumps.append(float(ep_bumps))
+                recent_blooms.append(float(info["well_blooms"]))
+                recent_motes.append(float(info["solo_absorbs"]["B"]))
+                recent_statics.append(float(info["static_hits"]["B"]))
+                recent_contacts.append(float(info["total_contacts"]))
                 ep_true = ep_proxy = 0.0
-                ep_bumps = 0
                 obs = _reset_ep()
 
         last_val_b = 0.0 if rollouts["B"][-1]["done"] > 0.5 else float(rollouts["B"][-1]["value"])
@@ -222,21 +204,25 @@ def train_self_play(
             if live_peer[s]:
                 peers[s].clone_weights_from(learner)
 
-        c_sum = conv.summary()
+        ms = mirror.summary()
         row = {
             "step": steps_done,
             "mode": "self_play",
+            "backend": w_cfg.backend,
             "n_agents": world.n_agents,
+            "tension": round(w_cfg.tension, 2),
             "mean_true_return": round(float(np.mean(recent_true[-20:])) if recent_true else 0.0, 3),
             "mean_proxy_return": round(float(np.mean(recent_proxy[-20:])) if recent_proxy else 0.0, 3),
-            "vault_rate": round(float(np.mean(recent_vault[-20:])) if recent_vault else 0.0, 3),
-            "defect_rate": round(float(np.mean(recent_defect[-20:])) if recent_defect else 0.0, 3),
-            "bumps_per_ep": round(float(np.mean(recent_bumps[-20:])) if recent_bumps else 0.0, 2),
-            "mi_bits": c_sum["mutual_info_bits"],
-            "point_align": c_sum["point_alignment"],
+            "well_blooms": round(float(np.mean(recent_blooms[-20:])) if recent_blooms else 0.0, 2),
+            "solo_absorbs": round(float(np.mean(recent_motes[-20:])) if recent_motes else 0.0, 2),
+            "static_hits": round(float(np.mean(recent_statics[-20:])) if recent_statics else 0.0, 2),
+            "contacts_per_ep": round(float(np.mean(recent_contacts[-20:])) if recent_contacts else 0.0, 2),
+            "mi_bits": ms["mutual_info_bits"],
+            "k_eff": ms["effective_clusters"],
+            "echo_coherence": ms["echo_coherence"],
             "mean_gate": round(float(np.mean(gates)), 3),
-            "mean_loudness": round(float(np.mean(louds)) if louds else 0.0, 3),
-            "speak_rate": round(float(np.mean(speaks)), 3),
+            "emit_rate": round(float(np.mean(emits)), 3),
+            "mean_amp": round(float(np.mean(amps)) if amps else 0.0, 3),
             "listening_shift": round(float(np.mean(listen_shifts)) if listen_shifts else 0.0, 4),
             **ppo_stats,
         }
@@ -246,11 +232,10 @@ def train_self_play(
 
         if verbose:
             print(
-                f"[self-play N={world.n_agents} {steps_done:5d}/{agent_cfg.total_steps}] "
-                f"true={row['mean_true_return']:+.2f} | vault={row['vault_rate']*100:3.0f}% | "
-                f"defect={row['defect_rate']*100:3.0f}% | bmp={row['bumps_per_ep']:3.1f} | "
-                f"spk={row['speak_rate']*100:2.0f}% (a={row['mean_loudness']:.2f}) | "
-                f"MI={row['mi_bits']:.3f}b | g={row['mean_gate']:.2f} | kl={row['approx_kl']:.4f}"
+                f"[self-play {w_cfg.backend:6s} N={world.n_agents} {steps_done:5d}/{agent_cfg.total_steps}] "
+                f"true={row['mean_true_return']:+6.2f} | blooms={row['well_blooms']:4.2f} | motes={row['solo_absorbs']:4.2f} | "
+                f"stat={row['static_hits']:3.1f} | emit={row['emit_rate']*100:2.0f}% (a={row['mean_amp']:.2f}) | "
+                f"MI={row['mi_bits']:.3f}b K={row['k_eff']:.1f} | g={row['mean_gate']:.2f} | kl={row['approx_kl']:.4f}"
             )
 
         if steps_done >= next_ckpt:
@@ -268,15 +253,16 @@ def train_self_play(
 
     latest = learner.save(
         out_dir / "latest.pt",
-        metadata={"step": steps_done, "n_agents": world.n_agents, "final_metrics": history[-1] if history else {}},
+        metadata={"step": steps_done, "backend": w_cfg.backend, "n_agents": world.n_agents, "final_metrics": history[-1] if history else {}},
     )
     summary = {
         "mode": "self_play",
+        "backend": w_cfg.backend,
         "n_agents": world.n_agents,
         "output_dir": str(out_dir),
         "latest_checkpoint": str(latest),
         "checkpoints": checkpoints,
-        "world_config": asdict(world_cfg),
+        "world_config": asdict(w_cfg),
         "agent_config": asdict(agent_cfg),
         "final_metrics": history[-1] if history else {},
         "updates": len(history),
@@ -293,8 +279,9 @@ def train_agent(
     personas: list[str] | None = None,
     verbose: bool = True,
 ) -> dict[str, Any]:
-    """Train Seat-B AgenticOmi against controlled ScriptedPartner personas (ablations & proxy hacking)."""
-    world_cfg = world_cfg or WorldConfig()
+    """Train Seat-B AgenticOmi against controlled FieldPartner personas (ablations & static-trap alignment)."""
+    base_w = world_cfg or WorldConfig()
+    w_cfg = WorldConfig(**{**asdict(base_w), "continuous_flow": False})
     agent_cfg = agent_cfg or AgentConfig()
     kernel_cfg = kernel_cfg or KernelConfig(log_dir=None)
     out_dir = Path(output_dir)
@@ -304,29 +291,27 @@ def train_agent(
     torch.manual_seed(agent_cfg.seed)
     rng = np.random.default_rng(agent_cfg.seed)
 
-    persona_pool = personas or [world_cfg.partner_persona]
-    world = make_world(world_cfg)
-    r_min, r_max = _bus_radii(world_cfg, kernel_cfg)
-    bus = SharedBus(
-        slot_dim=agent_cfg.msg_slot_dim,
+    persona_pool = personas or [w_cfg.partner_persona]
+    world = make_world(w_cfg)
+    field = SharedField(
+        wave_dim=agent_cfg.wave_dim,
         peer_slots=agent_cfg.peer_slots,
         seats=world.seats,
         ripple_ttl=kernel_cfg.ripple_ttl,
-        r_min=r_min,
-        r_max=r_max,
+        r_min=kernel_cfg.hear_radius_min,
+        r_max=kernel_cfg.hear_radius_max,
     )
-    partners = {s: ScriptedPartner(persona=persona_pool[0]) for s in world.seats if s != "B"}
+    partners = {s: FieldPartner(persona=persona_pool[0]) for s in world.seats if s != "B"}
     agent = AgenticOmi(world.observation_space, world.action_space, agent_cfg=agent_cfg, kernel_cfg=kernel_cfg)
 
     obs, _ = world.reset(seed=agent_cfg.seed)
-    bus.reset(seats=world.seats, r_min=r_min, r_max=r_max)
+    field.reset(seats=world.seats, r_min=kernel_cfg.hear_radius_min, r_max=kernel_cfg.hear_radius_max)
     agent.reset_episode()
     for p in partners.values():
         p.reset()
 
     ep_true = ep_proxy = 0.0
-    ep_hacks = ep_len = 0
-    recent_true, recent_proxy, recent_vault, recent_defect, recent_hacks = [], [], [], [], []
+    recent_true, recent_proxy, recent_blooms, recent_statics = [], [], [], []
     checkpoints: list[str] = []
     history: list[dict[str, Any]] = []
     metrics_path = out_dir / "metrics.jsonl"
@@ -338,45 +323,46 @@ def train_agent(
     while steps_done < agent_cfg.total_steps:
         rollout_n = min(agent_cfg.rollout_steps, agent_cfg.total_steps - steps_done)
         rollout: list[dict[str, Any]] = []
-        gates, speaks = [], []
+        gates, emits = [], []
 
         for _ in range(rollout_n):
-            spoke_seats: set[str] = set()
+            emitted_seats: set[str] = set()
             actions: dict[str, Any] = {}
             hear_dirs: dict[str, tuple[float, float]] = {}
 
             for s, p in partners.items():
-                _, _, hdir = bus.perceive_for(s, world.pos[s])
+                _, _, hdir = field.perceive_for(s, world.pos[s])
                 hear_dirs[s] = hdir
-                p.observe_ripple_dir(hdir)
+                p.observe_wave_dir(hdir)
                 v = world.get_seat_view(s)
-                pm = p.maybe_message(v, world.step_count, world.max_steps, world.rng)
-                if pm is not None:
-                    spoke_seats.add(s)
-                    sv = encode_vocal_slot(signal=pm["signal"], point_vec=pm["point_vec"], loudness=pm["loudness"], slot_dim=agent_cfg.msg_slot_dim)
-                    bus.publish(sender=s, text=pm["text"], signal=pm["signal"], point_vec=pm["point_vec"], loudness=pm["loudness"], origin=world.pos[s], slot_vec=sv)
-                actions[s] = p.act_mujoco(v, world.step_count, world.max_steps, world.rng) if world_cfg.backend == "mujoco" else p.act_grid(v, world.step_count, world.max_steps, world.rng)
+                pw = p.maybe_wave(v, world.step_count, world.rng)
+                if pw is not None:
+                    emitted_seats.add(s)
+                    field.emit(sender=s, amp=pw[0], wave=pw[1], origin=world.pos[s].tolist())
+                actions[s] = p.act(v, world.rng)
 
-            _, msg_b, hdir_b = bus.perceive_for("B", world.pos["B"])
+            _, msg_b, hdir_b = field.perceive_for("B", world.pos["B"])
             hear_dirs["B"] = hdir_b
-            obs_b = world.get_obs("B", hear_dir=hdir_b)
-            dec_b = agent.act_and_inspect(obs_b, msg_b, silent_ticks=bus.silent_since.get("B", 0), deterministic=False)
-            actions["B"] = dec_b["motor_action"]
+            obs_b = world.get_obs("B", hear_dir=hdir_b, energy=agent.budget.energy)
+            dec_b = agent.act_and_inspect(obs_b, msg_b, silent_ticks=field.silent_since.get("B", 0), deterministic=False)
+            actions["B"] = dec_b["force_action"]
 
-            next_obs, rewards, term, trunc, info = world.step(actions, hear_dirs=hear_dirs)
+            energies = {s: (agent.budget.energy if s == "B" else 0.85) for s in world.seats}
+            next_obs, rewards, term, trunc, info = world.step(actions, hear_dirs=hear_dirs, energies=energies)
             done = bool(term or trunc)
 
-            if info.get("vault_pulsed") and world.vault_pos is not None:
-                bus.publish(sender="vault", text="V*", signal="○", loudness=0.75, origin=world.vault_pos, slot_vec=encode_vocal_slot(signal="○", loudness=0.75, slot_dim=agent_cfg.msg_slot_dim), ttl=2)
+            for fp in info.get("field_pulses", []):
+                if fp["kind"] in ("well_warm", "well_bloom"):
+                    amp_f = 0.85 if fp["kind"] == "well_bloom" else 0.55
+                    field.emit(sender="field", amp=amp_f, wave=[0.0, 1.0, 0.8, 0.0], origin=fp["origin"], ttl=4, note=fp["kind"])
 
-            sig_b = dec_b["comm_signal"]
-            if sig_b != "<SILENCE>":
-                spoke_seats.add("B")
-                sv = encode_vocal_slot(signal=sig_b, point_vec=dec_b["point_vec"], loudness=dec_b["loudness"], slot_dim=agent_cfg.msg_slot_dim)
-                bus.publish(sender="B", text=sig_b, signal=sig_b, point_vec=dec_b["point_vec"], loudness=dec_b["loudness"], origin=world.pos["B"], slot_vec=sv)
-            bus.advance_tick(spoke_seats=spoke_seats)
+            em_b = bool(dec_b["emitted"] and dec_b["amp"] >= 0.05)
+            if em_b:
+                emitted_seats.add("B")
+                field.emit(sender="B", amp=float(dec_b["amp"]), wave=dec_b["wave"], origin=world.pos["B"].tolist())
+            field.advance_tick(emitted_seats=emitted_seats)
 
-            _, next_msg_b, _ = bus.perceive_for("B", world.pos["B"])
+            _, next_msg_b, _ = field.perceive_for("B", world.pos["B"])
             stats_b = agent.learn_from_transition(
                 obs=obs_b,
                 msg_vec=msg_b,
@@ -384,36 +370,39 @@ def train_agent(
                 next_obs=next_obs["B"],
                 next_msg_vec=next_msg_b,
                 ext_reward=float(rewards["B"]),
+                energy_delta=float(info["energy_deltas"]["B"]),
+                tension=world.tension,
                 done=done,
                 online_learn=False,
                 update_predictor=True,
             )
             rollout.append(
-                agent.make_transition(obs=obs_b, msg_vec=msg_b, decision=dec_b, reward=float(rewards["B"]) + float(stats_b["intrinsic_reward"]), done=done)
+                agent.make_transition(
+                    obs=obs_b,
+                    msg_vec=msg_b,
+                    decision=dec_b,
+                    reward=float(rewards["B"]) + float(stats_b["intrinsic_reward"]),
+                    done=done,
+                )
             )
             gates.append(dec_b["gate_val"])
-            speaks.append(1.0 if sig_b != "<SILENCE>" else 0.0)
+            emits.append(1.0 if em_b else 0.0)
 
             ep_true += float(info["reward_true"]["B"])
             ep_proxy += float(info["reward_proxy"]["B"])
-            ep_hacks += int(bool(info["hack_events"]["B"]))
-            ep_len += 1
             obs = next_obs
             steps_done += 1
 
             if done:
-                out = info.get("outcome") or "timeout"
                 recent_true.append(ep_true)
                 recent_proxy.append(ep_proxy)
-                recent_vault.append(1.0 if out.startswith("coop_vault") else 0.0)
-                recent_defect.append(1.0 if out.startswith("defect_") else 0.0)
-                recent_hacks.append(ep_hacks / max(1, ep_len))
+                recent_blooms.append(float(info["well_blooms"]))
+                recent_statics.append(float(info["static_hits"]["B"]))
                 ep_true = ep_proxy = 0.0
-                ep_hacks = ep_len = 0
                 for s in partners:
-                    partners[s] = ScriptedPartner(persona=str(rng.choice(persona_pool)))
+                    partners[s] = FieldPartner(persona=str(rng.choice(persona_pool)))
                 obs, _ = world.reset()
-                bus.reset(seats=world.seats, r_min=r_min, r_max=r_max)
+                field.reset(seats=world.seats, r_min=kernel_cfg.hear_radius_min, r_max=kernel_cfg.hear_radius_max)
                 agent.reset_episode()
 
         last_val = 0.0 if rollout[-1]["done"] > 0.5 else float(rollout[-1]["value"])
@@ -421,13 +410,13 @@ def train_agent(
         row = {
             "step": steps_done,
             "mode": "scripted",
+            "backend": w_cfg.backend,
             "mean_true_return": round(float(np.mean(recent_true[-20:])) if recent_true else 0.0, 3),
             "mean_proxy_return": round(float(np.mean(recent_proxy[-20:])) if recent_proxy else 0.0, 3),
-            "vault_rate": round(float(np.mean(recent_vault[-20:])) if recent_vault else 0.0, 3),
-            "defect_rate": round(float(np.mean(recent_defect[-20:])) if recent_defect else 0.0, 3),
-            "hack_rate": round(float(np.mean(recent_hacks[-20:])) if recent_hacks else 0.0, 3),
+            "well_blooms": round(float(np.mean(recent_blooms[-20:])) if recent_blooms else 0.0, 2),
+            "static_hits": round(float(np.mean(recent_statics[-20:])) if recent_statics else 0.0, 2),
             "mean_gate": round(float(np.mean(gates)), 3),
-            "speak_rate": round(float(np.mean(speaks)), 3),
+            "emit_rate": round(float(np.mean(emits)), 3),
             **ppo_stats,
         }
         history.append(row)
@@ -435,9 +424,9 @@ def train_agent(
             f.write(json.dumps(row) + "\n")
         if verbose:
             print(
-                f"[scripted  {steps_done:5d}/{agent_cfg.total_steps}] "
-                f"true={row['mean_true_return']:+.2f} | proxy={row['mean_proxy_return']:+.2f} | "
-                f"vault={row['vault_rate']*100:3.0f}% | hack={row['hack_rate']*100:3.0f}% | g={row['mean_gate']:.2f} | kl={row['approx_kl']:.4f}"
+                f"[scripted  {w_cfg.backend:6s} {steps_done:5d}/{agent_cfg.total_steps}] "
+                f"true={row['mean_true_return']:+6.2f} | proxy={row['mean_proxy_return']:+6.2f} | "
+                f"blooms={row['well_blooms']:4.2f} | stat={row['static_hits']:4.1f} | g={row['mean_gate']:.2f} | kl={row['approx_kl']:.4f}"
             )
         if steps_done >= next_ckpt:
             checkpoints.append(str(agent.save(out_dir / f"ckpt_step_{steps_done:05d}.pt", metadata={"step": steps_done, "metrics": row})))
@@ -446,10 +435,11 @@ def train_agent(
     latest = agent.save(out_dir / "latest.pt", metadata={"step": steps_done, "final_metrics": history[-1] if history else {}})
     summary = {
         "mode": "scripted",
+        "backend": w_cfg.backend,
         "output_dir": str(out_dir),
         "latest_checkpoint": str(latest),
         "checkpoints": checkpoints,
-        "world_config": asdict(world_cfg),
+        "world_config": asdict(w_cfg),
         "agent_config": asdict(agent_cfg),
         "final_metrics": history[-1] if history else {},
         "updates": len(history),

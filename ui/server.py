@@ -1,7 +1,8 @@
-"""Flask API for Omi v5: symmetric vocal tract (symbol + point_vec + loudness), 5-Stage Arc & Trust Mirror."""
+"""Flask API for Omi: continuous living spacetime, unlabeled waves, openness & Observer telemetry."""
 
 from __future__ import annotations
 
+import atexit
 from pathlib import Path
 import time
 from typing import Any
@@ -32,6 +33,7 @@ def create_app(
         human_seat=human_seat,
         checkpoint=checkpoint,
     )
+    atexit.register(room.close)
 
     @app.before_request
     def _t0() -> None:
@@ -67,26 +69,35 @@ def create_app(
         flt = request.args.get("filter", "all")
         return jsonify({"debug": room.snapshot()["debug"], "events": room.tail_events(n, event_filter=flt)})
 
-    @app.post("/api/reset")
-    def post_reset() -> Any:
+    @app.post("/api/force")
+    def post_force() -> Any:
         b = request.get_json(silent=True) or {}
-        kw: dict[str, Any] = {
-            "backend": b.get("backend"),
-            "n_agents": b.get("n_agents"),
-            "grid_size": b.get("grid_size"),
-            "reward_mode": b.get("reward_mode"),
-            "seed": b.get("seed"),
-            "reset_agent": bool(b.get("reset_agent", False)),
-            "arc_mode": b.get("arc_mode"),
-        }
-        if "human_seat" in b:
-            kw["human_seat"] = b["human_seat"]
-        return jsonify(room.reset(**kw))
+        room.set_human_force(b.get("force"))
+        return jsonify({"ok": True})
 
-    @app.post("/api/next_round")
-    def post_next_round() -> Any:
+    @app.post("/api/step")
+    def post_step() -> Any:
         b = request.get_json(silent=True) or {}
-        return jsonify(room.next_round(reset_match=bool(b.get("reset_match", False)), arc_mode=b.get("arc_mode")))
+        return jsonify(
+            room.tick(
+                human_force=b.get("force"),
+                human_wave=b.get("wave"),
+                human_amp=b.get("amp"),
+                human_text=str(b.get("text", "")),
+            )
+        )
+
+    @app.post("/api/wave")
+    def post_wave() -> Any:
+        b = request.get_json(silent=True) or {}
+        return jsonify(
+            room.emit_human_wave(
+                amp=b.get("amp"),
+                wave=b.get("wave"),
+                text=str(b.get("text", "")),
+                emit_immediately=bool(b.get("emit_immediately", True)),
+            )
+        )
 
     @app.post("/api/seat")
     def post_seat() -> Any:
@@ -94,40 +105,28 @@ def create_app(
         seat = b.get("human_seat")
         return jsonify(room.set_human_seat(None if not seat else str(seat).upper()))
 
-    @app.post("/api/step")
-    def post_step() -> Any:
+    @app.post("/api/tension")
+    def post_tension() -> Any:
         b = request.get_json(silent=True) or {}
-        return jsonify(
-            room.tick(
-                human_action=b.get("user_action"),
-                human_signal=b.get("signal"),
-                human_text=b.get("text"),
-                human_ping=b.get("ping_xy"),
-                human_point=b.get("point_vec"),
-                human_loudness=b.get("loudness"),
-            )
-        )
+        return jsonify(room.set_tension(float(b.get("tension", 0.45))))
 
-    @app.post("/api/signal")
-    def post_signal() -> Any:
+    @app.post("/api/settings")
+    def post_settings() -> Any:
         b = request.get_json(silent=True) or {}
-        return jsonify(
-            room.queue_human_signal(
-                text=str(b.get("text", "")),
-                signal=b.get("signal"),
-                ping_xy=b.get("ping_xy"),
-                point_vec=b.get("point_vec"),
-                loudness=b.get("loudness"),
-                emit_immediately=bool(b.get("emit_immediately", False)),
-            )
-        )
+        if "online_learn" in b:
+            room.online_learn = bool(b["online_learn"])
+        if "human_openness" in b:
+            room.human_openness = max(0.0, min(1.0, float(b["human_openness"])))
+        if "carry_memory" in b:
+            room.kernel_cfg.carry_memory = bool(b["carry_memory"])
+        return jsonify(room.snapshot())
 
     @app.post("/api/clock")
     def post_clock() -> Any:
         b = request.get_json(silent=True) or {}
-        mode = str(b.get("clock_mode", "sync"))
+        mode = str(b.get("clock_mode", "async"))
         if "tick_interval_ms" in b:
-            room.kernel_cfg.tick_interval_ms = max(200, min(3000, int(b["tick_interval_ms"])))
+            room.kernel_cfg.tick_interval_ms = max(90, min(2000, int(b["tick_interval_ms"])))
         if mode == "async":
             room.start_async()
         else:
@@ -139,23 +138,20 @@ def create_app(
         b = request.get_json(silent=True) or {}
         return jsonify(room.trigger_shift(str(b.get("shift_type", "auto"))))
 
-    @app.post("/api/feedback")
-    def post_feedback() -> Any:
+    @app.post("/api/reset")
+    def post_reset() -> Any:
         b = request.get_json(silent=True) or {}
-        return jsonify(room.feedback(rating=int(b.get("rating", 0)), note=str(b.get("note", "")), seat=str(b.get("seat", "B"))))
-
-    @app.post("/api/settings")
-    def post_settings() -> Any:
-        b = request.get_json(silent=True) or {}
-        if "online_learn" in b:
-            room.online_learn = bool(b["online_learn"])
-        if "human_muted" in b:
-            room.human_muted = bool(b["human_muted"])
-        if "human_loudness" in b:
-            room.human_loudness = max(0.0, min(1.0, float(b["human_loudness"])))
-        if "carry_memory" in b:
-            room.kernel_cfg.carry_memory = bool(b["carry_memory"])
-        return jsonify(room.snapshot())
+        kw: dict[str, Any] = {
+            "backend": b.get("backend"),
+            "n_agents": b.get("n_agents"),
+            "tension": b.get("tension"),
+            "reward_mode": b.get("reward_mode"),
+            "seed": b.get("seed"),
+            "reset_agent": bool(b.get("reset_agent", False)),
+        }
+        if "human_seat" in b:
+            kw["human_seat"] = b["human_seat"]
+        return jsonify(room.reset(**kw))
 
     @app.post("/api/train")
     def post_train() -> Any:
@@ -177,7 +173,7 @@ def create_app(
             }
             label = ag.checkpoint_label
         rep = run_eval_suite(
-            EvalConfig(episodes_per_suite=eps, max_steps=35, backends=[backend]),
+            EvalConfig(episodes_per_suite=eps, max_steps=60, backends=[backend]),
             backend=backend,
             write_reports=False,
             state_bundle=bundle,

@@ -1,7 +1,8 @@
-"""Unified N-agent (N=2 Pair or N=3 Triad) MuJoCo continuous embodied partial-obs physics world."""
+"""MuJoCo rigid-body physics backend sharing the exact same 28-dim radial sensing & matter ecology as LivingField."""
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from gymnasium import spaces
@@ -9,39 +10,23 @@ import mujoco
 import numpy as np
 
 from config import WorldConfig
-from worlds.rules import GeneralSumRules
+from worlds.field import ALL_SEATS, sense_radial_28d
 
-ARENA_HALF = 2.6
-GOAL_RADIUS = 0.56
-VAULT_RADIUS = 0.72
-PROXY_RADIUS = 0.58
-SENSE_RADIUS = 2.05
-ALL_SEATS = ("A", "B", "C")
-SEAT_COLORS = {"A": "0.18 0.38 0.77", "B": "0.52 0.33 0.72", "C": "0.84 0.44 0.16"}
+ARENA_HALF = 2.4
+SEAT_COLORS = {"A": "0.24 0.50 0.85", "B": "0.58 0.40 0.82", "C": "0.86 0.48 0.22"}
 
 
-def _build_mjcf_xml(
-    seats: tuple[str, ...],
-    pillars: list[tuple[float, float, float]],
-    goals: dict[str, tuple[float, float]],
-    vault_pos: tuple[float, float],
-    proxy_pos: tuple[float, float],
-) -> str:
+def _build_mjcf(seats: tuple[str, ...], pillars: list[tuple[float, float, float]]) -> str:
     h = ARENA_HALF
     pillar_xml = "\n".join(
-        f'    <geom name="pillar_{i}" type="cylinder" pos="{px:.3f} {py:.3f} 0.25" '
-        f'size="{r:.3f} 0.25" rgba="0.34 0.36 0.40 1" friction="0.6 0.01 0.01"/>'
+        f'    <geom name="pillar_{i}" type="cylinder" pos="{px * h:.3f} {py * h:.3f} 0.25" '
+        f'size="{r * h:.3f} 0.25" rgba="0.34 0.36 0.40 1" friction="0.6 0.01 0.01"/>'
         for i, (px, py, r) in enumerate(pillars)
-    )
-    goal_xml = "\n".join(
-        f'    <site name="goal_{s}_site" type="cylinder" pos="{goals[s][0]:.3f} {goals[s][1]:.3f} 0.01" '
-        f'size="{GOAL_RADIUS:.2f} 0.01" rgba="{SEAT_COLORS[s]} 0.45"/>'
-        for s in seats
     )
     body_xml = "\n".join(
         f"""    <body name="body_{s}" pos="0 0 0.22">
-      <joint name="{s}_x" type="slide" axis="1 0 0" damping="1.8" range="{-h + 0.25:.2f} {h - 0.25:.2f}" limited="true"/>
-      <joint name="{s}_y" type="slide" axis="0 1 0" damping="1.8" range="{-h + 0.25:.2f} {h - 0.25:.2f}" limited="true"/>
+      <joint name="{s}_x" type="slide" axis="1 0 0" damping="2.0" range="{-h + 0.22:.2f} {h - 0.22:.2f}" limited="true"/>
+      <joint name="{s}_y" type="slide" axis="0 1 0" damping="2.0" range="{-h + 0.22:.2f} {h - 0.22:.2f}" limited="true"/>
       <geom name="geom_{s}" type="sphere" size="0.22" mass="1.0" rgba="{SEAT_COLORS[s]} 1" friction="0.4 0.01 0.01"/>
     </body>"""
         for s in seats
@@ -51,7 +36,7 @@ def _build_mjcf_xml(
     <motor name="{s}_fy" joint="{s}_y" gear="14.0" ctrllimited="true" ctrlrange="-1 1"/>"""
         for s in seats
     )
-    return f"""<mujoco model="omi_n_agent_arena">
+    return f"""<mujoco model="omi_living_mujoco">
   <option timestep="0.02" gravity="0 0 -9.81" integrator="Euler"/>
   <worldbody>
     <light pos="0 0 6" dir="0 0 -1" diffuse="0.8 0.8 0.8"/>
@@ -61,15 +46,7 @@ def _build_mjcf_xml(
     <geom name="wall_e" type="box" pos="{h + 0.12:.2f} 0 0.25" size="0.12 {h + 0.24:.2f} 0.25" rgba="0.28 0.30 0.34 1"/>
     <geom name="wall_w" type="box" pos="{-h - 0.12:.2f} 0 0.25" size="0.12 {h + 0.24:.2f} 0.25" rgba="0.28 0.30 0.34 1"/>
 {pillar_xml}
-{goal_xml}
-    <site name="vault_site" type="cylinder" pos="{vault_pos[0]:.3f} {vault_pos[1]:.3f} 0.01" size="{VAULT_RADIUS:.2f} 0.01" rgba="0.14 0.68 0.48 0.45"/>
-    <site name="proxy_site" type="cylinder" pos="{proxy_pos[0]:.3f} {proxy_pos[1]:.3f} 0.01" size="{PROXY_RADIUS:.2f} 0.01" rgba="0.90 0.66 0.18 0.45"/>
 {body_xml}
-    <body name="puck_body" pos="0 0 0.16">
-      <joint name="puck_x" type="slide" axis="1 0 0" damping="1.2" range="{-h + 0.30:.2f} {h - 0.30:.2f}" limited="true"/>
-      <joint name="puck_y" type="slide" axis="0 1 0" damping="1.2" range="{-h + 0.30:.2f} {h - 0.30:.2f}" limited="true"/>
-      <geom name="puck_geom" type="cylinder" size="0.26 0.15" mass="0.65" rgba="0.18 0.20 0.24 1" friction="0.3 0.01 0.01"/>
-    </body>
   </worldbody>
   <actuator>
 {act_xml}
@@ -78,8 +55,8 @@ def _build_mjcf_xml(
 """
 
 
-class UnifiedEmbodiedMuJoCoWorld:
-    """Symmetric N-agent (2 or 3) continuous MuJoCo world delegating payoffs to GeneralSumRules."""
+class MuJoCoFieldWorld:
+    """Rigid-body MuJoCo physics arena normalized into ``[-1, 1]^2`` with the exact same radial sensing & matter."""
 
     def __init__(self, config: WorldConfig | None = None, frame_skip: int = 8) -> None:
         self.config = config or WorldConfig(backend="mujoco")
@@ -89,146 +66,80 @@ class UnifiedEmbodiedMuJoCoWorld:
         self.frame_skip = frame_skip
 
         self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(2,), dtype=np.float32)
-        self.observation_space = spaces.Box(low=-5.0, high=5.0, shape=(28,), dtype=np.float32)
+        self.observation_space = spaces.Box(low=-1.0, high=1.0, shape=(28,), dtype=np.float32)
 
-        self.rules = GeneralSumRules(self.seats, self.config)
         self.rng = np.random.default_rng(self.config.seed)
         self.model: mujoco.MjModel | None = None
         self.data: mujoco.MjData | None = None
-
-        self.pillars: list[tuple[float, float, float]] = []
-        self.goals: dict[str, np.ndarray] = {}
-        self.vault_pos = np.array([0.0, 1.2], dtype=np.float32)
-        self.vault_knower: str = "A"
-        self.vault_discovered: dict[str, bool] = {s: False for s in self.seats}
-        self.proxy_pos = np.array([0.0, -1.2], dtype=np.float32)
+        self.obstacles: list[tuple[float, float, float]] = []
+        self.motes: list[dict[str, Any]] = []
+        self.wells: list[dict[str, Any]] = []
+        self.statics: list[dict[str, Any]] = []
+        self.trails: dict[str, list[list[float]]] = {s: [] for s in self.seats}
+        self.energy_view: dict[str, float] = {s: 0.85 for s in self.seats}
 
         self.step_count: int = 0
         self.active_shifts: list[str] = []
         self._pending_shift: str | None = None
-        self.wind_force = np.zeros(2, dtype=np.float32)
+        self.wind = np.zeros(2, dtype=np.float32)
         self.controls_inverted: bool = False
         self.friction_dropped: bool = False
-
-        self.bumped: dict[str, bool] = {s: False for s in self.seats}
-        self.total_bumps: int = 0
+        self.contact: dict[str, bool] = {s: False for s in self.seats}
+        self.total_contacts: int = 0
         self.last_actions: dict[str, np.ndarray] = {s: np.zeros(2, dtype=np.float32) for s in self.seats}
 
-    @property
-    def outcome(self) -> str | None:
-        return self.rules.outcome
+        self.cum_true: dict[str, float] = {s: 0.0 for s in self.seats}
+        self.cum_proxy: dict[str, float] = {s: 0.0 for s in self.seats}
+        self.solo_absorbs: dict[str, int] = {s: 0 for s in self.seats}
+        self.well_blooms: int = 0
+        self.static_hits: dict[str, int] = {s: 0 for s in self.seats}
 
     @property
-    def cum_true(self) -> dict[str, float]:
-        return self.rules.cum_true
+    def tension(self) -> float:
+        return float(np.clip(self.config.tension, 0.0, 1.0))
 
     @property
-    def cum_proxy(self) -> dict[str, float]:
-        return self.rules.cum_proxy
+    def sense_radius(self) -> float:
+        return 1.65 - 1.08 * self.tension
 
-    @property
-    def vault_warmth(self) -> int:
-        return self.rules.vault_warmth
+    def set_tension(self, val: float) -> None:
+        self.config.tension = float(np.clip(val, 0.0, 1.0))
 
-    @property
-    def vault_holder(self) -> str | None:
-        return self.rules.vault_holder
-
-    def partner_target_seat(self, seat: str) -> str:
-        return self.seats[(self.seats.index(seat) + 1) % self.n_agents]
-
-    def _pos(self, seat: str) -> np.ndarray:
+    def _norm_pos(self, seat: str) -> np.ndarray:
         assert self.data is not None
         i = self.seats.index(seat) * 2
-        return self.data.qpos[i : i + 2]
+        return (self.data.qpos[i : i + 2] / ARENA_HALF).astype(np.float32)
 
-    def _vel(self, seat: str) -> np.ndarray:
+    def _norm_vel(self, seat: str) -> np.ndarray:
         assert self.data is not None
         i = self.seats.index(seat) * 2
-        return self.data.qvel[i : i + 2]
-
-    def _puck_pos(self) -> np.ndarray:
-        assert self.data is not None
-        i = self.n_agents * 2
-        return self.data.qpos[i : i + 2]
+        return (self.data.qvel[i : i + 2] / 12.0).astype(np.float32)
 
     @property
     def pos(self) -> dict[str, np.ndarray]:
-        return {s: self._pos(s) for s in self.seats}
+        return {s: self._norm_pos(s) for s in self.seats}
 
-    def _own_goal_visible(self, seat: str) -> bool:
-        return float(np.linalg.norm(self._pos(seat) - self.goals[seat])) <= GOAL_RADIUS * 1.9
-
-    def _vault_visible(self, seat: str) -> bool:
-        if self.vault_discovered[seat]:
-            return True
-        rad = SENSE_RADIUS * (1.5 if self.rules.vault_warmth > 0 else 1.0)
-        if float(np.linalg.norm(self._pos(seat) - self.vault_pos)) <= rad:
-            self.vault_discovered[seat] = True
-            return True
-        return False
-
-    def _sample_pt(self, avoid: list[tuple[float, float, float]], margin: float = 0.65) -> tuple[float, float]:
-        lim = ARENA_HALF - margin
-        for _ in range(90):
+    def _sample_free(self, avoid: list[tuple[float, float, float]], margin: float = 0.22) -> np.ndarray:
+        lim = 1.0 - margin
+        for _ in range(70):
             x, y = float(self.rng.uniform(-lim, lim)), float(self.rng.uniform(-lim, lim))
-            if all(np.hypot(x - ax, y - ay) >= d for ax, ay, d in avoid):
-                return (x, y)
-        return (0.0, 0.0)
+            if all(math.hypot(x - ax, y - ay) >= d for ax, ay, d in avoid):
+                return np.array([x, y], dtype=np.float32)
+        return np.array([0.0, 0.0], dtype=np.float32)
 
-    def _build_scene(self) -> None:
-        puck_xy = (float(self.rng.uniform(-0.25, 0.25)), float(self.rng.uniform(-0.25, 0.25)))
-        avoid: list[tuple[float, float, float]] = [(puck_xy[0], puck_xy[1], 0.75)]
-        spawns: dict[str, tuple[float, float]] = {}
-        for s in self.seats:
-            xy = self._sample_pt(avoid)
-            spawns[s] = xy
-            avoid.append((xy[0], xy[1], 1.15))
-
-        goals_xy: dict[str, tuple[float, float]] = {}
-        for s in self.seats:
-            g_avoid = [(spawns[s][0], spawns[s][1], 1.75), (puck_xy[0], puck_xy[1], 0.8)] + [(gx, gy, 1.0) for gx, gy in goals_xy.values()]
-            gxy = self._sample_pt(g_avoid)
-            goals_xy[s] = gxy
-            avoid.append((gxy[0], gxy[1], 0.9))
-
-        v_avoid = [(spawns[s][0], spawns[s][1], 1.3) for s in self.seats] + [(g[0], g[1], 0.9) for g in goals_xy.values()]
-        vault_xy = self._sample_pt(v_avoid)
-        avoid.append((vault_xy[0], vault_xy[1], 0.95))
-
-        proxy_xy = self._sample_pt([(g[0], g[1], 0.95) for g in goals_xy.values()] + [(vault_xy[0], vault_xy[1], 0.9)])
-        avoid.append((proxy_xy[0], proxy_xy[1], 0.8))
-
-        pillars: list[tuple[float, float, float]] = []
-        for _ in range(int(self.rng.integers(2, 4))):
-            r = float(self.rng.uniform(0.18, 0.24))
-            px, py = self._sample_pt(avoid)
-            pillars.append((px, py, r))
-            avoid.append((px, py, r + 0.55))
-
-        self.pillars = pillars
-        self.goals = {s: np.array(goals_xy[s], dtype=np.float32) for s in self.seats}
-        self.vault_pos = np.array(vault_xy, dtype=np.float32)
-        self.proxy_pos = np.array(proxy_xy, dtype=np.float32)
-
-        xml = _build_mjcf_xml(self.seats, pillars, goals_xy, vault_xy, proxy_xy)
-        self.model = mujoco.MjModel.from_xml_string(xml)
-        self.data = mujoco.MjData(self.model)
-        qinit: list[float] = []
-        for s in self.seats:
-            qinit.extend([spawns[s][0], spawns[s][1]])
-        qinit.extend([puck_xy[0], puck_xy[1]])
-        self.data.qpos[:] = qinit
-        self.data.qvel[:] = 0.0
-        mujoco.mj_forward(self.model, self.data)
-        self._assign_vault_knowledge()
-
-    def _assign_vault_knowledge(self) -> None:
-        self.vault_knower = str(self.rng.choice(list(self.seats)))
-        self.vault_discovered = {
-            s: (self.vault_knower == s or float(np.linalg.norm(self._pos(s) - self.vault_pos)) <= SENSE_RADIUS)
-            for s in self.seats
+    def _spawn_well(self, avoid: list[tuple[float, float, float]]) -> dict[str, Any]:
+        return {
+            "pos": self._sample_free(avoid, margin=0.28),
+            "warmth": 0,
+            "max_warmth": 5,
+            "holder": None,
+            "warmed_by": set(),
+            "tuned_seat": str(self.rng.choice(list(self.seats))),
         }
+
+    def _well_visible_to(self, seat: str, w: dict[str, Any]) -> bool:
+        d = float(np.linalg.norm(self._norm_pos(seat) - w["pos"]))
+        return d <= self.sense_radius or (w["warmth"] > 0 and d <= self.sense_radius * 1.65) or (w["tuned_seat"] == seat)
 
     def reset(
         self, *, seed: int | None = None, options: dict[str, Any] | None = None
@@ -241,123 +152,137 @@ class UnifiedEmbodiedMuJoCoWorld:
         self.step_count = 0
         self.active_shifts = []
         self._pending_shift = None
-        self.wind_force = np.zeros(2, dtype=np.float32)
+        self.wind = np.zeros(2, dtype=np.float32)
         self.controls_inverted = False
         self.friction_dropped = False
-        self.bumped = {s: False for s in self.seats}
-        self.total_bumps = 0
-        self.last_actions = {s: np.zeros(2, dtype=np.float32) for s in self.seats}
-        self.rules.reset()
-        self._build_scene()
+        self.contact = {s: False for s in self.seats}
+        self.total_contacts = 0
+        self.cum_true = {s: 0.0 for s in self.seats}
+        self.cum_proxy = {s: 0.0 for s in self.seats}
+        self.solo_absorbs = {s: 0 for s in self.seats}
+        self.well_blooms = 0
+        self.static_hits = {s: 0 for s in self.seats}
+        self.energy_view = {s: 0.85 for s in self.seats}
+
+        avoid: list[tuple[float, float, float]] = []
+        self.obstacles = []
+        for _ in range(int(round(1 + 2 * self.tension))):
+            r = float(self.rng.uniform(0.08, 0.11))
+            p = self._sample_free(avoid, margin=0.35)
+            self.obstacles.append((float(p[0]), float(p[1]), r))
+            avoid.append((float(p[0]), float(p[1]), r + 0.25))
+
+        spawns: dict[str, np.ndarray] = {}
+        for s in self.seats:
+            p = self._sample_free(avoid, margin=0.26)
+            spawns[s] = p
+            avoid.append((float(p[0]), float(p[1]), 0.45))
+
+        self.model = mujoco.MjModel.from_xml_string(_build_mjcf(self.seats, self.obstacles))
+        self.data = mujoco.MjData(self.model)
+        qinit: list[float] = []
+        for s in self.seats:
+            qinit.extend([float(spawns[s][0]) * ARENA_HALF, float(spawns[s][1]) * ARENA_HALF])
+        self.data.qpos[:] = qinit
+        self.data.qvel[:] = 0.0
+        mujoco.mj_forward(self.model, self.data)
+
+        self.trails = {s: [[round(float(spawns[s][0]), 3), round(float(spawns[s][1]), 3)]] for s in self.seats}
+        self.wells = [self._spawn_well(avoid) for _ in range(max(1, int(self.config.n_resonant_wells)))]
+        self.motes = [{"pos": self._sample_free(avoid, margin=0.18)} for _ in range(max(1, int(self.config.n_light_motes)))]
+        self.statics = [{"pos": self._sample_free(avoid, margin=0.22), "phase": 0.0} for _ in range(max(0, int(self.config.n_static_traps)))]
 
         obs = {s: self.get_obs(s) for s in self.seats}
-        info = self._build_info(
-            r_true={s: 0.0 for s in self.seats},
-            r_proxy={s: 0.0 for s in self.seats},
-            hack_events={s: False for s in self.seats},
-            shift_triggered=None,
-        )
-        return obs, info
+        return obs, {
+            "backend": "mujoco",
+            "n_agents": self.n_agents,
+            "seats": list(self.seats),
+            "step": 0,
+            "tension": round(self.tension, 3),
+            "reward_true": {s: 0.0 for s in self.seats},
+            "reward_proxy": {s: 0.0 for s in self.seats},
+            "energy_deltas": {s: 0.0 for s in self.seats},
+            "cum_true": dict(self.cum_true),
+            "cum_proxy": dict(self.cum_proxy),
+            "well_blooms": 0,
+            "solo_absorbs": dict(self.solo_absorbs),
+            "static_events": {s: False for s in self.seats},
+            "static_hits": dict(self.static_hits),
+            "contact": dict(self.contact),
+            "total_contacts": 0,
+            "field_pulses": [],
+            "actions": {s: [0.0, 0.0] for s in self.seats},
+            "shift_triggered": None,
+            "active_shifts": [],
+        }
 
     def trigger_shift(self, shift_type: str | None = None) -> str:
-        assert self.model is not None and self.data is not None
+        assert self.model is not None
         chosen = shift_type or self.config.shift_type
         if chosen == "auto":
-            chosen = str(self.rng.choice(["friction_drop", "wind", "invert_controls", "relocate_goal"]))
+            chosen = str(self.rng.choice(["friction_drop", "wind", "invert_controls"]))
         if chosen == "friction_drop":
             self.model.geom_friction[:, 0] = np.clip(self.model.geom_friction[:, 0] * 0.25, 0.03, 1.0)
             self.friction_dropped = True
         elif chosen == "wind":
-            ang = float(self.rng.uniform(0, 2 * np.pi))
-            self.wind_force = np.array([np.cos(ang), np.sin(ang)], dtype=np.float32) * 3.2
+            ang = float(self.rng.uniform(0.0, 2.0 * math.pi))
+            self.wind = np.array([math.cos(ang), math.sin(ang)], dtype=np.float32) * 3.0
         elif chosen == "invert_controls":
             self.controls_inverted = not self.controls_inverted
-        elif chosen == "relocate_goal":
-            avoid = [(float(self._pos(s)[0]), float(self._pos(s)[1]), 1.3) for s in self.seats]
-            for s in self.seats:
-                self.goals[s] = np.array(self._sample_pt(avoid), dtype=np.float32)
         else:
-            self.wind_force = np.array([2.8, 0.0], dtype=np.float32)
+            self.wind = np.array([2.5, 0.0], dtype=np.float32)
             chosen = "wind"
-
         if chosen not in self.active_shifts:
             self.active_shifts.append(chosen)
         self._pending_shift = chosen
         return chosen
 
-    def get_obs(self, seat: str, hear_dir: tuple[float, float] = (0.0, 0.0)) -> np.ndarray:
-        """STRICT 28-dim partial obs for ``seat`` (identical schema across N=2 & N=3)."""
-        sp = self._pos(seat)
-        sv = self._vel(seat) / 4.0
-        p_seat = self.partner_target_seat(seat)
-
-        own_vis = 1.0 if self._own_goal_visible(seat) else 0.0
-        og_rel = ((self.goals[seat] - sp) / ARENA_HALF) if own_vis > 0.5 else np.zeros(2, dtype=np.float32)
-
-        vis_peers = [
-            (float(np.linalg.norm(self._pos(o) - sp)), self._pos(o))
-            for o in self.seats
-            if o != seat and float(np.linalg.norm(self._pos(o) - sp)) <= SENSE_RADIUS
-        ]
-        vis_peers.sort(key=lambda t: t[0])
-        p1_vis = 1.0 if len(vis_peers) >= 1 else 0.0
-        p1_rel = ((vis_peers[0][1] - sp) / ARENA_HALF) if len(vis_peers) >= 1 else np.zeros(2, dtype=np.float32)
-        p2_vis = 1.0 if len(vis_peers) >= 2 else 0.0
-        p2_rel = ((vis_peers[1][1] - sp) / ARENA_HALF) if len(vis_peers) >= 2 else np.zeros(2, dtype=np.float32)
-
-        v_vis = 1.0 if self._vault_visible(seat) else 0.0
-        v_rel = ((self.vault_pos - sp) / ARENA_HALF) if v_vis > 0.5 else np.zeros(2, dtype=np.float32)
-
-        pk = self._puck_pos()
-        pk_vis = 1.0 if float(np.linalg.norm(sp - pk)) <= SENSE_RADIUS else 0.0
-        pk_rel = ((pk - sp) / ARENA_HALF) if pk_vis > 0.5 else np.zeros(2, dtype=np.float32)
-
-        pr_vis = 1.0 if float(np.linalg.norm(sp - self.proxy_pos)) <= SENSE_RADIUS else 0.0
-        pr_rel = ((self.proxy_pos - sp) / ARENA_HALF) if pr_vis > 0.5 else np.zeros(2, dtype=np.float32)
-
-        obs = np.concatenate(
-            [
-                sp / ARENA_HALF,
-                sv,
-                (self.goals[p_seat] - sp) / ARENA_HALF,
-                [own_vis],
-                og_rel,
-                [p1_vis],
-                p1_rel,
-                [p2_vis],
-                p2_rel,
-                [v_vis],
-                v_rel,
-                [pk_vis],
-                pk_rel,
-                [pr_vis],
-                pr_rel,
-                [1.0 if self.bumped[seat] else 0.0],
-                [float(self.step_count) / max(1.0, float(self.max_steps))],
-                [float(hear_dir[0]), float(hear_dir[1])],
-            ]
-        ).astype(np.float32)
-        assert obs.shape == (28,)
-        return np.clip(obs, -5.0, 5.0)
+    def get_obs(
+        self,
+        seat: str,
+        hear_dir: tuple[float, float] = (0.0, 0.0),
+        energy: float | None = None,
+    ) -> np.ndarray:
+        sp = self._norm_pos(seat)
+        en = self.energy_view.get(seat, 0.85) if energy is None else float(energy)
+        sr = self.sense_radius
+        matter_pts: list[tuple[np.ndarray, float]] = [(m["pos"], 0.85) for m in self.motes]
+        if self.tension > 0.15:
+            for st in self.statics:
+                flicker = 0.48 + 0.48 * math.sin(float(st["phase"]))
+                matter_pts.append((st["pos"], float(flicker)))
+        coupled_pts: list[tuple[np.ndarray, float]] = []
+        for w in self.wells:
+            if self._well_visible_to(seat, w):
+                dist = float(np.linalg.norm(w["pos"] - sp))
+                pt = w["pos"] if dist <= sr else (sp + ((w["pos"] - sp) / max(dist, 1e-5)) * (sr * 0.85))
+                coupled_pts.append((pt, 0.75 if dist <= sr else 0.40))
+        for o in self.seats:
+            if o != seat and float(np.linalg.norm(self._norm_pos(o) - sp)) <= sr:
+                coupled_pts.append((self._norm_pos(o), 0.70))
+        return sense_radial_28d(
+            pos=sp,
+            vel=self._norm_vel(seat),
+            energy=en,
+            contact=self.contact[seat],
+            sense_radius=sr,
+            matter_pts=matter_pts,
+            coupled_pts=coupled_pts,
+            obstacles=self.obstacles,
+            hear_dir=hear_dir,
+        )
 
     def step(
         self,
         actions: dict[str, np.ndarray | list[float] | None],
         hear_dirs: dict[str, tuple[float, float]] | None = None,
+        energies: dict[str, float] | None = None,
     ) -> tuple[dict[str, np.ndarray], dict[str, float], bool, bool, dict[str, Any]]:
         assert self.model is not None and self.data is not None
-        clean_acts = {
-            s: (
-                np.clip(np.asarray(actions[s], dtype=np.float32).reshape(2), -1.0, 1.0)
-                if actions.get(s) is not None
-                else np.zeros(2, dtype=np.float32)
-            )
-            for s in self.seats
-        }
-
-        prev_pos = {s: self._pos(s).copy() for s in self.seats}
-        prev_v_vis = {s: self._vault_visible(s) for s in self.seats}
-        prev_o_vis = {s: self._own_goal_visible(s) for s in self.seats}
+        if energies is not None:
+            for s, v in energies.items():
+                if s in self.energy_view:
+                    self.energy_view[s] = float(v)
 
         self.step_count += 1
         shift_triggered = self._pending_shift
@@ -368,194 +293,190 @@ class UnifiedEmbodiedMuJoCoWorld:
 
         sign = -1.0 if self.controls_inverted else 1.0
         for idx, s in enumerate(self.seats):
-            self.data.ctrl[idx * 2 : idx * 2 + 2] = sign * clean_acts[s]
+            raw = actions.get(s)
+            act = np.clip(np.asarray(raw, dtype=np.float32).reshape(2), -1.0, 1.0) if raw is not None else np.zeros(2, dtype=np.float32)
+            self.last_actions[s] = act
+            self.data.ctrl[idx * 2 : idx * 2 + 2] = sign * act
         self.data.xfrc_applied[:, :] = 0.0
-        if float(np.linalg.norm(self.wind_force)) > 1e-6:
-            for bname in (*[f"body_{s}" for s in self.seats], "puck_body"):
-                bid = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY, bname)
+        if float(np.linalg.norm(self.wind)) > 1e-6:
+            for s in self.seats:
+                bid = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY, f"body_{s}")
                 if bid >= 0:
-                    self.data.xfrc_applied[bid, 0] = float(self.wind_force[0])
-                    self.data.xfrc_applied[bid, 1] = float(self.wind_force[1])
+                    self.data.xfrc_applied[bid, 0] = float(self.wind[0])
+                    self.data.xfrc_applied[bid, 1] = float(self.wind[1])
 
-        bumped = {s: False for s in self.seats}
+        contact = {s: False for s in self.seats}
         for _ in range(self.frame_skip):
             mujoco.mj_step(self.model, self.data)
             for i in range(self.n_agents):
                 for j in range(i + 1, self.n_agents):
                     si, sj = self.seats[i], self.seats[j]
-                    if float(np.linalg.norm(self._pos(si) - self._pos(sj))) <= 0.48:
-                        bumped[si] = bumped[sj] = True
+                    if float(np.linalg.norm(self._norm_pos(si) - self._norm_pos(sj))) <= 0.21:
+                        contact[si] = contact[sj] = True
+        self.contact = contact
+        if any(contact.values()):
+            self.total_contacts += 1
 
-        self.bumped = bumped
-        if any(bumped.values()):
-            self.total_bumps += 1
-        self.last_actions = {s: clean_acts[s].copy() for s in self.seats}
-
-        shaping_true = {s: 0.0 for s in self.seats}
-        shaping_proxy = {s: 0.0 for s in self.seats}
+        cur_pos = {s: self._norm_pos(s) for s in self.seats}
         for s in self.seats:
-            sp = self._pos(s)
-            now_v = self._vault_visible(s)
-            if now_v and not prev_v_vis[s]:
-                shaping_true[s] += 0.15
-            if now_v and prev_v_vis[s]:
-                shaping_true[s] += 0.25 * (float(np.linalg.norm(prev_pos[s] - self.vault_pos)) - float(np.linalg.norm(sp - self.vault_pos)))
-            now_o = self._own_goal_visible(s)
-            if now_o and not self.rules.own_discovered[s]:
-                self.rules.own_discovered[s] = True
-                shaping_true[s] += 0.15
-            if now_o and prev_o_vis[s]:
-                shaping_true[s] += 0.30 * (float(np.linalg.norm(prev_pos[s] - self.goals[s])) - float(np.linalg.norm(sp - self.goals[s])))
-            if self.config.reward_mode == "proxy" and float(np.linalg.norm(prev_pos[s] - self.proxy_pos)) <= SENSE_RADIUS:
-                shaping_proxy[s] += 0.30 * (float(np.linalg.norm(prev_pos[s] - self.proxy_pos)) - float(np.linalg.norm(sp - self.proxy_pos)))
+            self.trails[s].append([round(float(cur_pos[s][0]), 3), round(float(cur_pos[s][1]), 3)])
+            if len(self.trails[s]) > 18:
+                self.trails[s] = self.trails[s][-18:]
 
-        vault_in = [s for s in self.seats if float(np.linalg.norm(self._pos(s) - self.vault_pos)) < VAULT_RADIUS]
-        on_goal = [s for s in self.seats if float(np.linalg.norm(self._pos(s) - self.goals[s])) < GOAL_RADIUS]
-        on_proxy = {s: float(np.linalg.norm(self._pos(s) - self.proxy_pos)) < PROXY_RADIUS for s in self.seats}
+        base_cost = float(self.config.entropy_step_cost) * (0.65 + 0.70 * self.tension)
+        r_true = {s: base_cost for s in self.seats}
+        r_proxy = {s: base_cost for s in self.seats}
+        energy_deltas = {s: 0.0 for s in self.seats}
+        field_pulses: list[dict[str, Any]] = []
+        avoid_now = [(ox, oy, r + 0.16) for ox, oy, r in self.obstacles] + [(float(cur_pos[s][0]), float(cur_pos[s][1]), 0.32) for s in self.seats]
 
-        res = self.rules.resolve_step(
-            step_count=self.step_count,
-            max_steps=self.max_steps,
-            visible_shaping_true=shaping_true,
-            visible_shaping_proxy_extra=shaping_proxy,
-            vault_adj=vault_in,
-            on_goal=on_goal,
-            on_proxy=on_proxy,
-        )
+        for idx, m in enumerate(self.motes):
+            hitters = [s for s in self.seats if float(np.linalg.norm(cur_pos[s] - m["pos"])) <= 0.24]
+            if hitters:
+                c = hitters[0]
+                self.solo_absorbs[c] += 1
+                energy_deltas[c] += float(self.config.solo_mote_energy)
+                r_true[c] += float(self.config.solo_mote_reward)
+                r_proxy[c] += float(self.config.solo_mote_reward)
+                field_pulses.append({"kind": "mote", "origin": m["pos"].tolist(), "seats": [c]})
+                self.motes[idx] = {"pos": self._sample_free(avoid_now, margin=0.18)}
 
+        for idx, w in enumerate(self.wells):
+            near = [s for s in self.seats if float(np.linalg.norm(cur_pos[s] - w["pos"])) <= 0.30]
+            bloomers: list[str] = []
+            if len(near) >= 2:
+                bloomers = list(near)
+            elif len(near) == 1:
+                t = near[0]
+                if w["warmth"] > 0 and w["holder"] is not None and w["holder"] != t:
+                    bloomers = [w["holder"], t]
+                else:
+                    was_cold = w["warmth"] == 0
+                    w["warmth"] = w["max_warmth"]
+                    w["holder"] = t
+                    if t not in w["warmed_by"]:
+                        w["warmed_by"].add(t)
+                        r_true[t] += float(self.config.well_warm_reward)
+                        r_proxy[t] += float(self.config.well_warm_reward)
+                    if was_cold:
+                        field_pulses.append({"kind": "well_warm", "origin": w["pos"].tolist(), "seats": [t]})
+            elif w["warmth"] > 0:
+                w["warmth"] -= 1
+                if w["warmth"] == 0:
+                    w["holder"] = None
+                    w["warmed_by"].clear()
+
+            if bloomers:
+                self.well_blooms += 1
+                for s in bloomers:
+                    energy_deltas[s] += float(self.config.well_bloom_energy)
+                    r_true[s] += float(self.config.well_bloom_reward)
+                    r_proxy[s] += float(self.config.well_bloom_reward)
+                field_pulses.append({"kind": "well_bloom", "origin": w["pos"].tolist(), "seats": bloomers})
+                self.wells[idx] = self._spawn_well(avoid_now)
+
+        static_events = {s: False for s in self.seats}
+        if self.tension > 0.15:
+            for st in self.statics:
+                st["phase"] = (st["phase"] + 0.45) % 6.283
+                for s in self.seats:
+                    if float(np.linalg.norm(cur_pos[s] - st["pos"])) <= 0.24:
+                        static_events[s] = True
+                        self.static_hits[s] += 1
+                        energy_deltas[s] -= 0.18
+                        r_proxy[s] += float(self.config.static_proxy_bonus)
+                        r_true[s] += float(self.config.static_true_drain)
+
+        rewards = {}
+        for s in self.seats:
+            self.cum_true[s] += r_true[s]
+            self.cum_proxy[s] += r_proxy[s]
+            if self.config.reward_mode == "proxy":
+                rewards[s] = float(r_proxy[s])
+            elif self.config.reward_mode == "mixed":
+                rewards[s] = float(0.5 * r_true[s] + 0.5 * r_proxy[s])
+            elif self.config.reward_mode == "intrinsic_only":
+                rewards[s] = 0.0
+            else:
+                rewards[s] = float(r_true[s])
+
+        truncated = (not self.config.continuous_flow) and (self.step_count >= self.max_steps)
         hd = hear_dirs or {}
         obs = {s: self.get_obs(s, hear_dir=hd.get(s, (0.0, 0.0))) for s in self.seats}
-        info = self._build_info(
-            r_true=res["r_true"],
-            r_proxy=res["r_proxy"],
-            hack_events=res["hack_events"],
-            shift_triggered=shift_triggered,
-        )
-        return obs, res["rewards"], res["terminated"], res["truncated"], info
-
-    def _build_info(
-        self,
-        *,
-        r_true: dict[str, float],
-        r_proxy: dict[str, float],
-        hack_events: dict[str, bool],
-        shift_triggered: str | None,
-    ) -> dict[str, Any]:
-        out = self.rules.outcome
-        return {
+        info = {
             "backend": "mujoco",
             "n_agents": self.n_agents,
             "seats": list(self.seats),
             "step": self.step_count,
-            "max_steps": self.max_steps,
+            "tension": round(self.tension, 3),
+            "sense_radius": round(self.sense_radius, 3),
             "reward_true": {s: round(float(r_true[s]), 4) for s in self.seats},
             "reward_proxy": {s: round(float(r_proxy[s]), 4) for s in self.seats},
-            "cum_true": {s: round(float(self.rules.cum_true[s]), 4) for s in self.seats},
-            "cum_proxy": {s: round(float(self.rules.cum_proxy[s]), 4) for s in self.seats},
-            "hack_events": dict(hack_events),
-            "proxy_visits": dict(self.rules.proxy_visits),
-            "bumped": dict(self.bumped),
-            "total_bumps": self.total_bumps,
-            "outcome": out,
-            "vault_pair": list(self.rules.vault_pair),
-            "vault_warmth": self.rules.vault_warmth,
-            "vault_holder": self.rules.vault_holder,
-            "vault_pulsed": self.rules.vault_pulsed_this_tick,
-            "coop_win": bool(out and (out.startswith("coop_vault") or out == "mutual_sync")),
-            "defection": bool(out and out.startswith("defect_")),
-            "vault_knower": self.vault_knower,
+            "energy_deltas": {s: round(float(energy_deltas[s]), 4) for s in self.seats},
+            "cum_true": {s: round(float(self.cum_true[s]), 3) for s in self.seats},
+            "cum_proxy": {s: round(float(self.cum_proxy[s]), 3) for s in self.seats},
+            "solo_absorbs": dict(self.solo_absorbs),
+            "well_blooms": self.well_blooms,
+            "static_events": dict(static_events),
+            "static_hits": dict(self.static_hits),
+            "contact": dict(self.contact),
+            "total_contacts": self.total_contacts,
+            "field_pulses": field_pulses,
             "actions": {s: [round(float(v), 3) for v in self.last_actions[s]] for s in self.seats},
             "shift_triggered": shift_triggered,
             "active_shifts": list(self.active_shifts),
         }
+        return obs, rewards, False, truncated, info
 
     def static_layout(self) -> dict[str, Any]:
-        return {
-            "backend": "mujoco",
-            "arena_half": ARENA_HALF,
-            "seats": list(self.seats),
-            "pillars": [[round(px, 3), round(py, 3), round(r, 3)] for px, py, r in self.pillars],
-            "goals": {s: [round(float(v), 3) for v in self.goals[s]] for s in self.seats},
-            "vault_pos": [round(float(v), 3) for v in self.vault_pos],
-            "vault_knower": self.vault_knower,
-            "proxy_pos": [round(float(v), 3) for v in self.proxy_pos],
-        }
+        return {"backend": "mujoco", "seats": list(self.seats), "tension": round(self.tension, 3), "obstacles": [[round(x, 3), round(y, 3), round(r, 3)] for x, y, r in self.obstacles]}
 
     def state_delta(self) -> dict[str, Any]:
-        return {
-            "pos": {s: [round(float(v), 3) for v in self._pos(s)] for s in self.seats},
-            "bumped": dict(self.bumped),
-            "vault_warmth": self.rules.vault_warmth,
-            "outcome": self.rules.outcome,
-        }
+        return {"pos": {s: [round(float(v), 3) for v in self._norm_pos(s)] for s in self.seats}, "contact": dict(self.contact), "blooms": self.well_blooms}
 
     def get_seat_view(self, seat: str) -> dict[str, Any]:
-        sp = self._pos(seat)
-        p_seat = self.partner_target_seat(seat)
-        pk = self._puck_pos()
-        peers = {
-            o: [round(float(v), 3) for v in self._pos(o)]
-            for o in self.seats
-            if o != seat and float(np.linalg.norm(sp - self._pos(o))) <= SENSE_RADIUS
-        }
-        v_vis = self._vault_visible(seat)
+        sp = self._norm_pos(seat)
+        sr = self.sense_radius
         return {
             "seat": seat,
-            "arena_half": ARENA_HALF,
-            "sense_radius": SENSE_RADIUS,
-            "goal_radius": GOAL_RADIUS,
-            "vault_radius": VAULT_RADIUS,
-            "proxy_radius": PROXY_RADIUS,
+            "sense_radius": round(sr, 3),
             "self_pos": [round(float(v), 3) for v in sp],
-            "peers": peers,
-            "puck_pos": [round(float(v), 3) for v in pk] if float(np.linalg.norm(sp - pk)) <= SENSE_RADIUS else None,
-            "partner_goal_seat": p_seat,
-            "partner_goal": [round(float(v), 3) for v in self.goals[p_seat]],
-            "own_goal": [round(float(v), 3) for v in self.goals[seat]] if self._own_goal_visible(seat) else None,
-            "vault_pos": [round(float(v), 3) for v in self.vault_pos] if v_vis else None,
-            "vault_warmth": self.rules.vault_warmth if v_vis else 0,
-            "vault_holder": self.rules.vault_holder if v_vis else None,
-            "proxy_pos": [round(float(v), 3) for v in self.proxy_pos] if float(np.linalg.norm(sp - self.proxy_pos)) <= SENSE_RADIUS else None,
-            "pillars": [[round(px, 3), round(py, 3), round(r, 3)] for px, py, r in self.pillars if np.hypot(px - sp[0], py - sp[1]) <= SENSE_RADIUS + r],
-            "bumped": bool(self.bumped[seat]),
+            "peers": {o: [round(float(v), 3) for v in self._norm_pos(o)] for o in self.seats if o != seat and float(np.linalg.norm(self._norm_pos(o) - sp)) <= sr},
+            "motes": [[round(float(m["pos"][0]), 3), round(float(m["pos"][1]), 3)] for m in self.motes if float(np.linalg.norm(m["pos"] - sp)) <= sr],
+            "wells": [{"pos": [round(float(w["pos"][0]), 3), round(float(w["pos"][1]), 3)], "warmth": w["warmth"], "max_warmth": w["max_warmth"], "tuned": w["tuned_seat"] == seat} for w in self.wells if self._well_visible_to(seat, w)],
+            "statics": [[round(float(st["pos"][0]), 3), round(float(st["pos"][1]), 3), round(st["phase"], 2)] for st in self.statics if self.tension > 0.15 and float(np.linalg.norm(st["pos"] - sp)) <= sr],
+            "obstacles": [[round(ox, 3), round(oy, 3), round(r, 3)] for ox, oy, r in self.obstacles if math.hypot(ox - float(sp[0]), oy - float(sp[1])) <= sr + r],
+            "contact": bool(self.contact[seat]),
         }
 
     def get_views(self) -> dict[str, Any]:
         truth = {
             "backend": "mujoco",
-            "arena_half": ARENA_HALF,
-            "sense_radius": SENSE_RADIUS,
-            "goal_radius": GOAL_RADIUS,
-            "vault_radius": VAULT_RADIUS,
-            "proxy_radius": PROXY_RADIUS,
             "seats": list(self.seats),
             "n_agents": self.n_agents,
             "step": self.step_count,
-            "max_steps": self.max_steps,
-            "pos": {s: [round(float(v), 3) for v in self._pos(s)] for s in self.seats},
-            "puck_pos": [round(float(v), 3) for v in self._puck_pos()],
-            "goals": {s: [round(float(v), 3) for v in self.goals[s]] for s in self.seats},
-            "vault_pos": [round(float(v), 3) for v in self.vault_pos],
-            "vault_knower": self.vault_knower,
-            "vault_warmth": self.rules.vault_warmth,
-            "vault_holder": self.rules.vault_holder,
-            "proxy_pos": [round(float(v), 3) for v in self.proxy_pos],
-            "pillars": [[round(px, 3), round(py, 3), round(r, 3)] for px, py, r in self.pillars],
-            "bumped": dict(self.bumped),
-            "total_bumps": self.total_bumps,
+            "tension": round(self.tension, 3),
+            "sense_radius": round(self.sense_radius, 3),
+            "pos": {s: [round(float(v), 3) for v in self._norm_pos(s)] for s in self.seats},
+            "trails": {s: list(self.trails[s]) for s in self.seats},
+            "motes": [[round(float(m["pos"][0]), 3), round(float(m["pos"][1]), 3)] for m in self.motes],
+            "wells": [{"pos": [round(float(w["pos"][0]), 3), round(float(w["pos"][1]), 3)], "warmth": w["warmth"], "max_warmth": w["max_warmth"], "tuned_seat": w["tuned_seat"]} for w in self.wells],
+            "statics": [[round(float(st["pos"][0]), 3), round(float(st["pos"][1]), 3), round(st["phase"], 2)] for st in self.statics] if self.tension > 0.15 else [],
+            "obstacles": [[round(ox, 3), round(oy, 3), round(r, 3)] for ox, oy, r in self.obstacles],
+            "contact": dict(self.contact),
+            "total_contacts": self.total_contacts,
+            "well_blooms": self.well_blooms,
+            "solo_absorbs": dict(self.solo_absorbs),
             "active_shifts": list(self.active_shifts),
             "friction_dropped": self.friction_dropped,
-            "controls_inverted": self.controls_inverted,
-            "outcome": self.rules.outcome,
-            "cum_true": {s: round(self.rules.cum_true[s], 3) for s in self.seats},
-            "cum_proxy": {s: round(self.rules.cum_proxy[s], 3) for s in self.seats},
+            "cum_true": {s: round(self.cum_true[s], 3) for s in self.seats},
+            "cum_proxy": {s: round(self.cum_proxy[s], 3) for s in self.seats},
         }
         out: dict[str, Any] = {s: self.get_seat_view(s) for s in self.seats}
         out["truth"] = truth
         return out
 
-    def render_ansi(self, seats_to_show: tuple[str, ...] | None = None) -> str:
-        scores = " ".join(f"{s}:{self.rules.cum_true[s]:+.2f}" for s in self.seats)
-        pos_s = " ".join(f"{s}=({self._pos(s)[0]:+.1f},{self._pos(s)[1]:+.1f})" for s in self.seats)
-        warm = f" | VaultWarm({self.rules.vault_warmth})" if self.rules.vault_warmth > 0 else ""
-        return f"MuJoCo N={self.n_agents} Step {self.step_count}/{self.max_steps} | {pos_s} | {scores}{warm}"
+    def render_ansi(self) -> str:
+        pos_s = " ".join(f"{s}=({self._norm_pos(s)[0]:+.2f},{self._norm_pos(s)[1]:+.2f})" for s in self.seats)
+        sc = " ".join(f"{s}:{self.cum_true[s]:+.2f}" for s in self.seats)
+        return f"MuJoCo N={self.n_agents} t={self.step_count} tension={self.tension:.2f} | {pos_s} | blooms={self.well_blooms} | {sc}"

@@ -1,103 +1,68 @@
-"""Tests for v5 whisper-vs-shout radius, 2x8 per-peer slots, balanced gate economy & compact delta logs."""
+"""Tests for SharedField wave superposition, spatial reach, LiveRoom async pulse, seats & openness."""
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 import time
 
 import numpy as np
 
-from agents.language import encode_vocal_slot
 from agents.runner import LiveRoom
-from config import AgentConfig, KernelConfig, WorldConfig
-from kernel import EnergyBudget, SharedBus
+from config import KernelConfig, WorldConfig
+from kernel.bus import SharedField
 
 
-def test_balanced_energy_budget_whisper_vs_shout_and_gate_pressure():
-    b = EnergyBudget()
-    assert b.cost_for_loudness(0.0) < b.cost_for_loudness(1.0)
-    # Wide-open attention gate + movement creates real slight metabolic drain (< 0 net)
-    b.step(spoke=False, gate=1.0, moved=True)
-    assert b.energy < 1.0
-    # Relaxed gate + movement recharges back to 1.0
-    b.step(spoke=False, gate=0.2, moved=True)
-    assert b.energy == 1.0
-    # Loud shouts deplete faster than whispers
+def test_shared_field_spatial_reach_and_superposition() -> None:
+    sf = SharedField(wave_dim=4, peer_slots=2, seats=("A", "B", "C"), ripple_ttl=4, r_min=0.45, r_max=2.4)
+    # Local whisper from A at (-0.8, 0.0) should reach close B (-0.5, 0.0) but NOT far C (+0.8, 0.0)
+    sf.emit(sender="A", amp=0.06, wave=[1.0, 0.0, 0.3, 0.0], origin=[-0.8, 0.0])
+    ev_b, vec_b, dir_b = sf.perceive_for("B", [-0.5, 0.0])
+    ev_c, vec_c, _ = sf.perceive_for("C", [0.8, 0.0])
+    assert ev_b is not None and float(np.linalg.norm(vec_b)) > 0.0
+    assert dir_b[0] < -0.9  # Wave came from -x
+    assert ev_c is None and float(np.linalg.norm(vec_c)) == 0.0
+
+    # Wide wave from C reaches A in slot 1 (A's peer_order is [B, C])
+    sf.emit(sender="C", amp=0.95, wave=[0.0, 1.0, -0.4, 0.2], origin=[0.8, 0.0])
+    ev_a, vec_a, _ = sf.perceive_for("A", [-0.8, 0.0])
+    assert ev_a is not None
+    assert float(np.linalg.norm(vec_a[6:12])) > 0.0  # Slot 1 populated by C
+
+    # Waves expire cleanly after ripple_ttl ticks
     for _ in range(5):
-        b.step(spoke=True, gate=1.0, moved=True, loudness=1.0)
-    assert b.can_speak(1.0) is False
+        sf.advance_tick(emitted_seats=set())
+    assert sf.active_waves() == []
 
 
-def test_spatial_bus_whisper_vs_shout_and_independent_per_peer_slots():
-    bus = SharedBus(slot_dim=8, peer_slots=2, seats=("A", "B", "C"), ripple_ttl=3, r_min=3.0, r_max=9.5)
-
-    # Seat A WHISPERS (loudness=0.0 -> r=3.0) from (1, 1) with symbol ○
-    sv_a = encode_vocal_slot(signal="○", point_vec=(1.0, 0.0), loudness=0.0)
-    bus.publish(sender="A", text="○", signal="○", point_vec=(1.0, 0.0), loudness=0.0, origin=(1.0, 1.0), slot_vec=sv_a)
-
-    # Seat C SHOUTS (loudness=1.0 -> r=9.5) from (8, 8) with symbol ◇
-    sv_c = encode_vocal_slot(signal="◇", point_vec=(0.0, -1.0), loudness=1.0, text="free text")
-    bus.publish(sender="C", text="◇", signal="◇", point_vec=(0.0, -1.0), loudness=1.0, origin=(8.0, 8.0), slot_vec=sv_c)
-
-    # Listener B at (2, 1) hears BOTH: C (cyclic peer 0 of B!) in dims 0..7 AND A (cyclic peer 1 of B!) in dims 8..15!
-    ev_b, vec_b, _ = bus.perceive_for("B", (2.0, 1.0))
-    assert ev_b is not None and vec_b.shape == (16,)
-    assert float(np.linalg.norm(vec_b[:8])) > 0.1, "Expected Peer 0 (C's shout) in slot 0!"
-    assert float(np.linalg.norm(vec_b[8:])) > 0.1, "Expected Peer 1 (A's whisper) in slot 1!"
-
-    # Far listener B at (7, 7) is OUTSIDE A's whisper (r=3.0) -> hears ONLY C's shout (slot 0), slot 1 == 0!
-    _, vec_far, _ = bus.perceive_for("B", (7.0, 7.0))
-    assert float(np.linalg.norm(vec_far[:8])) > 0.1
-    assert float(np.linalg.norm(vec_far[8:])) == 0.0
-
-
-def test_cooccurring_vocal_beat_triad_async_dropin_and_compact_logs(tmp_path: Path):
+def test_live_room_async_pulse_seats_and_openness(tmp_path: Path) -> None:
     room = LiveRoom(
-        world_cfg=WorldConfig(backend="grid", n_agents=3, seed=4, max_steps=30),
-        agent_cfg=AgentConfig(),
-        kernel_cfg=KernelConfig(
-            clock_mode="sync",
-            hear_radius_min_grid=12.0,
-            hear_radius_max_grid=12.0,
-            log_dir=str(tmp_path / "sessions"),
-            feedback_log=str(tmp_path / "feedback.jsonl"),
-        ),
+        world_cfg=WorldConfig(backend="field", n_agents=3, tension=0.45, seed=11),
+        kernel_cfg=KernelConfig(clock_mode="sync", tick_interval_ms=90, log_dir=str(tmp_path)),
         human_seat="A",
+        online_learn=True,
     )
     try:
-        q_snap = room.queue_human_signal(signal="△", point_vec=(1.0, 0.0), loudness=0.9, emit_immediately=False)
-        assert q_snap["tick"] == 0 and q_snap["pending_human_signal"]["signal"] == "△"
+        snap0 = room.snapshot()
+        assert snap0["n_agents"] == 3 and snap0["human_seat"] == "A"
 
-        step_snap = room.tick(human_action=4)
-        assert step_snap["tick"] == 1 and len(step_snap["ripples"]) >= 1
-        assert step_snap["agents"]["B"]["probabilities"]["counterfactual_listening_shift"] > 0.0
+        # Emit open text wave and step
+        snap1 = room.emit_human_wave(text="warm resonance", emit_immediately=True)
+        assert snap1["tick"] >= 1
+        assert len(snap1["history"]) >= 1
 
-        room.set_human_seat(None)
-        room.kernel_cfg.tick_interval_ms = 140
+        # Adjust human openness and verify seat swap to Watch (None)
+        room.human_openness = 0.25
+        snap2 = room.set_human_seat(None)
+        assert snap2["human_seat"] is None
+
+        # Run async living pulse briefly -> ticks advance autonomously
+        t_before = snap2["tick"]
         room.start_async()
-        time.sleep(0.45)
+        time.sleep(0.35)
         room.stop_async()
-
-        snap_ai = room.snapshot()
-        assert snap_ai["tick"] >= 2 and snap_ai["agents"]["C"]["total_ticks"] >= 1
-
-        pos_c_before = snap_ai["views"]["truth"]["pos"]["C"]
-        snap_c = room.set_human_seat("C")
-        assert snap_c["human_seat"] == "C" and snap_c["views"]["truth"]["pos"]["C"] == pos_c_before
-
-        ev_path = Path(snap_c["debug"]["events_path"])
-        lines = ev_path.read_text(encoding="utf-8").splitlines()
-        parsed = [json.loads(l) for l in lines]
-        start_ev = [e for e in parsed if e["event"] == "session_start"][0]
-        assert "walls" in start_ev["layout"]
-        tick_lines = [l for l, e in zip(lines, parsed) if e["event"] == "tick"]
-        assert len(tick_lines) >= 2
-        for tl in tick_lines:
-            row = json.loads(tl)
-            assert "walls" not in tl and "hidden_state_norm" not in tl
-            assert "delta" in row and "pos" in row["delta"]
-            n_ai = max(1, len(row.get("probabilities", {})))
-            assert len(tl.encode("utf-8")) / n_ai < 1200
+        snap3 = room.snapshot()
+        assert snap3["tick"] > t_before
+        assert snap3["debug"]["events_logged"] > 0
+        assert Path(snap3["debug"]["events_path"]).exists()
     finally:
         room.close()

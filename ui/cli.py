@@ -1,8 +1,9 @@
-"""Interactive terminal room for Omi v5 (co-occurring move + symbol + loudness, N=2/N=3, Trust Mirror)."""
+"""Minimal continuous-field terminal room for Omi (move, radiate wave/text, adjust tension & openness)."""
 
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 from agents.runner import LiveRoom
@@ -10,21 +11,16 @@ from agents.runner import LiveRoom
 
 def _fmt_agent(seat: str, ag: dict[str, Any]) -> str:
     p = ag.get("probabilities") or {}
-    if not p or "motor" not in p:
-        return f"Omi-{seat}: E={ag.get('energy', 1.0):.2f} (ready)"
-    m, c, g = p["motor"], p["comm"], p["gate"]
-    m_str = (
-        " ".join(f"{k}:{v*100:2.0f}%" for k, v in m["probs"].items())
-        if m["type"] == "discrete"
-        else f"mu={m['mean']} std={m['std']}"
-    )
-    c_str = " ".join(f"{('SIL' if k == '<SILENCE>' else k)}:{v*100:2.0f}%" for k, v in c["probs"].items())
+    if not p or "force" not in p:
+        return f"Omi-{seat}: E={ag.get('energy', 1.0):.2f} (present)"
+    f, w, g = p["force"], p["wave"], p["gate"]
     g_ch = "/".join(f"{v:.2f}" for v in g.get("channels", [g["value"]]))
-    pv = c.get("point_vec", [0.0, 0.0])
+    sig = w.get("signature", [0.0, 0.0, 0.0, 0.0])
+    phi = math.degrees(math.atan2(sig[1], sig[0])) if (abs(sig[0]) + abs(sig[1]) > 1e-4) else 0.0
+    wave_s = f"EMIT amp={w.get('amp', 0.0):.2f} phi={phi:+.0f}deg" if w.get("emitted") else f"STILL ({w.get('still_prob', 0.0)*100:.0f}%)"
     return (
-        f"Omi-{seat} Move [{m_str}] (H={m['entropy']:.2f})\n"
-        f"Omi-{seat} Voc  [{c_str}] loud={c.get('loudness', 0.0):.2f} pt=({pv[0]:+.1f},{pv[1]:+.1f})\n"
-        f"Omi-{seat} Gate [{g_ch}] | ListenΔ={p['counterfactual_listening_shift']:.3f} | E={ag['energy']:.2f}"
+        f"Omi-{seat} Force mu=({f['mean'][0]:+.2f},{f['mean'][1]:+.2f}) | Wave [{wave_s}] | "
+        f"Gate [{g_ch}] | ListenΔ={p['counterfactual_listening_shift']:.3f} | E={ag['energy']:.2f}"
     )
 
 
@@ -33,92 +29,97 @@ def _render(snap: dict[str, Any]) -> None:
     for s in snap["seats"]:
         if s != snap["human_seat"]:
             print(_fmt_agent(s, snap["agents"][s]))
-    conv = snap["convention"]
+    m = snap["mirror"]
     print(
-        f"Round {snap['round']} | Human={snap['human_seat'] or 'AI'} (E={snap['human_energy']:.2f} loud={snap['human_loudness']:.2f}) | "
-        f"MI={conv['mutual_info_bits']:.3f}b | Align={conv['point_alignment']:+.2f} | Ripples={len(snap['ripples'])}"
+        f"t={snap['tick']} | Tension={snap['tension']:.2f} | Seat={snap['human_seat'] or 'AI'} "
+        f"(E={snap['human_energy']:.2f} open={snap['human_openness']:.2f}) | "
+        f"MI={m['mutual_info_bits']:.3f}b K={m['effective_clusters']:.1f} Echo={m['echo_coherence']:+.2f} | Waves={len(snap['waves'])}"
     )
-    print(f"Mirror: {snap['mirror_shift']['summary']}")
-    print("Acoustic Field:")
-    for ev in snap["bus"][-5:]:
-        who = (ev.get("meta") or {}).get("seat_label", ev["sender"])
-        print(f"  t={ev['tick']:02d} {who} [{ev['signal']}]: {ev['text']}")
+    for ev in snap["history"][-4:]:
+        who = (ev.get("meta") or {}).get("label", ev["sender"])
+        note = f' "{ev["note"]}"' if ev.get("note") else ""
+        print(f"  t={ev['tick']:03d} {who} amp={ev['amp']:.2f} w={[round(v, 2) for v in ev['wave']]}{note}")
 
 
 def run_cli_room(room: LiveRoom) -> int:
-    print("Omi v5 — Symmetric Vocal Tract · Vault Warmth · N-Agent Mirror")
-    print("Move + Pulse together:  w/a/s/d/x [1-4 | text]  |  loud <0..1>  |  arc  |  seat A/B/C/none  |  next  |  mi  |  q")
+    print("Omi — Continuous Living Spacetime · Unlabeled Waves · Recurrent Presence")
+    print("Move: w/a/s/d/x [text] | wave <deg> <amp> | tension <0..1> | open <0..1> | seat A/B/C/none | mirror | shift | q")
     _render(room.snapshot())
 
-    gkeys = {"x": 0, "w": 1, "s": 2, "a": 3, "d": 4}
-    mkeys = {"x": [0.0, 0.0], "w": [0.0, 0.9], "s": [0.0, -0.9], "a": [-0.9, 0.0], "d": [0.9, 0.0]}
-    skeys = {"1": "○", "2": "△", "3": "□", "4": "◇", "○": "○", "△": "△", "□": "□", "◇": "◇"}
+    # Screen/field coordinates: w = -y (up on canvas), s = +y, a = -x, d = +x
+    fkeys = {"x": [0.0, 0.0], "w": [0.0, -0.85], "s": [0.0, 0.85], "a": [-0.85, 0.0], "d": [0.85, 0.0]}
 
     try:
         while True:
             try:
-                raw = input(f"\n[R{room.match_round} seat={room.human_seat or 'AI'}] > ").strip()
+                raw = input(f"\n[t={room.field.tick} seat={room.human_seat or 'AI'}] > ").strip()
             except (EOFError, KeyboardInterrupt):
                 print()
                 return 0
             if not raw:
-                _render(room.tick(human_action=None))
+                _render(room.tick(human_force=[0.0, 0.0]))
                 continue
             low = raw.lower()
             if low in ("q", "quit", "exit"):
                 return 0
-            if low == "next":
-                _render(room.next_round(reset_match=False))
-                continue
-            if low == "arc":
-                _render(room.reset(arc_mode=not room.arc_mode))
-                continue
             if low == "reset0":
                 _render(room.reset(reset_agent=True))
                 continue
-            if low.startswith("loud "):
-                try:
-                    room.human_loudness = max(0.0, min(1.0, float(low.split(maxsplit=1)[1])))
-                    print(f"Human loudness set to {room.human_loudness:.2f}.")
-                except ValueError:
-                    print("Usage: loud 0.2 (whisper) .. 1.0 (shout)")
-                continue
             if low == "async":
                 room.start_async()
-                print(f"Async heartbeat ON ({room.kernel_cfg.tick_interval_ms}ms).")
+                print(f"Living pulse ON ({room.kernel_cfg.tick_interval_ms}ms).")
                 continue
             if low == "sync":
                 room.stop_async()
-                print("Sync heartbeat ON.")
+                print("Step-by-step Sync mode ON.")
+                continue
+            if low.startswith("tension "):
+                try:
+                    _render(room.set_tension(float(low.split(maxsplit=1)[1])))
+                except ValueError:
+                    print("Usage: tension 0.0 .. 1.0")
+                continue
+            if low.startswith("open "):
+                try:
+                    room.human_openness = max(0.0, min(1.0, float(low.split(maxsplit=1)[1])))
+                    print(f"Human sensory openness set to {room.human_openness:.2f}.")
+                except ValueError:
+                    print("Usage: open 0.0 (closed) .. 1.0 (open)")
                 continue
             if low.startswith("seat "):
                 target = raw.split(maxsplit=1)[1].strip().upper()
                 _render(room.set_human_seat(None if target == "NONE" else target))
                 continue
-            if low == "mi":
-                print(json.dumps(room.snapshot()["convention"], indent=2, ensure_ascii=False))
+            if low == "mirror":
+                print(json.dumps(room.snapshot()["mirror"], indent=2))
                 continue
             if low.startswith("logs"):
                 parts = low.split(maxsplit=1)
                 n = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 6
-                print(json.dumps(room.tail_events(n), indent=2, ensure_ascii=False))
+                print(json.dumps(room.tail_events(n), indent=2))
                 continue
             if low.startswith("shift"):
                 parts = low.split(maxsplit=1)
                 _render(room.trigger_shift(parts[1] if len(parts) > 1 else "auto"))
                 continue
+            if low.startswith("wave ") and room.human_seat is not None:
+                parts = low.split()
+                try:
+                    deg = float(parts[1]) if len(parts) > 1 else 0.0
+                    amp = float(parts[2]) if len(parts) > 2 else 0.7
+                    rad = math.radians(deg)
+                    _render(room.emit_human_wave(amp=amp, wave=[math.cos(rad), math.sin(rad), 0.3, 0.0], emit_immediately=True))
+                except ValueError:
+                    print("Usage: wave <angle_deg> <amp_0_to_1>")
+                continue
 
             parts = raw.split(maxsplit=1)
-            if parts[0].lower() in gkeys and room.human_seat is not None:
-                mv = mkeys[parts[0].lower()] if room.world_cfg.backend == "mujoco" else gkeys[parts[0].lower()]
-                sig = skeys.get(parts[1].strip()) if len(parts) > 1 else None
-                txt = parts[1].strip() if (len(parts) > 1 and sig is None) else None
-                _render(room.tick(human_action=mv, human_signal=sig, human_text=txt))
-                continue
-            if low in skeys and room.human_seat is not None:
-                _render(room.queue_human_signal(signal=skeys[low], emit_immediately=True))
+            if parts[0].lower() in fkeys and room.human_seat is not None:
+                fv = fkeys[parts[0].lower()]
+                txt = parts[1].strip() if len(parts) > 1 else ""
+                _render(room.tick(human_force=fv, human_text=txt))
                 continue
 
-            _render(room.queue_human_signal(text=raw, emit_immediately=True))
+            _render(room.emit_human_wave(text=raw, emit_immediately=True))
     finally:
         room.stop_async()

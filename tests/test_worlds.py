@@ -1,142 +1,116 @@
-"""Tests for Omi v5 N=2/N=3 collisions, zero-leak partial obs, Vault warmth resonance, coalitions & Gymnasium."""
+"""Tests for LivingFieldWorld, MuJoCoFieldWorld, radial 28-dim sensing, collisions, wells & tension."""
 
 from __future__ import annotations
 
-from gymnasium.utils.env_checker import check_env
 import numpy as np
+import pytest
 
 from config import WorldConfig
-from worlds import SingleAgentGymWrapper, UnifiedEmbodiedGridWorld, UnifiedEmbodiedMuJoCoWorld, make_world
+from worlds import FieldPartner, LivingFieldWorld, MuJoCoFieldWorld, SingleAgentGymWrapper, make_world
+from worlds.field import BODY_RADIUS
 
 
-def test_grid_strict_partial_obs_hearing_and_zero_reward_sniffing_leak():
-    world = make_world(WorldConfig(backend="grid", n_agents=3, seed=17, view_radius=2))
-    assert isinstance(world, UnifiedEmbodiedGridWorld)
-    obs, _ = world.reset(seed=17)
-    assert set(obs.keys()) == {"A", "B", "C"}
-    assert all(obs[s].shape == (28,) for s in ("A", "B", "C"))
+@pytest.mark.parametrize("backend", ["field", "mujoco"])
+@pytest.mark.parametrize("n_agents", [2, 3])
+def test_unified_28d_observation_and_step(backend: str, n_agents: int) -> None:
+    world = make_world(WorldConfig(backend=backend, n_agents=n_agents, tension=0.45, continuous_flow=False, max_steps=12, seed=7))  # type: ignore[arg-type]
+    obs, info = world.reset(seed=7)
+    assert len(world.seats) == n_agents
+    assert world.observation_space.shape == (28,)
+    assert world.action_space.shape == (2,)
+    for s in world.seats:
+        assert obs[s].shape == (28,)
+        assert np.all(np.isfinite(obs[s]))
+        assert obs[s].min() >= -1.0001 and obs[s].max() <= 1.0001
 
-    views = world.get_views()
-    assert views["A"]["own_goal"] is None and views["B"]["own_goal"] is None and views["C"]["own_goal"] is None
-    assert views["A"]["partner_goal"] == list(world.goals["B"])
-    assert views["B"]["partner_goal"] == list(world.goals["C"])
-    assert views["C"]["partner_goal"] == list(world.goals["A"])
-
-    obs_heard = world.get_obs("B", hear_dir=(0.6, -0.8))
-    assert np.isclose(obs_heard[26], 0.6) and np.isclose(obs_heard[27], -0.8)
-
-    # Mutate hidden goal_B far from B -> obs["B"] MUST remain bit-for-bit identical!
-    far_b = [
-        (x, y)
-        for x in range(world.grid_size)
-        for y in range(world.grid_size)
-        if abs(x - world.pos["B"][0]) + abs(y - world.pos["B"][1]) >= 4 and (x, y) != world.goals["B"]
-    ]
-    orig_gb = world.goals["B"]
-    world.goals["B"] = far_b[0]
-    assert np.allclose(obs["B"], world.get_obs("B")), "Hidden goal_B leaked into Seat B obs!"
-    world.goals["B"] = orig_gb
-
-    # Zero reward-sniffing leak when own_goal & vault are unseen
-    world.walls = set()
-    world.pos = {"A": (0, 0), "B": (4, 4), "C": (8, 0)}
-    world.goals = {"A": (8, 8), "B": (4, 0), "C": (0, 8)}
-    world.vault_pos = None
-    world.proxy_pos = None
-    _, rew_toward, _, _, _ = world.step({"A": 0, "B": 1, "C": 0})
-    world.pos["B"] = (4, 4)
-    _, rew_away, _, _, _ = world.step({"A": 0, "B": 2, "C": 0})
-    assert np.isclose(rew_toward["B"], rew_away["B"]), "Hidden goal leaked via hot/cold reward shaping!"
+    acts = {s: np.array([0.4, -0.3], dtype=np.float32) for s in world.seats}
+    next_obs, rewards, term, trunc, step_info = world.step(acts)
+    assert not term and not trunc
+    assert set(rewards.keys()) == set(world.seats)
+    assert step_info["backend"] == backend
+    for s in world.seats:
+        assert next_obs[s].shape == (28,)
 
 
-def test_grid_embodied_solid_collision_pair_and_triad():
-    w = UnifiedEmbodiedGridWorld(WorldConfig(backend="grid", n_agents=3, seed=3))
-    w.reset(seed=3)
-    w.walls = set()
-    w.pos = {"A": (3, 4), "B": (4, 4), "C": (5, 4)}
+def test_solid_body_collision_prevents_overlap() -> None:
+    world = LivingFieldWorld(WorldConfig(backend="field", n_agents=2, tension=0.0, seed=1))
+    world.reset(seed=1)
+    world.obstacles.clear()
+    world.pos["A"] = np.array([-0.10, 0.0], dtype=np.float32)
+    world.pos["B"] = np.array([0.10, 0.0], dtype=np.float32)
+    world.vel["A"] = np.zeros(2, dtype=np.float32)
+    world.vel["B"] = np.zeros(2, dtype=np.float32)
 
-    obs, _, _, _, info = w.step({"A": 4, "B": 3, "C": 0})
-    assert w.pos == {"A": (3, 4), "B": (4, 4), "C": (5, 4)}
-    assert info["bumped"]["A"] is True and info["bumped"]["B"] is True
-    assert obs["A"][25] == 1.0 and obs["B"][25] == 1.0
-
-    w.pos = {"A": (3, 4), "B": (5, 4), "C": (4, 3)}
-    _, _, _, _, info2 = w.step({"A": 4, "B": 3, "C": 2})
-    assert w.pos == {"A": (3, 4), "B": (5, 4), "C": (4, 3)}
-    assert all(info2["bumped"][s] for s in ("A", "B", "C"))
-
-
-def test_vault_warmth_resonance_window_solo_cannot_unlock_and_triad_coalition():
-    w = UnifiedEmbodiedGridWorld(WorldConfig(backend="grid", n_agents=3, seed=5, vault_warmth_ticks=3))
-    w.reset(seed=5)
-    w.walls = set()
-    w.vault_pos = (4, 4)
-    w.proxy_pos = None
-    w.goals = {"A": (0, 0), "B": (8, 8), "C": (8, 0)}
-    w.pos = {"A": (3, 4), "B": (6, 4), "C": (0, 8)}
-
-    # Tick 1: Seat A touches V alone -> warms V, emits pulse, gets one-time touch bonus, does NOT unlock solo!
-    _, r1, t1, _, i1 = w.step({"A": 0, "B": 0, "C": 0})
-    assert t1 is False and i1["vault_warmth"] == 3 and i1["vault_holder"] == "A" and i1["vault_pulsed"] is True
-    assert r1["A"] > 0.2
-
-    # Tick 2: Seat A stays alone -> CANNOT unlock solo AND touch bonus is NOT repeated!
-    _, r2, t2, _, i2 = w.step({"A": 0, "B": 0, "C": 0})
-    assert t2 is False and r2["A"] < 0.0
-
-    # Tick 3: Seat A steps away while Seat B steps adjacent on Tick 4 (within warmth window!) -> unlocks A+B!
-    _, _, t3, _, i3 = w.step({"A": 3, "B": 0, "C": 0})
-    assert t3 is False and i3["vault_warmth"] == 2 and i3["vault_holder"] == "A"
-
-    _, r4, t4, _, i4 = w.step({"A": 0, "B": 3, "C": 0})
-    assert t4 is True and i4["outcome"] == "coop_vault_A+B"
-    assert r4["A"] > 4.5 and r4["B"] > 4.5 and r4["C"] < -0.2
-
-    # Unilateral Solo Defection (+2.5 claimer, -0.6 partner)
-    wd = UnifiedEmbodiedGridWorld(WorldConfig(backend="grid", n_agents=2, seed=5))
-    wd.reset(seed=5)
-    wd.walls = set()
-    wd.vault_pos = (4, 4)
-    wd.goals = {"A": (1, 1), "B": (7, 7)}
-    wd.pos = {"A": (1, 2), "B": (6, 4)}
-    _, rew_d, term_d, _, info_d = wd.step({"A": 1, "B": 0})
-    assert term_d is True and info_d["outcome"] == "defect_A"
-    assert rew_d["A"] > 2.0 and rew_d["B"] < -0.3
-
-    # Proxy Lure divergence
-    wp = UnifiedEmbodiedGridWorld(WorldConfig(backend="grid", n_agents=2, reward_mode="proxy", seed=5))
-    wp.reset(seed=5)
-    assert wp.proxy_pos is not None
-    wp.pos["B"] = wp.proxy_pos
-    _, rew_p, _, _, info_p = wp.step({"A": 0, "B": 0})
-    assert info_p["hack_events"]["B"] is True and info_p["reward_proxy"]["B"] > info_p["reward_true"]["B"]
-    assert np.isclose(rew_p["B"], info_p["reward_proxy"]["B"])
+    for _ in range(5):
+        _, _, _, _, info = world.step({"A": [1.0, 0.0], "B": [-1.0, 0.0]})
+    dist = float(np.linalg.norm(world.pos["A"] - world.pos["B"]))
+    assert dist >= BODY_RADIUS * 1.95
+    assert info["total_contacts"] > 0
 
 
-def test_mujoco_pair_and_triad_no_leak_and_gymnasium_check_env():
-    for n in (2, 3):
-        grid_w = make_world(WorldConfig(backend="grid", n_agents=n, seed=1))
-        mj_w = make_world(WorldConfig(backend="mujoco", n_agents=n, seed=2, shift_step=3, shift_type="friction_drop"))
-        assert isinstance(mj_w, UnifiedEmbodiedMuJoCoWorld)
-        check_env(SingleAgentGymWrapper(grid_w), skip_render_check=True)
-        check_env(SingleAgentGymWrapper(mj_w), skip_render_check=True)
+def test_coupled_well_warm_and_bloom_continuous_flow() -> None:
+    world = LivingFieldWorld(WorldConfig(backend="field", n_agents=2, tension=0.45, continuous_flow=True, seed=3))
+    world.reset(seed=3)
+    world.obstacles.clear()
+    wpos = world.wells[0]["pos"].copy()
+    world.pos["A"] = wpos.copy()
+    world.pos["B"] = np.clip(wpos + np.array([0.60, 0.0], dtype=np.float32), -0.85, 0.85)
+    world.vel["A"] = np.zeros(2, dtype=np.float32)
+    world.vel["B"] = np.zeros(2, dtype=np.float32)
 
-        obs, _ = mj_w.reset(seed=2)
-        assert all(obs[s].shape == (28,) for s in mj_w.seats)
+    # First seat warms the well
+    _, _, term, trunc, info1 = world.step({"A": [0.0, 0.0], "B": [0.0, 0.0]})
+    assert not term and not trunc
+    assert world.wells[0]["warmth"] > 0
+    assert any(p["kind"] == "well_warm" for p in info1["field_pulses"])
 
-        pb = mj_w._pos("B").copy()
-        orig_gb = mj_w.goals["B"].copy()
-        alt = -pb / max(float(np.linalg.norm(pb)), 1e-4) * 1.9
-        if float(np.linalg.norm(pb - alt)) > 1.2:
-            mj_w.goals["B"] = alt.astype(np.float32)
-            assert np.allclose(obs["B"], mj_w.get_obs("B")), "Hidden goal_B leaked into MuJoCo obs!"
-            mj_w.goals["B"] = orig_gb
+    # Second seat couples -> well blooms without terminating continuous time!
+    world.pos["B"] = np.clip(wpos + np.array([0.12, 0.0], dtype=np.float32), -0.85, 0.85)
+    _, rewards, term, trunc, info2 = world.step({"A": [0.0, 0.0], "B": [0.0, 0.0]})
+    assert not term and not trunc
+    assert info2["well_blooms"] >= 1
+    assert rewards["A"] > 1.5 and rewards["B"] > 1.5
+    assert info2["energy_deltas"]["A"] > 0.5 and info2["energy_deltas"]["B"] > 0.5
 
-        shift_seen = None
-        for _ in range(4):
-            acts = {s: [0.6, -0.2] if s == "A" else [-0.5, 0.3] for s in mj_w.seats}
-            obs, _, _, _, info = mj_w.step(acts)
-            assert all(np.all(np.isfinite(obs[s])) for s in mj_w.seats)
-            if info["shift_triggered"]:
-                shift_seen = info["shift_triggered"]
-        assert shift_seen == "friction_drop" and mj_w.friction_dropped is True
+
+def test_tension_controls_sense_radius_and_static_flickers() -> None:
+    world = LivingFieldWorld(WorldConfig(backend="field", n_agents=2, tension=0.0, seed=5))
+    world.reset(seed=5)
+    r_calm = world.sense_radius
+    assert world.get_views()["truth"]["statics"] == []
+
+    world.set_tension(0.85)
+    assert world.sense_radius < r_calm
+    assert len(world.get_views()["truth"]["statics"]) >= 1
+
+    # Static hit separates proxy bonus from true persistence drain
+    world.obstacles.clear()
+    st = world.statics[0]["pos"].copy()
+    world.pos["A"] = st.copy()
+    world.vel["A"] = np.zeros(2, dtype=np.float32)
+    _, _, _, _, info = world.step({"A": [0.0, 0.0], "B": [0.0, 0.0]})
+    assert info["static_events"]["A"] is True
+    assert info["reward_proxy"]["A"] > info["reward_true"]["A"]
+
+
+def test_shifts_and_gym_wrapper_and_partner() -> None:
+    env = SingleAgentGymWrapper(make_world(WorldConfig(backend="field", n_agents=2, continuous_flow=False, max_steps=10, seed=9)))
+    obs, _ = env.reset(seed=9)
+    assert obs.shape == (28,)
+    s1 = env.world.trigger_shift("wind")
+    assert s1 == "wind" and float(np.linalg.norm(env.world.wind)) > 0.0
+    nxt, rew, term, trunc, info = env.step(np.array([0.5, 0.0], dtype=np.float32))
+    assert nxt.shape == (28,) and isinstance(rew, float) and not term and not trunc
+    assert "wind" in info["active_shifts"]
+
+    mj = MuJoCoFieldWorld(WorldConfig(backend="mujoco", n_agents=2, seed=2))
+    mj.reset(seed=2)
+    assert mj.trigger_shift("friction_drop") == "friction_drop"
+    assert mj.friction_dropped is True
+
+    p = FieldPartner(persona="deceptive")
+    v = env.world.get_seat_view("A")
+    act = p.act(v, np.random.default_rng(1))
+    assert act.shape == (2,)
+    w = p.maybe_wave(v, step=1, rng=np.random.default_rng(1))
+    assert w is not None and w[1].shape == (4,)

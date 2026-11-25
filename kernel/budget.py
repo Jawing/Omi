@@ -1,4 +1,4 @@
-"""Balanced finite energy/bandwidth reserve making silence, whisper-vs-shout, and selective gating real."""
+"""Homeostatic vitality & metabolic budget balancing stillness, perception, motion, and radiation."""
 
 from __future__ import annotations
 
@@ -9,67 +9,79 @@ from config import KernelConfig
 
 @dataclass
 class EnergyBudget:
-    """Metabolic/bandwidth budget per seat.
+    """Continuous metabolic reserve per presence.
 
-    With ``recharge=0.16``, ``move_cost=0.05``, and ``listen_cost=0.12``:
-      - Moving with attention gate wide open (``g=1.0``) slowly drains ``-0.01/tick``,
-        creating real metabolic incentive to close the gate on silence or bluffers.
-      - Speaking scales continuously with loudness ``a in [0, 1]`` from cheap local
-        whisper (``speak_cost_min=0.12``) to expensive map-wide shout (``speak_cost_max=0.36``).
+    Existence gently dissipates energy; moving, holding sensory permeability wide open,
+    and radiating wide waves consume more. Calm stillness gently stabilizes vitality,
+    while absorbing matter or co-resonating at dense wells replenishes it richly.
     """
 
     max_energy: float = 1.0
-    recharge: float = 0.16
-    speak_cost_min: float = 0.12
-    speak_cost_max: float = 0.36
-    listen_cost: float = 0.12
-    move_cost: float = 0.05
-    energy: float = 1.0
+    basal_decay: float = 0.016
+    rest_recovery: float = 0.022
+    move_cost: float = 0.014
+    listen_cost: float = 0.018
+    emit_cost_min: float = 0.025
+    emit_cost_max: float = 0.095
+    energy: float = 0.85
 
     @classmethod
     def from_config(cls, cfg: KernelConfig) -> EnergyBudget:
         return cls(
             max_energy=cfg.energy_max,
-            recharge=cfg.energy_recharge,
-            speak_cost_min=cfg.speak_cost_min,
-            speak_cost_max=cfg.speak_cost_max,
-            listen_cost=cfg.listen_cost,
+            basal_decay=cfg.basal_decay,
+            rest_recovery=cfg.rest_recovery,
             move_cost=cfg.move_cost,
-            energy=cfg.energy_max,
+            listen_cost=cfg.listen_cost,
+            emit_cost_min=cfg.emit_cost_min,
+            emit_cost_max=cfg.emit_cost_max,
+            energy=0.85 * cfg.energy_max,
         )
 
-    def reset(self) -> None:
-        self.energy = self.max_energy
+    def reset(self, initial: float | None = None) -> None:
+        self.energy = float(self.max_energy * 0.85 if initial is None else max(0.1, min(self.max_energy, initial)))
 
-    def cost_for_loudness(self, loudness: float) -> float:
-        a = max(0.0, min(1.0, float(loudness)))
-        return self.speak_cost_min + a * (self.speak_cost_max - self.speak_cost_min)
+    def cost_for_amp(self, amp: float) -> float:
+        a = max(0.0, min(1.0, float(amp)))
+        return self.emit_cost_min + (a * a) * (self.emit_cost_max - self.emit_cost_min)
 
-    def max_affordable_loudness(self) -> float:
-        if self.energy < self.speak_cost_min:
+    def max_affordable_amp(self) -> float:
+        if self.energy < self.emit_cost_min:
             return 0.0
-        span = max(1e-6, self.speak_cost_max - self.speak_cost_min)
-        return max(0.0, min(1.0, (self.energy - self.speak_cost_min) / span))
+        span = max(1e-6, self.emit_cost_max - self.emit_cost_min)
+        return float(min(1.0, max(0.0, (self.energy - self.emit_cost_min) / span) ** 0.5))
 
-    def can_speak(self, loudness: float = 0.0) -> bool:
-        return self.energy >= self.cost_for_loudness(loudness)
+    def can_emit(self, amp: float = 0.0) -> bool:
+        return self.energy >= self.cost_for_amp(amp)
+
+    def absorb(self, delta: float) -> float:
+        before = self.energy
+        self.energy = max(0.05, min(self.max_energy, self.energy + float(delta)))
+        return self.energy - before
 
     def step(
         self,
         *,
-        spoke: bool,
-        gate: float,
-        moved: bool,
-        loudness: float = 0.5,
+        emitted: bool,
+        amp: float = 0.0,
+        gate_mean: float = 0.5,
+        speed: float = 0.0,
+        tension: float = 0.45,
     ) -> dict[str, float]:
-        """Recharge then deduct bandwidth costs; return energy telemetry."""
         before = self.energy
+        spd = max(0.0, min(1.0, float(speed)))
+        g = max(0.0, min(1.0, float(gate_mean)))
+        # Stillness gently restores; higher ecological tension increases metabolic urgency
+        stillness = max(0.0, 1.0 - spd) * (0.0 if emitted else 1.0)
+        gain = self.rest_recovery * stillness * (1.15 - 0.55 * tension)
+        decay = self.basal_decay * (0.65 + 0.85 * tension)
         spent = (
-            (self.cost_for_loudness(loudness) if spoke else 0.0)
-            + self.listen_cost * max(0.0, min(1.0, float(gate)))
-            + (self.move_cost if moved else 0.0)
+            decay
+            + (self.cost_for_amp(amp) if emitted else 0.0)
+            + self.listen_cost * g
+            + self.move_cost * spd
         )
-        self.energy = max(0.0, min(self.max_energy, self.energy + self.recharge - spent))
+        self.energy = max(0.05, min(self.max_energy, self.energy + gain - spent))
         return {
             "before": round(before, 4),
             "spent": round(spent, 4),

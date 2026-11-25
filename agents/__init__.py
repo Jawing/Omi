@@ -1,17 +1,15 @@
-"""Omi v5 agent core, symmetric vocal tract, BPTT PPO policy, ConventionTracker & LiveRoom."""
+"""Omi mind: RecurrentOmiCore, AgenticOmi BPTT PPO, AttractorMirror & continuous LiveRoom."""
 
 from agents.core import EnsembleWorldPredictor, RecurrentOmiCore
-from agents.language import COMM_SIGNALS, ConventionTracker, encode_message, encode_vocal_slot
+from agents.mirror import AttractorMirror, project_text_to_wave
 from agents.policy import AgenticOmi
 from agents.runner import LiveRoom
 
 __all__ = [
     "AgenticOmi",
-    "COMM_SIGNALS",
-    "ConventionTracker",
+    "AttractorMirror",
     "EnsembleWorldPredictor",
     "LiveRoom",
     "RecurrentOmiCore",
-    "encode_message",
-    "encode_vocal_slot",
+    "project_text_to_wave",
 ]
