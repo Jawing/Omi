@@ -123,8 +123,9 @@ class RecurrentOmiCore(nn.Module):
         gate_lp = gate_dist.log_prob(torch.clamp(g_t, 1e-4, 1.0 - 1e-4)).squeeze(-1)
         gate_ent = gate_dist.entropy().squeeze(-1)
 
-        # Perceived message strictly gated by g_t!
-        perceived_msg = g_t * msg
+        # Perceived message strictly gated by g_t, with straight-through mean path for BPTT into gate_net!
+        g_perceived = gate_dist.mean + (g_t - gate_dist.mean).detach()
+        perceived_msg = g_perceived * msg
 
         # Private latent thought z_t
         thought_raw = self.thought_net(torch.cat([h_prev, energy, silent_norm], dim=-1))

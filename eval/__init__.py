@@ -1,6 +1,12 @@
-"""Training and 6-suite evaluation workflows for Omi."""
+"""Self-play BPTT PPO training and 6-suite evaluation harness."""
 
 from eval.harness import evaluate_checkpoints, format_eval_markdown, run_eval_suite
-from eval.train import train_agent
+from eval.train import train_agent, train_self_play
 
-__all__ = ["train_agent", "run_eval_suite", "evaluate_checkpoints", "format_eval_markdown"]
+__all__ = [
+    "evaluate_checkpoints",
+    "format_eval_markdown",
+    "run_eval_suite",
+    "train_agent",
+    "train_self_play",
+]

@@ -1,4 +1,4 @@
-"""Shared asynchronous/synchronous multimodal communication bus."""
+"""Bidirectional synchronous/asynchronous SharedBus between Seat A and Seat B."""
 
 from __future__ import annotations
 
@@ -13,46 +13,51 @@ import numpy as np
 
 @dataclass
 class BusEvent:
-    """Single message or signal published on the shared communication channel."""
+    """Single message or signal published on the shared bidirectional channel."""
 
     tick: int
-    sender: str  # "user" | "omi" | "system"
+    sender: str  # "A" | "B" | "system"
     text: str
-    signal: str = "<MESSAGE>"  # proto-signal tag or "<SILENCE>" / "<MESSAGE>"
+    signal: str = "<MESSAGE>"
     embedding: list[float] = field(default_factory=list)
     ts: float = field(default_factory=lambda: round(time.time(), 4))
     meta: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
-        # Keep serialized transcript compact (embedding stays inspectable in debug events)
         d.pop("embedding", None)
         return d
 
 
 class SharedBus:
-    """Thread-safe shared communication bus supporting both sync and async ticks.
+    """Thread-safe bidirectional communication bus between symmetric seats A and B.
 
-    Humans can push messages onto the bus at any instant without waiting for a
-    spatial turn; on each tick, Omi perceives the latest unread peer message
-    through its learnable input gate ``g_t in [0, 1]`` (or a zero silence vector
-    if nobody spoke since the last tick).
+    - Messages from Seat A are queued into Seat B's inbox (and vice versa).
+    - Humans or agents can publish asynchronously at any instant; on each tick,
+      each seat consumes the latest unread message from its partner through its
+      own learnable continuous input gate ``g_t in (0, 1)``.
     """
 
-    def __init__(self, msg_dim: int = 24, max_history: int = 120) -> None:
+    def __init__(self, msg_dim: int = 24, max_history: int = 160) -> None:
         self.msg_dim = int(msg_dim)
         self._lock = threading.Lock()
         self._history: deque[BusEvent] = deque(maxlen=max_history)
-        self._inbox_for_omi: deque[BusEvent] = deque(maxlen=32)
+        self._inbox: dict[str, deque[BusEvent]] = {
+            "A": deque(maxlen=32),
+            "B": deque(maxlen=32),
+        }
         self.tick: int = 0
         self.silent_ticks: int = 0
+        self.silent_since: dict[str, int] = {"A": 0, "B": 0}
 
     def reset(self) -> None:
         with self._lock:
             self._history.clear()
-            self._inbox_for_omi.clear()
+            self._inbox["A"].clear()
+            self._inbox["B"].clear()
             self.tick = 0
             self.silent_ticks = 0
+            self.silent_since = {"A": 0, "B": 0}
 
     def publish(
         self,
@@ -78,20 +83,28 @@ class SharedBus:
                 meta=meta or {},
             )
             self._history.append(ev)
-            if sender == "user":
-                self._inbox_for_omi.append(ev)
-            if signal != "<SILENCE>" and sender != "system":
-                self.silent_ticks = 0
+            if sender == "A":
+                self._inbox["B"].append(ev)
+                if signal != "<SILENCE>":
+                    self.silent_since["A"] = 0
+                    self.silent_ticks = 0
+            elif sender == "B":
+                self._inbox["A"].append(ev)
+                if signal != "<SILENCE>":
+                    self.silent_since["B"] = 0
+                    self.silent_ticks = 0
             return ev
 
-    def consume_for_omi(self) -> tuple[BusEvent | None, np.ndarray]:
-        """Pop the newest pending user message (or return zero silence vector)."""
+    def consume_for(self, seat: str) -> tuple[BusEvent | None, np.ndarray]:
+        """Pop the newest unread partner message for ``seat`` ('A' or 'B')."""
+        if seat not in self._inbox:
+            raise ValueError(f"Unknown seat '{seat}'; expected 'A' or 'B'.")
         with self._lock:
-            if not self._inbox_for_omi:
+            q = self._inbox[seat]
+            if not q:
                 return None, np.zeros(self.msg_dim, dtype=np.float32)
-            # Drain to newest message while preserving full history on bus
-            latest = self._inbox_for_omi[-1]
-            self._inbox_for_omi.clear()
+            latest = q[-1]
+            q.clear()
             vec = np.asarray(latest.embedding, dtype=np.float32)
             if vec.shape[0] != self.msg_dim:
                 padded = np.zeros(self.msg_dim, dtype=np.float32)
@@ -100,10 +113,12 @@ class SharedBus:
                 vec = padded
             return latest, vec
 
-    def advance_tick(self, any_speech: bool) -> int:
+    def advance_tick(self, *, spoke_a: bool = False, spoke_b: bool = False) -> int:
         with self._lock:
             self.tick += 1
-            if any_speech:
+            self.silent_since["A"] = 0 if spoke_a else self.silent_since["A"] + 1
+            self.silent_since["B"] = 0 if spoke_b else self.silent_since["B"] + 1
+            if spoke_a or spoke_b:
                 self.silent_ticks = 0
             else:
                 self.silent_ticks += 1

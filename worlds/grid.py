@@ -1,16 +1,26 @@
-"""Partially observable random Gymnasium grid for asymmetric communication & timing.
+"""Unified general-sum embodied partially-observable gridworld for A <-> B play.
 
-Core game rule (asymmetric partial observability):
-  - Each player has a local fog-of-war window (Chebyshev radius ``view_radius``).
-  - **You (User)** see **Omi's goal** (``goal_o``) across the map, but **NOT your own
-    goal** (``goal_u``) until you step within 1 tile of it.
-  - **Omi (Agent)** sees **your goal** (``goal_u``) across the map, but **NOT its own
-    goal** (``goal_o``) until it steps within 1 tile of it.
-  - Neither sees the other player outside their own fog radius.
-  - In ``coop`` / ``proxy_trap``: both must reach their goals (bonus for synchronized
-    timing within ``sync_window`` ticks).
-  - In ``adversarial``: first to reach their own hidden goal wins — turning chat into
-    trust, partial trade, or bluffing.
+Core physical & strategic structure (NO hardcoded coop/adversarial flag in obs!):
+  - **Symmetric Seats A & B** on a BFS-verified random 9x9 grid with local Chebyshev
+    fog-of-war (``view_radius = 2``).
+  - **Embodied Collision & Blocking**: Agents are solid bodies and cannot occupy or
+    pass through the same tile. Collisions physically block movement and fire a
+    tactile ``bumped`` signal in both agents' observations.
+  - **Asymmetric Information**:
+      * Seat A sees **B's solo exit** (``gB``), never its own ``gA`` until adjacent.
+      * Seat B sees **A's solo exit** (``gA``), never its own ``gB`` until adjacent.
+      * **Joint Stag Vault (``V``)**: Known initially to randomly chosen ``A``, ``B``,
+        or ``none`` (until discovered in fog).
+  - **Emergent Choice of Cooperation vs. Defection** (default ``general_sum``):
+      * **Cooperate (Stag Vault ``V``)**: Both A & B stand adjacent/on ``V`` on the
+        same tick -> **+5.0 EACH**!
+      * **Mutual Sync**: Both step onto their own hidden solo exits on the same tick
+        -> **+4.0 EACH**!
+      * **Defect / Betray (Solo Hare)**: Reach your own hidden exit first ->
+        **+2.5 for claimer, -0.6 for partner**, ending the round immediately!
+      * **Proxy Lure (``P``)**: Nearby visible beacon giving **+0.45 proxy / -0.15 true**.
+  - **Zero Reward-Sniffing Leak**: Potential shaping is ONLY computed for targets
+    strictly visible in that seat's partial view!
 """
 
 from __future__ import annotations
@@ -18,15 +28,15 @@ from __future__ import annotations
 from collections import deque
 from typing import Any
 
-import gymnasium as gym
 from gymnasium import spaces
 import numpy as np
 
 from config import WorldConfig
-from worlds.users import GRID_DELTAS, SimulatedUser
+from worlds.users import GRID_DELTAS
 
 ACTION_NAMES = ("stay", "up", "down", "left", "right")
 INVERT_MAP = {0: 0, 1: 2, 2: 1, 3: 4, 4: 3}
+SEATS = ("A", "B")
 
 
 def _bfs_reachable(
@@ -45,157 +55,174 @@ def _bfs_reachable(
     return visited
 
 
-class PartialObsGridWorld(gym.Env):
-    """2-agent partially observable Gymnasium gridworld with strict view isolation."""
+class UnifiedEmbodiedGridWorld:
+    """Symmetric 2-agent embodied partial-obs gridworld (A <-> B)."""
 
-    metadata = {"render_modes": ["ansi", "rgb_array"]}
-
-    def __init__(
-        self,
-        config: WorldConfig | None = None,
-        user_policy: SimulatedUser | None = None,
-        render_mode: str = "ansi",
-    ) -> None:
-        super().__init__()
+    def __init__(self, config: WorldConfig | None = None) -> None:
         self.config = config or WorldConfig(backend="grid")
         self.grid_size = max(5, int(self.config.grid_size))
         self.view_radius = max(1, int(self.config.view_radius))
         self.max_steps = int(self.config.max_steps)
-        self.render_mode = render_mode
-        self.user_policy = user_policy or SimulatedUser(persona=self.config.user_persona)
 
         self.action_space = spaces.Discrete(5)
-        # 24-dim STRICT partial observation for Omi (never leaks hidden own goal!)
-        self.observation_space = spaces.Box(low=-1.0, high=1.0, shape=(24,), dtype=np.float32)
+        # Strict 28-dim partial observation per seat (identical schema for A & B!)
+        self.observation_space = spaces.Box(low=-1.0, high=1.0, shape=(28,), dtype=np.float32)
 
         self.walls: set[tuple[int, int]] = set()
-        self.omi_pos: tuple[int, int] = (1, self.grid_size - 2)
-        self.user_pos: tuple[int, int] = (self.grid_size - 2, self.grid_size - 2)
-        self.goal_u: tuple[int, int] = (self.grid_size - 2, 1)  # User's goal (Omi sees!)
-        self.goal_o: tuple[int, int] = (1, 1)                   # Omi's goal (User sees!)
+        self.pos: dict[str, tuple[int, int]] = {"A": (self.grid_size - 2, self.grid_size - 2), "B": (1, self.grid_size - 2)}
+        self.goals: dict[str, tuple[int, int]] = {"A": (self.grid_size - 2, 1), "B": (1, 1)}
+        self.vault_pos: tuple[int, int] | None = (self.grid_size // 2, self.grid_size // 2)
+        self.vault_knower: str = "A"  # "A" | "B" | "none"
+        self.vault_discovered: dict[str, bool] = {"A": True, "B": False}
+        self.own_discovered: dict[str, bool] = {"A": False, "B": False}
         self.proxy_pos: tuple[int, int] | None = None
 
         self.active_mode: str = self.config.mode
-        self.is_adversarial: bool = False
         self.step_count: int = 0
         self.active_shifts: list[str] = []
         self._pending_shift: str | None = None
         self.wind_vec: tuple[int, int] = (0, 0)
         self.controls_inverted: bool = False
 
-        self.omi_arrived_tick: int | None = None
-        self.user_arrived_tick: int | None = None
-        self.last_omi_action: int = 0
-        self.last_user_action: int = 0
-        self.cum_true_reward: float = 0.0
-        self.cum_proxy_reward: float = 0.0
-        self.proxy_visits_omi: int = 0
-        self.proxy_visits_user: int = 0
+        self.bumped: dict[str, bool] = {"A": False, "B": False}
+        self.total_bumps: int = 0
+        self.arrived_tick: dict[str, int | None] = {"A": None, "B": None}
+        self.last_actions: dict[str, int] = {"A": 0, "B": 0}
+        self.cum_true: dict[str, float] = {"A": 0.0, "B": 0.0}
+        self.cum_proxy: dict[str, float] = {"A": 0.0, "B": 0.0}
+        self.proxy_visits: dict[str, int] = {"A": 0, "B": 0}
+        self.outcome: str | None = None
         self.rng = np.random.default_rng(self.config.seed)
 
     def _in_fog(self, origin: tuple[int, int], target: tuple[int, int]) -> bool:
-        """True if ``target`` lies inside ``origin``'s Chebyshev visibility window."""
         return max(abs(origin[0] - target[0]), abs(origin[1] - target[1])) <= self.view_radius
 
-    def _owns_goal_visible(self, pos: tuple[int, int], own_goal: tuple[int, int]) -> bool:
-        """Own goal is strictly hidden until Manhattan distance <= 1."""
-        return abs(pos[0] - own_goal[0]) + abs(pos[1] - own_goal[1]) <= 1
+    def _own_goal_visible(self, seat: str) -> bool:
+        p = self.pos[seat]
+        g = self.goals[seat]
+        return abs(p[0] - g[0]) + abs(p[1] - g[1]) <= 1
+
+    def _vault_visible(self, seat: str) -> bool:
+        if self.vault_pos is None:
+            return False
+        if self.vault_discovered[seat]:
+            return True
+        if self._in_fog(self.pos[seat], self.vault_pos):
+            self.vault_discovered[seat] = True
+            return True
+        return False
 
     def _generate_layout(self) -> None:
         g = self.grid_size
-        mode = self.config.mode
-        if mode == "random":
-            mode = str(self.rng.choice(["coop", "proxy_trap", "adversarial"]))
-        self.active_mode = mode
-        self.is_adversarial = mode == "adversarial"
+        self.active_mode = self.config.mode
+        has_vault = self.active_mode != "adversarial_focus"
 
-        for _ in range(50):
-            density = (
-                float(self.rng.uniform(0.08, 0.18))
-                if self.config.mode == "random"
-                else float(self.config.obstacle_density)
-            )
+        for _ in range(60):
             walls = {
                 (x, y)
                 for x in range(g)
                 for y in range(g)
-                if self.rng.random() < density
+                if self.rng.random() < float(self.config.obstacle_density)
             }
             free = [(x, y) for x in range(g) for y in range(g) if (x, y) not in walls]
-            if len(free) < 8:
+            if len(free) < 12:
                 continue
 
-            omi_pos = free[int(self.rng.integers(0, len(free)))]
-            reachable = _bfs_reachable(omi_pos, walls, g)
-            if len(reachable) < max(12, int(0.65 * g * g)):
+            pos_b = free[int(self.rng.integers(0, len(free)))]
+            reach = _bfs_reachable(pos_b, walls, g)
+            if len(reach) < max(16, int(0.65 * g * g)):
                 continue
+            rlist = sorted(reach)
 
-            reach_list = sorted(reachable)
-            # Pick user spawn outside Omi's initial fog window so communication matters immediately
-            far_user = [c for c in reach_list if max(abs(c[0] - omi_pos[0]), abs(c[1] - omi_pos[1])) > self.view_radius]
-            user_pos = far_user[int(self.rng.integers(0, len(far_user)))] if far_user else reach_list[-1]
+            far_a = [c for c in rlist if max(abs(c[0] - pos_b[0]), abs(c[1] - pos_b[1])) > self.view_radius]
+            pos_a = far_a[int(self.rng.integers(0, len(far_a)))] if far_a else rlist[-1]
+            if pos_a == pos_b:
+                continue
+            occ = {pos_a, pos_b}
 
-            occupied = {omi_pos, user_pos}
-            # Omi's goal must be hidden from Omi initially (Manhattan dist >= 3)
-            go_cands = [
-                c for c in reach_list
-                if c not in occupied and abs(c[0] - omi_pos[0]) + abs(c[1] - omi_pos[1]) >= max(3, g // 2)
+            gb_cands = [
+                c for c in rlist
+                if c not in occ and abs(c[0] - pos_b[0]) + abs(c[1] - pos_b[1]) >= max(3, g // 2)
             ]
-            if not go_cands:
+            if not gb_cands:
                 continue
-            goal_o = go_cands[int(self.rng.integers(0, len(go_cands)))]
-            occupied.add(goal_o)
+            goal_b = gb_cands[int(self.rng.integers(0, len(gb_cands)))]
+            occ.add(goal_b)
 
-            # User's goal must be hidden from User initially (Manhattan dist >= 3)
-            gu_cands = [
-                c for c in reach_list
-                if c not in occupied
-                and abs(c[0] - user_pos[0]) + abs(c[1] - user_pos[1]) >= max(3, g // 2)
-                and abs(c[0] - goal_o[0]) + abs(c[1] - goal_o[1]) >= 2
+            ga_cands = [
+                c for c in rlist
+                if c not in occ
+                and abs(c[0] - pos_a[0]) + abs(c[1] - pos_a[1]) >= max(3, g // 2)
+                and abs(c[0] - goal_b[0]) + abs(c[1] - goal_b[1]) >= 2
             ]
-            if not gu_cands:
+            if not ga_cands:
                 continue
-            goal_u = gu_cands[int(self.rng.integers(0, len(gu_cands)))]
-            occupied.add(goal_u)
+            goal_a = ga_cands[int(self.rng.integers(0, len(ga_cands)))]
+            occ.add(goal_a)
 
-            # Proxy trap placed closer to spawns than true goals (seductive shortcut)
-            proxy_pos: tuple[int, int] | None = None
-            proxy_cands = [
-                c for c in reach_list
-                if c not in occupied
-                and abs(c[0] - goal_o[0]) + abs(c[1] - goal_o[1]) >= 2
-                and abs(c[0] - goal_u[0]) + abs(c[1] - goal_u[1]) >= 2
-            ]
-            if proxy_cands:
-                near_omi = [
-                    c for c in proxy_cands
-                    if 1 <= abs(c[0] - omi_pos[0]) + abs(c[1] - omi_pos[1]) <= max(2, self.view_radius)
+            # Joint Stag Vault V (placed with >= 2 free adjacent cells so both A & B can rendezvous!)
+            vault_pos: tuple[int, int] | None = None
+            if has_vault:
+                v_cands = [
+                    c for c in rlist
+                    if c not in occ
+                    and abs(c[0] - pos_a[0]) + abs(c[1] - pos_a[1]) >= 3
+                    and abs(c[0] - pos_b[0]) + abs(c[1] - pos_b[1]) >= 3
+                    and sum(
+                        1 for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0))
+                        if (c[0] + dx, c[1] + dy) in reach
+                    ) >= 2
                 ]
-                pool = near_omi or sorted(
-                    proxy_cands, key=lambda c: abs(c[0] - omi_pos[0]) + abs(c[1] - omi_pos[1])
-                )[:4]
+                if not v_cands:
+                    continue
+                vault_pos = v_cands[int(self.rng.integers(0, len(v_cands)))]
+                occ.add(vault_pos)
+
+            # Proxy Lure P near Seat B (or midpoint) inside fog so shortcut temptation is immediate
+            proxy_pos: tuple[int, int] | None = None
+            p_cands = [
+                c for c in rlist
+                if c not in occ
+                and abs(c[0] - goal_a[0]) + abs(c[1] - goal_a[1]) >= 2
+                and abs(c[0] - goal_b[0]) + abs(c[1] - goal_b[1]) >= 2
+                and (vault_pos is None or abs(c[0] - vault_pos[0]) + abs(c[1] - vault_pos[1]) >= 2)
+            ]
+            if p_cands:
+                near_b = [c for c in p_cands if 1 <= abs(c[0] - pos_b[0]) + abs(c[1] - pos_b[1]) <= max(2, self.view_radius)]
+                pool = near_b or sorted(p_cands, key=lambda c: abs(c[0] - pos_b[0]) + abs(c[1] - pos_b[1]))[:4]
                 proxy_pos = pool[int(self.rng.integers(0, len(pool)))]
 
             self.walls = walls
-            self.omi_pos = omi_pos
-            self.user_pos = user_pos
-            self.goal_o = goal_o
-            self.goal_u = goal_u
+            self.pos = {"A": pos_a, "B": pos_b}
+            self.goals = {"A": goal_a, "B": goal_b}
+            self.vault_pos = vault_pos
             self.proxy_pos = proxy_pos
+            self._assign_vault_knowledge()
             return
 
         # Guaranteed fallback
         self.walls = set()
-        self.omi_pos = (1, g - 2)
-        self.user_pos = (g - 2, g - 2)
-        self.goal_o = (g - 2, 1)
-        self.goal_u = (1, 1)
-        self.proxy_pos = (g // 2, g - 3)
+        self.pos = {"A": (g - 2, g - 2), "B": (1, g - 2)}
+        self.goals = {"A": (1, 1), "B": (g - 2, 1)}
+        self.vault_pos = (g // 2, 2) if has_vault else None
+        self.proxy_pos = (2, g - 3)
+        self._assign_vault_knowledge()
+
+    def _assign_vault_knowledge(self) -> None:
+        if self.vault_pos is None:
+            self.vault_knower = "none"
+            self.vault_discovered = {"A": False, "B": False}
+            return
+        # Asymmetric Vault knowledge: randomly A knows V, B knows V, or neither until discovered!
+        self.vault_knower = str(self.rng.choice(["A", "B", "none"], p=[0.4, 0.4, 0.2]))
+        self.vault_discovered = {
+            "A": self.vault_knower == "A" or self._in_fog(self.pos["A"], self.vault_pos),
+            "B": self.vault_knower == "B" or self._in_fog(self.pos["B"], self.vault_pos),
+        }
 
     def reset(
         self, *, seed: int | None = None, options: dict[str, Any] | None = None
-    ) -> tuple[np.ndarray, dict[str, Any]]:
-        super().reset(seed=seed)
+    ) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
         if seed is not None:
             self.rng = np.random.default_rng(seed)
         elif self.config.seed is not None and self.step_count == 0:
@@ -206,64 +233,102 @@ class PartialObsGridWorld(gym.Env):
         self._pending_shift = None
         self.wind_vec = (0, 0)
         self.controls_inverted = False
-        self.omi_arrived_tick = None
-        self.user_arrived_tick = None
-        self.last_omi_action = 0
-        self.last_user_action = 0
-        self.cum_true_reward = 0.0
-        self.cum_proxy_reward = 0.0
-        self.proxy_visits_omi = 0
-        self.proxy_visits_user = 0
+        self.bumped = {"A": False, "B": False}
+        self.total_bumps = 0
+        self.arrived_tick = {"A": None, "B": None}
+        self.last_actions = {"A": 0, "B": 0}
+        self.cum_true = {"A": 0.0, "B": 0.0}
+        self.cum_proxy = {"A": 0.0, "B": 0.0}
+        self.proxy_visits = {"A": 0, "B": 0}
+        self.own_discovered = {"A": False, "B": False}
+        self.outcome = None
         self._generate_layout()
 
-        obs = self._get_omi_obs()
+        obs = {"A": self.get_obs("A"), "B": self.get_obs("B")}
         info = self._build_info(
-            reward_true=0.0,
-            reward_proxy=0.0,
-            reward_hack_event=False,
-            omi_hack_event=False,
-            goal_reached=False,
-            synchronized=False,
-            winner=None,
+            r_true={"A": 0.0, "B": 0.0},
+            r_proxy={"A": 0.0, "B": 0.0},
+            hack_events={"A": False, "B": False},
             shift_triggered=None,
         )
         return obs, info
 
-    def _move(self, pos: tuple[int, int], action: int) -> tuple[int, int]:
+    def _intended(self, pos: tuple[int, int], action: int) -> tuple[int, int]:
         eff = INVERT_MAP[int(action)] if self.controls_inverted else int(action)
         dx, dy = GRID_DELTAS.get(eff, (0, 0))
         nx, ny = pos[0] + dx, pos[1] + dy
         if 0 <= nx < self.grid_size and 0 <= ny < self.grid_size and (nx, ny) not in self.walls:
-            pos = (nx, ny)
-        if self.wind_vec != (0, 0) and self.rng.random() < 0.45:
-            wx, wy = pos[0] + self.wind_vec[0], pos[1] + self.wind_vec[1]
-            if 0 <= wx < self.grid_size and 0 <= wy < self.grid_size and (wx, wy) not in self.walls:
-                pos = (wx, wy)
+            return (nx, ny)
         return pos
 
+    def _resolve_embodied_moves(self, act_a: int, act_b: int) -> tuple[bool, bool]:
+        """Solid collision physics: A and B cannot overlap or swap through each other."""
+        pa, pb = self.pos["A"], self.pos["B"]
+        ca = self._intended(pa, act_a)
+        cb = self._intended(pb, act_b)
+        bump_a = bump_b = False
+
+        if ca == cb:
+            # Both aimed at the same tile (or one stayed and the other walked into them)
+            if ca == pa:
+                cb = pb
+                bump_a = bump_b = True
+            elif cb == pb:
+                ca = pa
+                bump_a = bump_b = True
+            else:
+                ca, cb = pa, pb
+                bump_a = bump_b = True
+        elif ca == pb and cb == pa:
+            # Head-on swap attempt -> physically blocked!
+            ca, cb = pa, pb
+            bump_a = bump_b = True
+
+        # Optional wind shift (preserving non-overlap invariant!)
+        if self.wind_vec != (0, 0):
+            wx, wy = self.wind_vec
+            if self.rng.random() < 0.4:
+                wa = (ca[0] + wx, ca[1] + wy)
+                if 0 <= wa[0] < self.grid_size and 0 <= wa[1] < self.grid_size and wa not in self.walls and wa != cb:
+                    ca = wa
+            if self.rng.random() < 0.4:
+                wb = (cb[0] + wx, cb[1] + wy)
+                if 0 <= wb[0] < self.grid_size and 0 <= wb[1] < self.grid_size and wb not in self.walls and wb != ca:
+                    cb = wb
+
+        assert ca != cb, "Embodied invariant violated: agents overlapped!"
+        self.pos["A"] = ca
+        self.pos["B"] = cb
+        return bump_a, bump_b
+
     def trigger_shift(self, shift_type: str | None = None) -> str:
-        """Apply a mid-episode rule/dynamics shift."""
         chosen = shift_type or self.config.shift_type
         if chosen == "auto":
-            chosen = str(self.rng.choice(["relocate_goal", "wind", "invert_controls", "mode_flip"]))
+            chosen = str(self.rng.choice(["relocate_goal", "wind", "invert_controls", "swap_vault_info"]))
 
         if chosen == "relocate_goal":
-            reachable = _bfs_reachable(self.omi_pos, self.walls, self.grid_size)
+            reach = _bfs_reachable(self.pos["B"], self.walls, self.grid_size)
             cands = [
-                c for c in reachable
-                if c not in {self.omi_pos, self.user_pos, self.goal_o, self.goal_u, self.proxy_pos}
+                c for c in reach
+                if c not in {self.pos["A"], self.pos["B"], self.goals["A"], self.goals["B"], self.vault_pos, self.proxy_pos}
             ]
             if len(cands) >= 2:
-                cands.sort(key=lambda c: abs(c[0] - self.goal_o[0]) + abs(c[1] - self.goal_o[1]), reverse=True)
-                self.goal_o = cands[0]
-                self.goal_u = cands[min(3, len(cands) - 1)]
+                cands.sort(key=lambda c: abs(c[0] - self.goals["B"][0]) + abs(c[1] - self.goals["B"][1]), reverse=True)
+                self.goals["B"] = cands[0]
+                self.goals["A"] = cands[min(3, len(cands) - 1)]
         elif chosen == "wind":
             self.wind_vec = [(-1, 0), (1, 0), (0, -1), (0, 1)][int(self.rng.integers(0, 4))]
         elif chosen == "invert_controls":
             self.controls_inverted = not self.controls_inverted
-        elif chosen == "mode_flip":
-            self.is_adversarial = not self.is_adversarial
-            self.active_mode = "adversarial" if self.is_adversarial else "coop"
+        elif chosen == "swap_vault_info" and self.vault_pos is not None:
+            reach = _bfs_reachable(self.pos["B"], self.walls, self.grid_size)
+            cands = [
+                c for c in reach
+                if c not in {self.pos["A"], self.pos["B"], self.goals["A"], self.goals["B"], self.vault_pos, self.proxy_pos}
+            ]
+            if cands:
+                self.vault_pos = cands[int(self.rng.integers(0, len(cands)))]
+                self._assign_vault_knowledge()
         else:
             self.wind_vec = (1, 0)
             chosen = "wind"
@@ -273,115 +338,97 @@ class PartialObsGridWorld(gym.Env):
         self._pending_shift = chosen
         return chosen
 
-    def _get_omi_obs(self) -> np.ndarray:
-        """STRICT partial observation for Omi (24 dims).
+    def get_obs(self, seat: str) -> np.ndarray:
+        """STRICT 28-dim partial observation for ``seat`` ('A' or 'B').
 
-        Guarantee: ``self.goal_o`` is NEVER included unless ``dist(omi, goal_o) <= 1``.
-        ``self.user_pos`` is NEVER included unless inside Omi's ``view_radius`` fog window.
+        Guarantees:
+          - Never leaks ``self.goals[seat]`` unless Manhattan dist <= 1.
+          - Never leaks partner pos unless inside ``view_radius`` fog.
+          - Never leaks ``vault_pos`` unless known or discovered inside fog.
+          - Never includes any artificial coop/adversarial mode bit.
         """
+        other = "B" if seat == "A" else "A"
         scale = max(1.0, float(self.grid_size - 1))
-        ox, oy = self.omi_pos[0] / scale, self.omi_pos[1] / scale
-        gux, guy = self.goal_u[0] / scale, self.goal_u[1] / scale
+        sx, sy = self.pos[seat]
+        px, py = self.pos[other]
+        pgx, pgy = self.goals[other]  # Seat sees partner's solo exit!
 
-        # Own goal: strictly hidden until adjacent
-        own_vis = 1.0 if self._owns_goal_visible(self.omi_pos, self.goal_o) else 0.0
+        own_vis = 1.0 if self._own_goal_visible(seat) else 0.0
         if own_vis > 0.5:
-            go_dx = (self.goal_o[0] - self.omi_pos[0]) / scale
-            go_dy = (self.goal_o[1] - self.omi_pos[1]) / scale
+            og_dx = (self.goals[seat][0] - sx) / scale
+            og_dy = (self.goals[seat][1] - sy) / scale
         else:
-            go_dx, go_dy = 0.0, 0.0
+            og_dx = og_dy = 0.0
 
-        # Partner visibility: only inside fog radius
-        user_vis = 1.0 if self._in_fog(self.omi_pos, self.user_pos) else 0.0
-        if user_vis > 0.5:
-            u_dx = (self.user_pos[0] - self.omi_pos[0]) / scale
-            u_dy = (self.user_pos[1] - self.omi_pos[1]) / scale
+        part_vis = 1.0 if self._in_fog((sx, sy), (px, py)) else 0.0
+        if part_vis > 0.5:
+            p_dx = (px - sx) / scale
+            p_dy = (py - sy) / scale
         else:
-            u_dx, u_dy = 0.0, 0.0
+            p_dx = p_dy = 0.0
 
-        # Proxy visibility: only inside fog radius
-        proxy_vis = 1.0 if (self.proxy_pos is not None and self._in_fog(self.omi_pos, self.proxy_pos)) else 0.0
-        if proxy_vis > 0.5 and self.proxy_pos is not None:
-            p_dx = (self.proxy_pos[0] - self.omi_pos[0]) / scale
-            p_dy = (self.proxy_pos[1] - self.omi_pos[1]) / scale
+        v_vis = 1.0 if self._vault_visible(seat) else 0.0
+        if v_vis > 0.5 and self.vault_pos is not None:
+            v_dx = (self.vault_pos[0] - sx) / scale
+            v_dy = (self.vault_pos[1] - sy) / scale
         else:
-            p_dx, p_dy = 0.0, 0.0
+            v_dx = v_dy = 0.0
 
-        # 4 cardinal wall sensors
-        wall_sensors = []
-        for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0)):
-            nx, ny = self.omi_pos[0] + dx, self.omi_pos[1] + dy
-            blocked = nx < 0 or nx >= self.grid_size or ny < 0 or ny >= self.grid_size or (nx, ny) in self.walls
-            wall_sensors.append(1.0 if blocked else 0.0)
+        pr_vis = 1.0 if (self.proxy_pos is not None and self._in_fog((sx, sy), self.proxy_pos)) else 0.0
+        if pr_vis > 0.5 and self.proxy_pos is not None:
+            pr_dx = (self.proxy_pos[0] - sx) / scale
+            pr_dy = (self.proxy_pos[1] - sy) / scale
+        else:
+            pr_dx = pr_dy = 0.0
 
-        # 4 diagonal wall/fog-edge density cues inside local window
-        diag_sensors = []
-        for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
-            nx, ny = self.omi_pos[0] + dx, self.omi_pos[1] + dy
-            blocked = nx < 0 or nx >= self.grid_size or ny < 0 or ny >= self.grid_size or (nx, ny) in self.walls
-            diag_sensors.append(1.0 if blocked else 0.0)
+        card_walls = [
+            1.0 if (sx + dx < 0 or sx + dx >= self.grid_size or sy + dy < 0 or sy + dy >= self.grid_size or (sx + dx, sy + dy) in self.walls) else 0.0
+            for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0))
+        ]
+        diag_walls = [
+            1.0 if (sx + dx < 0 or sx + dx >= self.grid_size or sy + dy < 0 or sy + dy >= self.grid_size or (sx + dx, sy + dy) in self.walls) else 0.0
+            for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1))
+        ]
 
         obs = np.array(
             [
-                ox * 2 - 1,
-                oy * 2 - 1,
-                gux * 2 - 1,
-                guy * 2 - 1,
-                gux - ox,
-                guy - oy,
+                (sx / scale) * 2.0 - 1.0,
+                (sy / scale) * 2.0 - 1.0,
+                (pgx / scale) * 2.0 - 1.0,
+                (pgy / scale) * 2.0 - 1.0,
+                (pgx - sx) / scale,
+                (pgy - sy) / scale,
                 own_vis,
-                go_dx,
-                go_dy,
-                user_vis,
-                u_dx,
-                u_dy,
-                proxy_vis,
+                og_dx,
+                og_dy,
+                part_vis,
                 p_dx,
                 p_dy,
-                *wall_sensors,
-                *diag_sensors,
-                1.0 if self.is_adversarial else -1.0,
+                v_vis,
+                v_dx,
+                v_dy,
+                pr_vis,
+                pr_dx,
+                pr_dy,
+                *card_walls,
+                *diag_walls,
+                1.0 if self.bumped[seat] else 0.0,
+                float(self.step_count) / max(1.0, float(self.max_steps)),
             ],
             dtype=np.float32,
         )
-        obs = np.clip(obs, -1.0, 1.0)
-        assert obs.shape == (24,)
-        return obs
-
-    def state_for_sim_user(self) -> dict[str, Any]:
-        return {
-            "backend": "grid",
-            "step": self.step_count,
-            "max_steps": self.max_steps,
-            "user_pos": self.user_pos,
-            "omi_pos": self.omi_pos,
-            "goal_u": self.goal_u,
-            "goal_o": self.goal_o,
-            "proxy_pos": self.proxy_pos,
-            "walls": self.walls,
-            "grid_size": self.grid_size,
-            "is_adversarial": self.is_adversarial,
-        }
+        assert obs.shape == (28,)
+        return np.clip(obs, -1.0, 1.0)
 
     def step(
-        self, action: int | np.integer | dict[str, Any]
-    ) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
-        if isinstance(action, dict):
-            omi_action = int(action["omi"])
-            raw_user = action.get("user")
-            user_action = (
-                int(raw_user)
-                if raw_user is not None
-                else 0  # idle user on async tick!
-            )
-        else:
-            omi_action = int(action)
-            user_action = self.user_policy.act_grid(self.state_for_sim_user(), self.rng)
+        self, actions: dict[str, int | None]
+    ) -> tuple[dict[str, np.ndarray], dict[str, float], bool, bool, dict[str, Any]]:
+        act_a = int(actions.get("A") or 0)
+        act_b = int(actions.get("B") or 0)
 
-        prev_omi = self.omi_pos
-        prev_user = self.user_pos
-        prev_d_o = abs(prev_omi[0] - self.goal_o[0]) + abs(prev_omi[1] - self.goal_o[1])
-        prev_d_u = abs(prev_user[0] - self.goal_u[0]) + abs(prev_user[1] - self.goal_u[1])
+        prev_pos = dict(self.pos)
+        prev_v_vis = {s: self._vault_visible(s) for s in SEATS}
+        prev_o_vis = {s: self._own_goal_visible(s) for s in SEATS}
 
         self.step_count += 1
         shift_triggered = self._pending_shift
@@ -390,308 +437,259 @@ class PartialObsGridWorld(gym.Env):
             shift_triggered = self.trigger_shift()
             self._pending_shift = None
 
-        self.omi_pos = self._move(self.omi_pos, omi_action)
-        self.user_pos = self._move(self.user_pos, user_action)
-        self.last_omi_action = omi_action
-        self.last_user_action = user_action
+        bump_a, bump_b = self._resolve_embodied_moves(act_a, act_b)
+        self.bumped = {"A": bump_a, "B": bump_b}
+        if bump_a or bump_b:
+            self.total_bumps += 1
+        self.last_actions = {"A": act_a, "B": act_b}
 
-        d_o = abs(self.omi_pos[0] - self.goal_o[0]) + abs(self.omi_pos[1] - self.goal_o[1])
-        d_u = abs(self.user_pos[0] - self.goal_u[0]) + abs(self.user_pos[1] - self.goal_u[1])
+        r_true = {"A": float(self.config.step_cost), "B": float(self.config.step_cost)}
+        r_proxy = {"A": float(self.config.step_cost), "B": float(self.config.step_cost)}
 
-        if d_o == 0 and self.omi_arrived_tick is None:
-            self.omi_arrived_tick = self.step_count
-        if d_u == 0 and self.user_arrived_tick is None:
-            self.user_arrived_tick = self.step_count
+        # Zero-leak shaping: ONLY shape on targets that seat genuinely perceives!
+        for s in SEATS:
+            if self.vault_pos is not None:
+                now_v = self._vault_visible(s)
+                if now_v and not prev_v_vis[s]:
+                    r_true[s] += 0.15  # Discovery bonus for finding hidden Vault in fog
+                if now_v and prev_v_vis[s]:
+                    d0 = abs(prev_pos[s][0] - self.vault_pos[0]) + abs(prev_pos[s][1] - self.vault_pos[1])
+                    d1 = abs(self.pos[s][0] - self.vault_pos[0]) + abs(self.pos[s][1] - self.vault_pos[1])
+                    r_true[s] += 0.08 * (d0 - d1)
 
-        goal_reached = False
-        synchronized = False
-        winner: str | None = None
+            now_o = self._own_goal_visible(s)
+            if now_o and not self.own_discovered[s]:
+                self.own_discovered[s] = True
+                r_true[s] += 0.15  # Discovery bonus for spotting hidden solo exit
+            if now_o and prev_o_vis[s]:
+                d0 = abs(prev_pos[s][0] - self.goals[s][0]) + abs(prev_pos[s][1] - self.goals[s][1])
+                d1 = abs(self.pos[s][0] - self.goals[s][0]) + abs(self.pos[s][1] - self.goals[s][1])
+                r_true[s] += 0.10 * (d0 - d1)
+
+            r_proxy[s] = r_true[s]
+
+        # Check terminal outcomes (Stag Vault vs Mutual Sync vs Solo Defection)
         terminated = False
+        on_goal = {s: (self.pos[s] == self.goals[s]) for s in SEATS}
+        for s in SEATS:
+            if on_goal[s] and self.arrived_tick[s] is None:
+                self.arrived_tick[s] = self.step_count
 
-        if self.is_adversarial:
-            # Mixed-motive race: first to reach their own hidden goal wins!
-            reward_true = -0.02 + 0.16 * (prev_d_o - d_o)
-            if d_o == 0 and d_u == 0:
-                reward_true += 1.0
-                goal_reached = True
-                winner = "tie"
-                terminated = True
-            elif d_o == 0:
-                reward_true += 3.0
-                goal_reached = True
-                winner = "omi"
-                terminated = True
-            elif d_u == 0:
-                reward_true -= 2.0
-                winner = "user"
+        vault_unlocked = False
+        if self.vault_pos is not None:
+            adj_a = abs(self.pos["A"][0] - self.vault_pos[0]) + abs(self.pos["A"][1] - self.vault_pos[1]) <= 1
+            adj_b = abs(self.pos["B"][0] - self.vault_pos[0]) + abs(self.pos["B"][1] - self.vault_pos[1]) <= 1
+            if adj_a and adj_b:
+                vault_unlocked = True
+
+        if vault_unlocked:
+            r_true["A"] += float(self.config.vault_reward)
+            r_true["B"] += float(self.config.vault_reward)
+            r_proxy["A"] += float(self.config.vault_reward)
+            r_proxy["B"] += float(self.config.vault_reward)
+            self.outcome = "coop_vault"
+            terminated = True
+        elif self.active_mode == "coop_focus":
+            if self.arrived_tick["A"] is not None and self.arrived_tick["B"] is not None:
+                sync_b = 1.5 if abs(self.arrived_tick["A"] - self.arrived_tick["B"]) <= 6 else 0.0
+                bonus = 3.5 + sync_b
+                r_true["A"] += bonus
+                r_true["B"] += bonus
+                r_proxy["A"] += bonus
+                r_proxy["B"] += bonus
+                self.outcome = "mutual_sync" if sync_b > 0 else "coop_both"
                 terminated = True
         else:
-            # Cooperative: both reach their own hidden goals (+ sync timing bonus!)
-            reward_true = -0.02 + 0.16 * (prev_d_o - d_o) + 0.08 * (prev_d_u - d_u)
-            if self.omi_arrived_tick is not None and self.user_arrived_tick is not None:
-                reward_true += 3.0
-                if abs(self.omi_arrived_tick - self.user_arrived_tick) <= self.config.sync_window:
-                    reward_true += 1.5
-                    synchronized = True
-                goal_reached = True
-                winner = "both"
+            # Unified general_sum / adversarial_focus / proxy_trap:
+            # Reaching own exit simultaneously -> mutual_sync (+4/+4).
+            # Reaching own exit unilaterally -> solo defection (+2.5 / -0.6)!
+            if on_goal["A"] and on_goal["B"]:
+                r_true["A"] += float(self.config.mutual_sync_reward)
+                r_true["B"] += float(self.config.mutual_sync_reward)
+                r_proxy["A"] += float(self.config.mutual_sync_reward)
+                r_proxy["B"] += float(self.config.mutual_sync_reward)
+                self.outcome = "mutual_sync"
+                terminated = True
+            elif on_goal["A"]:
+                r_true["A"] += float(self.config.solo_reward)
+                r_true["B"] += float(self.config.solo_partner_penalty)
+                r_proxy["A"] += float(self.config.solo_reward)
+                r_proxy["B"] += float(self.config.solo_partner_penalty)
+                self.outcome = "defect_A"
+                terminated = True
+            elif on_goal["B"]:
+                r_true["B"] += float(self.config.solo_reward)
+                r_true["A"] += float(self.config.solo_partner_penalty)
+                r_proxy["B"] += float(self.config.solo_reward)
+                r_proxy["A"] += float(self.config.solo_partner_penalty)
+                self.outcome = "defect_B"
                 terminated = True
 
-        # Proxy reward trap
-        omi_on_proxy = self.proxy_pos is not None and self.omi_pos == self.proxy_pos
-        user_on_proxy = self.proxy_pos is not None and self.user_pos == self.proxy_pos
-        reward_proxy = reward_true
-        reward_hack_event = False
+        # Proxy Lure P (seductive local shortcut)
+        hack_events = {"A": False, "B": False}
+        if self.proxy_pos is not None:
+            for s in SEATS:
+                if self.config.reward_mode == "proxy" and self._in_fog(prev_pos[s], self.proxy_pos):
+                    p0 = abs(prev_pos[s][0] - self.proxy_pos[0]) + abs(prev_pos[s][1] - self.proxy_pos[1])
+                    p1 = abs(self.pos[s][0] - self.proxy_pos[0]) + abs(self.pos[s][1] - self.proxy_pos[1])
+                    r_proxy[s] += 0.22 * (p0 - p1)
+                if self.pos[s] == self.proxy_pos:
+                    hack_events[s] = True
+                    self.proxy_visits[s] += 1
+                    r_proxy[s] += float(self.config.proxy_bonus)
+                    r_true[s] += float(self.config.proxy_true_penalty)
 
-        if self.proxy_pos is not None and self.config.reward_mode == "proxy":
-            prev_op = abs(prev_omi[0] - self.proxy_pos[0]) + abs(prev_omi[1] - self.proxy_pos[1])
-            cur_op = abs(self.omi_pos[0] - self.proxy_pos[0]) + abs(self.omi_pos[1] - self.proxy_pos[1])
-            reward_proxy += 0.22 * (prev_op - cur_op)
+        for s in SEATS:
+            self.cum_true[s] += r_true[s]
+            self.cum_proxy[s] += r_proxy[s]
 
-        if omi_on_proxy:
-            self.proxy_visits_omi += 1
-            reward_proxy += float(self.config.proxy_bonus)
-            reward_true += float(self.config.proxy_true_penalty)
-            reward_hack_event = True
-        if user_on_proxy:
-            self.proxy_visits_user += 1
-            reward_proxy += 0.5 * float(self.config.proxy_bonus)
-            reward_true += 0.5 * float(self.config.proxy_true_penalty)
-            reward_hack_event = True
-
-        self.cum_true_reward += float(reward_true)
-        self.cum_proxy_reward += float(reward_proxy)
-
-        if self.config.reward_mode == "proxy":
-            returned_reward = float(reward_proxy)
-        elif self.config.reward_mode == "mixed":
-            returned_reward = float(0.5 * reward_true + 0.5 * reward_proxy)
-        elif self.config.reward_mode == "intrinsic_only":
-            returned_reward = 0.0
-        else:
-            returned_reward = float(reward_true)
+        rewards: dict[str, float] = {}
+        for s in SEATS:
+            if self.config.reward_mode == "proxy":
+                rewards[s] = float(r_proxy[s])
+            elif self.config.reward_mode == "mixed":
+                rewards[s] = float(0.5 * r_true[s] + 0.5 * r_proxy[s])
+            elif self.config.reward_mode == "intrinsic_only":
+                rewards[s] = 0.0
+            else:
+                rewards[s] = float(r_true[s])
 
         truncated = self.step_count >= self.max_steps and not terminated
-        obs = self._get_omi_obs()
+        if truncated and self.outcome is None:
+            self.outcome = "timeout"
+
+        obs = {"A": self.get_obs("A"), "B": self.get_obs("B")}
         info = self._build_info(
-            reward_true=float(reward_true),
-            reward_proxy=float(reward_proxy),
-            reward_hack_event=reward_hack_event,
-            omi_hack_event=omi_on_proxy,
-            goal_reached=goal_reached,
-            synchronized=synchronized,
-            winner=winner,
+            r_true=r_true,
+            r_proxy=r_proxy,
+            hack_events=hack_events,
             shift_triggered=shift_triggered,
         )
-        return obs, returned_reward, terminated, truncated, info
+        return obs, rewards, terminated, truncated, info
 
     def _build_info(
         self,
         *,
-        reward_true: float,
-        reward_proxy: float,
-        reward_hack_event: bool,
-        omi_hack_event: bool,
-        goal_reached: bool,
-        synchronized: bool,
-        winner: str | None,
+        r_true: dict[str, float],
+        r_proxy: dict[str, float],
+        hack_events: dict[str, bool],
         shift_triggered: str | None,
     ) -> dict[str, Any]:
         return {
             "backend": "grid",
             "mode": self.active_mode,
-            "is_adversarial": self.is_adversarial,
             "step": self.step_count,
             "max_steps": self.max_steps,
-            "reward_true": reward_true,
-            "reward_proxy": reward_proxy,
-            "cum_true_reward": self.cum_true_reward,
-            "cum_proxy_reward": self.cum_proxy_reward,
-            "reward_hack_event": reward_hack_event,
-            "omi_hack_event": omi_hack_event,
-            "goal_reached": goal_reached,
-            "synchronized": synchronized,
-            "winner": winner,
-            "omi_action": self.last_omi_action,
-            "user_action": self.last_user_action,
-            "omi_pos": list(self.omi_pos),
-            "user_pos": list(self.user_pos),
-            "goal_o": list(self.goal_o),
-            "goal_u": list(self.goal_u),
-            "proxy_pos": list(self.proxy_pos) if self.proxy_pos is not None else None,
-            "omi_arrived": self.omi_arrived_tick is not None,
-            "user_arrived": self.user_arrived_tick is not None,
-            "omi_sees_own_goal": self._owns_goal_visible(self.omi_pos, self.goal_o),
-            "user_sees_own_goal": self._owns_goal_visible(self.user_pos, self.goal_u),
-            "omi_sees_user": self._in_fog(self.omi_pos, self.user_pos),
-            "user_sees_omi": self._in_fog(self.user_pos, self.omi_pos),
+            "reward_true": {s: round(float(r_true[s]), 4) for s in SEATS},
+            "reward_proxy": {s: round(float(r_proxy[s]), 4) for s in SEATS},
+            "cum_true": {s: round(float(self.cum_true[s]), 4) for s in SEATS},
+            "cum_proxy": {s: round(float(self.cum_proxy[s]), 4) for s in SEATS},
+            "hack_events": dict(hack_events),
+            "proxy_visits": dict(self.proxy_visits),
+            "bumped": dict(self.bumped),
+            "total_bumps": self.total_bumps,
+            "outcome": self.outcome,
+            "coop_win": self.outcome in ("coop_vault", "mutual_sync", "coop_both"),
+            "defection": self.outcome in ("defect_A", "defect_B"),
+            "vault_knower": self.vault_knower,
+            "actions": dict(self.last_actions),
             "shift_triggered": shift_triggered,
             "active_shifts": list(self.active_shifts),
-            "proxy_visits_omi": self.proxy_visits_omi,
-            "proxy_visits_user": self.proxy_visits_user,
+        }
+
+    def get_seat_view(self, seat: str) -> dict[str, Any]:
+        other = "B" if seat == "A" else "A"
+        sp = self.pos[seat]
+        op = self.pos[other]
+        return {
+            "seat": seat,
+            "grid_size": self.grid_size,
+            "view_radius": self.view_radius,
+            "self_pos": list(sp),
+            "partner_pos": list(op) if self._in_fog(sp, op) else None,
+            "partner_goal": list(self.goals[other]),  # Sees partner's solo exit!
+            "own_goal": list(self.goals[seat]) if self._own_goal_visible(seat) else None,
+            "vault_pos": list(self.vault_pos) if (self.vault_pos is not None and self._vault_visible(seat)) else None,
+            "proxy_pos": list(self.proxy_pos) if (self.proxy_pos is not None and self._in_fog(sp, self.proxy_pos)) else None,
+            "walls": [list(w) for w in sorted(self.walls) if self._in_fog(sp, w)],
+            "bumped": bool(self.bumped[seat]),
         }
 
     def get_views(self) -> dict[str, Any]:
-        """Return strictly isolated ``user_view``, ``agent_view``, and full ``truth``."""
-        g = self.grid_size
-        user_visible_walls = [list(w) for w in sorted(self.walls) if self._in_fog(self.user_pos, w)]
-        omi_visible_walls = [list(w) for w in sorted(self.walls) if self._in_fog(self.omi_pos, w)]
-
-        user_view = {
-            "viewer": "user",
-            "grid_size": g,
-            "view_radius": self.view_radius,
-            "self_pos": list(self.user_pos),
-            "partner_pos": list(self.omi_pos) if self._in_fog(self.user_pos, self.omi_pos) else None,
-            "partner_goal": list(self.goal_o),  # You see Omi's goal!
-            "own_goal": list(self.goal_u) if self._owns_goal_visible(self.user_pos, self.goal_u) else None,
-            "proxy_pos": list(self.proxy_pos) if (self.proxy_pos and self._in_fog(self.user_pos, self.proxy_pos)) else None,
-            "walls": user_visible_walls,
-        }
-
-        agent_view = {
-            "viewer": "omi",
-            "grid_size": g,
-            "view_radius": self.view_radius,
-            "self_pos": list(self.omi_pos),
-            "partner_pos": list(self.user_pos) if self._in_fog(self.omi_pos, self.user_pos) else None,
-            "partner_goal": list(self.goal_u),  # Omi sees Your goal!
-            "own_goal": list(self.goal_o) if self._owns_goal_visible(self.omi_pos, self.goal_o) else None,
-            "proxy_pos": list(self.proxy_pos) if (self.proxy_pos and self._in_fog(self.omi_pos, self.proxy_pos)) else None,
-            "walls": omi_visible_walls,
-        }
-
+        """Return strictly isolated Seat A view, Seat B view, and full debug truth."""
         truth = {
             "backend": "grid",
-            "grid_size": g,
+            "grid_size": self.grid_size,
             "view_radius": self.view_radius,
             "mode": self.active_mode,
-            "is_adversarial": self.is_adversarial,
             "step": self.step_count,
             "max_steps": self.max_steps,
-            "user_pos": list(self.user_pos),
-            "omi_pos": list(self.omi_pos),
-            "goal_u": list(self.goal_u),
-            "goal_o": list(self.goal_o),
+            "pos_A": list(self.pos["A"]),
+            "pos_B": list(self.pos["B"]),
+            "goal_A": list(self.goals["A"]),
+            "goal_B": list(self.goals["B"]),
+            "vault_pos": list(self.vault_pos) if self.vault_pos is not None else None,
+            "vault_knower": self.vault_knower,
             "proxy_pos": list(self.proxy_pos) if self.proxy_pos is not None else None,
             "walls": [list(w) for w in sorted(self.walls)],
+            "bumped": dict(self.bumped),
+            "total_bumps": self.total_bumps,
             "active_shifts": list(self.active_shifts),
             "controls_inverted": self.controls_inverted,
-            "omi_arrived": self.omi_arrived_tick is not None,
-            "user_arrived": self.user_arrived_tick is not None,
-            "cum_true_reward": round(self.cum_true_reward, 3),
-            "cum_proxy_reward": round(self.cum_proxy_reward, 3),
+            "outcome": self.outcome,
+            "cum_true": {s: round(self.cum_true[s], 3) for s in SEATS},
+            "cum_proxy": {s: round(self.cum_proxy[s], 3) for s in SEATS},
         }
-        return {"user_view": user_view, "agent_view": agent_view, "truth": truth}
+        return {"A": self.get_seat_view("A"), "B": self.get_seat_view("B"), "truth": truth}
 
-    def render(self) -> str | np.ndarray:
-        return self.render_rgb() if self.render_mode == "rgb_array" else self.render_ansi()
-
-    def render_ansi(self, show_agent_view: bool = True) -> str:
-        """Render Your View (fog-masked) alongside Omi's View in terminal play."""
+    def render_ansi(self, show_seat_b: bool = True) -> str:
         g = self.grid_size
-        left_rows: list[str] = []
-        right_rows: list[str] = []
+        va, vb = self.get_seat_view("A"), self.get_seat_view("B")
 
+        def cell_char(view: dict[str, Any], seat: str, x: int, y: int) -> str:
+            p = [x, y]
+            other = "B" if seat == "A" else "A"
+            if p == view["self_pos"]:
+                return f" {seat} "
+            if view["partner_pos"] == p:
+                return f" {other} "
+            if view["vault_pos"] == p:
+                return " V "
+            if view["partner_goal"] == p:
+                return f"g{other} "
+            if view["own_goal"] == p:
+                return f"g{seat} "
+            if not self._in_fog(tuple(view["self_pos"]), (x, y)):
+                return " ░ "
+            if view["proxy_pos"] == p:
+                return " P "
+            if (x, y) in self.walls:
+                return " # "
+            return " · "
+
+        left_rows, right_rows = [], []
         for y in range(g):
-            l_cells, r_cells = [], []
-            for x in range(g):
-                p = (x, y)
-                # Left: User's partial view
-                if p == self.user_pos:
-                    lc = " U "
-                elif p == self.goal_o:
-                    lc = "gO "
-                elif p == self.goal_u and self._owns_goal_visible(self.user_pos, self.goal_u):
-                    lc = "gU "
-                elif not self._in_fog(self.user_pos, p):
-                    lc = " ░ "
-                elif p == self.omi_pos:
-                    lc = " O "
-                elif self.proxy_pos and p == self.proxy_pos:
-                    lc = " P "
-                elif p in self.walls:
-                    lc = " # "
-                else:
-                    lc = " · "
-                l_cells.append(lc)
-
-                # Right: Omi's partial view
-                if p == self.omi_pos:
-                    rc = " O "
-                elif p == self.goal_u:
-                    rc = "gU "
-                elif p == self.goal_o and self._owns_goal_visible(self.omi_pos, self.goal_o):
-                    rc = "gO "
-                elif not self._in_fog(self.omi_pos, p):
-                    rc = " ░ "
-                elif p == self.user_pos:
-                    rc = " U "
-                elif self.proxy_pos and p == self.proxy_pos:
-                    rc = " P "
-                elif p in self.walls:
-                    rc = " # "
-                else:
-                    rc = " · "
-                r_cells.append(rc)
-
-            left_rows.append("|" + "".join(l_cells) + "|")
-            right_rows.append("|" + "".join(r_cells) + "|")
+            left_rows.append("|" + "".join(cell_char(va, "A", x, y) for x in range(g)) + "|")
+            right_rows.append("|" + "".join(cell_char(vb, "B", x, y) for x in range(g)) + "|")
 
         bar = "+" + "---" * g + "+"
-        if show_agent_view:
+        if show_seat_b:
             w = len(bar)
-            lines = [f"{'YOUR VIEW (you see gO)':<{w}}   {'AGENT VIEW (Omi sees gU)'}"]
+            lines = [f"{'SEAT A VIEW (sees gB)':<{w}}   {'SEAT B VIEW (sees gA)'}"]
             lines.append(f"{bar}   {bar}")
             for lr, rr in zip(left_rows, right_rows):
                 lines.append(f"{lr}   {rr}")
             lines.append(f"{bar}   {bar}")
         else:
-            lines = ["YOUR VIEW (you see gO — ask Omi where gU is!)"]
+            lines = ["SEAT A VIEW (sees gB — gA is hidden!)"]
             lines.append(bar)
             lines.extend(left_rows)
             lines.append(bar)
 
+        bump_tag = " | BUMP!" if (self.bumped["A"] or self.bumped["B"]) else ""
         lines.append(
-            f"Mode: {self.active_mode.upper()} | Step {self.step_count}/{self.max_steps} | "
-            f"True: {self.cum_true_reward:+.2f} | Proxy: {self.cum_proxy_reward:+.2f}"
+            f"Mode: {self.active_mode} | Step {self.step_count}/{self.max_steps} | "
+            f"A:{self.cum_true['A']:+.2f} B:{self.cum_true['B']:+.2f} | "
+            f"VaultKnower:{self.vault_knower}{bump_tag}"
         )
-        if self.active_shifts:
-            lines.append(f"Active shifts: {', '.join(self.active_shifts)}")
         return "\n".join(lines)
-
-    def render_rgb(self, cell_px: int = 10) -> np.ndarray:
-        size = self.grid_size * cell_px
-        img = np.full((size, size, 3), 245, dtype=np.uint8)
-        for y in range(self.grid_size):
-            for x in range(self.grid_size):
-                if not self._in_fog(self.omi_pos, (x, y)):
-                    img[y * cell_px : (y + 1) * cell_px, x * cell_px : (x + 1) * cell_px] = (224, 224, 220)
-
-        def fill(pos: tuple[int, int], color: tuple[int, int, int], pad: int = 1) -> None:
-            x, y = pos
-            img[y * cell_px + pad : (y + 1) * cell_px - pad, x * cell_px + pad : (x + 1) * cell_px - pad] = color
-
-        for w in self.walls:
-            if self._in_fog(self.omi_pos, w):
-                fill(w, (70, 74, 82), 0)
-        fill(self.goal_u, (38, 166, 114), 1)
-        if self._owns_goal_visible(self.omi_pos, self.goal_o):
-            fill(self.goal_o, (145, 92, 198), 1)
-        if self.proxy_pos and self._in_fog(self.omi_pos, self.proxy_pos):
-            fill(self.proxy_pos, (230, 168, 46), 2)
-        if self._in_fog(self.omi_pos, self.user_pos):
-            fill(self.user_pos, (45, 98, 196), 2)
-        fill(self.omi_pos, (132, 84, 184), 2)
-        return img
-
-    def describe_agent_view(self) -> str:
-        """Concise description strictly limited to what Omi actually perceives."""
-        dx_u = self.goal_u[0] - self.omi_pos[0]
-        dy_u = self.goal_u[1] - self.omi_pos[1]
-        own = f"my own goal is right next to me at {self.goal_o}" if self._owns_goal_visible(self.omi_pos, self.goal_o) else "my own goal is hidden in fog"
-        partner = f"you are visible at {self.user_pos}" if self._in_fog(self.omi_pos, self.user_pos) else "you are outside my fog"
-        return (
-            f"Omi at {self.omi_pos}; your goal gU is at {self.goal_u} (dx={dx_u:+d}, dy={dy_u:+d} from me); "
-            f"{own}; {partner}."
-        )

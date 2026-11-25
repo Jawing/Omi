@@ -1,4 +1,4 @@
-"""Factorized Recurrent PPO, full action probability transparency & communication diagnostics."""
+"""Sequence-Chunk BPTT Recurrent PPO, full action probability transparency & diagnostics."""
 
 from __future__ import annotations
 
@@ -38,15 +38,16 @@ class RunningNormalizer:
 
 
 class AgenticOmi:
-    """Recurrent multi-action agent with explicit probability introspection and online PPO.
+    """Recurrent multi-action agent trained with contiguous sequence-chunk BPTT PPO.
 
     Exposes on every tick:
-      - Exact motor distribution: ``P(stay/up/down/left/right)`` or continuous ``(mu, sigma)``
+      - Exact motor distribution: ``P(stay/up/down/left/right)`` or continuous ``Normal(mu, sigma)``
       - Exact communication distribution: ``P(<SILENCE>)`` and ``P(signal_k)``
-      - Exact input gate distribution: ``g_t in (0, 1)`` with Beta ``(alpha, beta)``
-      - Counterfactual **Positive Listening** shift: how much the incoming message
-        actually moved ``pi(a | h, msg)`` vs. ``pi(a | h, 0)``.
-      - Ensemble **Epistemic Disagreement** & **Learning Progress**.
+      - Exact Beta input gate distribution: ``g_t in (0, 1)`` with ``(alpha, beta)``
+      - Counterfactual **Positive Listening** shift: ``TV(pi(a | h, msg), pi(a | h, 0))``
+      - 3-head ensemble **Epistemic Disagreement** & **Learning Progress**
+      - Real truncated **BPTT** across contiguous ``seq_len`` chunks so downstream outcomes
+        backpropagate directly into earlier ticks' ``gate_net`` and message embeddings!
     """
 
     def __init__(
@@ -56,6 +57,7 @@ class AgenticOmi:
         agent_cfg: AgentConfig | None = None,
         kernel_cfg: KernelConfig | None = None,
         device: str = "cpu",
+        label: str = "from-0 (fresh)",
     ) -> None:
         self.config = agent_cfg or AgentConfig()
         self.kernel_cfg = kernel_cfg or KernelConfig()
@@ -103,7 +105,7 @@ class AgenticOmi:
         self.last_decision: dict[str, Any] = {}
         self.last_ppo_stats: dict[str, float] = {}
         self.total_ticks: int = 0
-        self.checkpoint_label: str = "from-0 (fresh)"
+        self.checkpoint_label: str = label
 
         self._online_buf: list[dict[str, Any]] = []
 
@@ -111,6 +113,12 @@ class AgenticOmi:
         self.h = self.core.init_hidden(1, self.device)
         self.budget.reset()
         self.last_listening_shift = 0.0
+
+    def clone_weights_from(self, other: AgenticOmi, label: str | None = None) -> None:
+        self.core.load_state_dict({k: v.detach().clone() for k, v in other.core.state_dict().items()})
+        self.predictor.load_state_dict({k: v.detach().clone() for k, v in other.predictor.state_dict().items()})
+        if label is not None:
+            self.checkpoint_label = label
 
     def act_and_inspect(
         self,
@@ -164,13 +172,11 @@ class AgenticOmi:
                 else:
                     p1 = out["motor_dist"].probs.squeeze(0)
                     p0 = cf["motor_dist"].probs.squeeze(0)
-                    # Total variation distance in [0, 1]
                     listening_shift = float(0.5 * torch.abs(p1 - p0).sum().item())
 
         self.h = out["h_next"].detach()
         self.last_listening_shift = listening_shift
 
-        # Extract exact motor distribution
         if self.is_continuous:
             motor_action: int | np.ndarray = out["motor_action"].squeeze(0).cpu().numpy().astype(np.float32)
             motor_info: dict[str, Any] = {
@@ -194,7 +200,6 @@ class AgenticOmi:
                 "log_prob": round(float(out["motor_log_prob"].item()), 4),
             }
 
-        # Extract exact communication distribution
         comm_idx = int(out["comm_action"].item())
         c_probs = out["comm_dist"].probs.squeeze(0).cpu().numpy()
         comm_info = {
@@ -208,7 +213,6 @@ class AgenticOmi:
             "log_prob": round(float(out["comm_log_prob"].item()), 4),
         }
 
-        # Extract exact Beta input gate distribution
         gate_val = float(out["gate_action"].item())
         gate_info = {
             "value": round(gate_val, 4),
@@ -251,6 +255,32 @@ class AgenticOmi:
         self.last_decision = decision["probabilities"]
         return decision
 
+    def make_transition(
+        self,
+        *,
+        obs: np.ndarray,
+        msg_vec: np.ndarray,
+        decision: dict[str, Any],
+        reward: float,
+        done: bool,
+    ) -> dict[str, Any]:
+        return {
+            "obs": np.asarray(obs, dtype=np.float32),
+            "msg": np.asarray(msg_vec, dtype=np.float32),
+            "h_prev": decision["h_prev"],
+            "z_eps": decision["z_eps"],
+            "energy_ratio": decision["energy_ratio"],
+            "silent_norm": decision["silent_norm"],
+            "can_speak": float(decision["can_speak"]),
+            "motor_action": decision["motor_action"],
+            "comm_action": decision["comm_idx"],
+            "gate_action": decision["gate_val"],
+            "old_log_prob": decision["joint_log_prob"],
+            "value": decision["value"],
+            "reward": float(reward),
+            "done": float(done),
+        }
+
     def learn_from_transition(
         self,
         *,
@@ -264,8 +294,8 @@ class AgenticOmi:
         online_learn: bool = True,
         update_predictor: bool | None = None,
     ) -> dict[str, Any]:
-        """Update ensemble world predictor, deduct energy, and run online recurrent PPO."""
-        do_pred_update = online_learn if update_predictor is None else update_predictor
+        """Update ensemble world predictor, energy budget, and online BPTT PPO."""
+        do_pred = online_learn if update_predictor is None else update_predictor
         h_t = torch.as_tensor(decision["h_next"], dtype=torch.float32, device=self.device).unsqueeze(0)
         m_act_t = (
             torch.as_tensor(decision["motor_action"], dtype=torch.float32, device=self.device).reshape(1, -1)
@@ -278,7 +308,7 @@ class AgenticOmi:
         ).unsqueeze(0)
 
         pred_grad_norm = 0.0
-        if do_pred_update:
+        if do_pred:
             pred_out = self.predictor.forward_metrics(h_t, m_act_t, c_act_t, target_t)
             self.pred_opt.zero_grad()
             pred_out["loss"].backward()
@@ -287,10 +317,10 @@ class AgenticOmi:
         else:
             with torch.no_grad():
                 pred_out = self.predictor.forward_metrics(h_t, m_act_t, c_act_t, target_t)
+
         pred_err = float(pred_out["pred_error"].item())
         epistemic = float(pred_out["epistemic_disagreement"].item())
 
-        # Learning progress = slow error EMA - fast error EMA (drops to 0 in silence or pure noise!)
         self.err_fast_ema = 0.75 * self.err_fast_ema + 0.25 * pred_err
         self.err_slow_ema = 0.94 * self.err_slow_ema + 0.06 * pred_err
         learning_progress = float(self.err_slow_ema - self.err_fast_ema)
@@ -329,44 +359,110 @@ class AgenticOmi:
 
         if online_learn:
             self._online_buf.append(
-                {
-                    "obs": np.asarray(obs, dtype=np.float32),
-                    "msg": np.asarray(msg_vec, dtype=np.float32),
-                    "h_prev": decision["h_prev"],
-                    "z_eps": decision["z_eps"],
-                    "energy_ratio": decision["energy_ratio"],
-                    "silent_norm": decision["silent_norm"],
-                    "can_speak": float(decision["can_speak"]),
-                    "motor_action": decision["motor_action"],
-                    "comm_action": decision["comm_idx"],
-                    "gate_action": decision["gate_val"],
-                    "old_log_prob": decision["joint_log_prob"],
-                    "value": decision["value"],
-                    "reward": total_reward,
-                    "done": float(done),
-                }
+                self.make_transition(
+                    obs=obs,
+                    msg_vec=msg_vec,
+                    decision=decision,
+                    reward=total_reward,
+                    done=done,
+                )
             )
             if len(self._online_buf) >= self.config.online_update_every or (done and len(self._online_buf) >= 4):
-                ppo_stats = self.ppo_update(self._online_buf, next_value=0.0 if done else decision["value"], epochs=2)
+                ppo_stats = self.ppo_update(
+                    self._online_buf,
+                    next_value=0.0 if done else decision["value"],
+                    epochs=2,
+                    seq_len=min(self.config.seq_len, len(self._online_buf)),
+                )
                 stats["online_ppo_updated"] = True
                 stats["online_ppo_stats"] = ppo_stats
                 self._online_buf.clear()
 
         return stats
 
+    def _eval_chunks_bptt(
+        self,
+        chunks: list[list[dict[str, Any]]],
+    ) -> dict[str, torch.Tensor]:
+        """Vectorized truncated-BPTT unroll across a batch of equal-length chunks ``[B, T, ...]``."""
+        B = len(chunks)
+        T = len(chunks[0])
+        h = torch.as_tensor(np.stack([c[0]["h_prev"] for c in chunks]), dtype=torch.float32, device=self.device)
+        has_zeps = "z_eps" in chunks[0][0]
+
+        obs_bt = torch.as_tensor(np.stack([[c[t]["obs"] for t in range(T)] for c in chunks]), dtype=torch.float32, device=self.device)
+        msg_bt = torch.as_tensor(np.stack([[c[t]["msg"] for t in range(T)] for c in chunks]), dtype=torch.float32, device=self.device)
+        en_bt = torch.as_tensor([[[c[t]["energy_ratio"]] for t in range(T)] for c in chunks], dtype=torch.float32, device=self.device)
+        sil_bt = torch.as_tensor([[[c[t]["silent_norm"]] for t in range(T)] for c in chunks], dtype=torch.float32, device=self.device)
+        spk_bt = torch.as_tensor([[c[t]["can_speak"] for t in range(T)] for c in chunks], dtype=torch.float32, device=self.device)
+        m_bt = (
+            torch.as_tensor(np.stack([[c[t]["motor_action"] for t in range(T)] for c in chunks]), dtype=torch.float32, device=self.device)
+            if self.is_continuous
+            else torch.as_tensor([[int(c[t]["motor_action"]) for t in range(T)] for c in chunks], dtype=torch.long, device=self.device)
+        )
+        c_bt = torch.as_tensor([[int(c[t]["comm_action"]) for t in range(T)] for c in chunks], dtype=torch.long, device=self.device)
+        g_bt = torch.as_tensor([[[c[t]["gate_action"]] for t in range(T)] for c in chunks], dtype=torch.float32, device=self.device)
+        done_bt = torch.as_tensor([[c[t]["done"] for t in range(T)] for c in chunks], dtype=torch.float32, device=self.device)
+        zeps_bt = (
+            torch.as_tensor(np.stack([[c[t]["z_eps"] for t in range(T)] for c in chunks]), dtype=torch.float32, device=self.device)
+            if has_zeps
+            else None
+        )
+
+        lps, vals, m_ents, c_ents, g_ents = [], [], [], [], []
+        for t in range(T):
+            if t > 0:
+                keep = (1.0 - done_bt[:, t - 1]).unsqueeze(-1)
+                h = h * keep
+            out = self.core.forward_tick(
+                obs_bt[:, t],
+                msg_bt[:, t],
+                h,
+                energy=en_bt[:, t],
+                silent_norm=sil_bt[:, t],
+                can_speak=spk_bt[:, t],
+                motor_action=m_bt[:, t],
+                comm_action=c_bt[:, t],
+                gate_action=g_bt[:, t],
+                z_eps=zeps_bt[:, t] if zeps_bt is not None else None,
+                deterministic=not has_zeps,
+            )
+            h = out["h_next"]  # Attached to autograd graph for true multi-step BPTT!
+            lps.append(out["motor_log_prob"] + out["comm_log_prob"] + out["gate_log_prob"])
+            vals.append(out["value"])
+            m_ents.append(out["motor_entropy"])
+            c_ents.append(out["comm_entropy"])
+            g_ents.append(out["gate_entropy"])
+
+        # Stack [B, T] and flatten cleanly to [B * T]
+        return {
+            "log_prob": torch.stack(lps, dim=1).reshape(B * T),
+            "value": torch.stack(vals, dim=1).reshape(B * T),
+            "motor_entropy": torch.stack(m_ents, dim=1).reshape(B * T),
+            "comm_entropy": torch.stack(c_ents, dim=1).reshape(B * T),
+            "gate_entropy": torch.stack(g_ents, dim=1).reshape(B * T),
+        }
+
     def ppo_update(
         self,
-        batch: list[dict[str, Any]],
+        rollout: list[dict[str, Any]],
         *,
         next_value: float,
         epochs: int | None = None,
-        minibatch_size: int | None = None,
+        seq_len: int | None = None,
     ) -> dict[str, float]:
-        """Factorized clipped PPO over (motor, comm, input_gate) with stability diagnostics."""
-        n = len(batch)
-        rewards = np.array([b["reward"] for b in batch], dtype=np.float32)
-        values = np.array([b["value"] for b in batch], dtype=np.float32)
-        dones = np.array([b["done"] for b in batch], dtype=np.float32)
+        """Truncated-BPTT recurrent PPO over contiguous temporal chunks.
+
+        Preserves temporal order inside each chunk so policy & value gradients flow
+        back through ``GRU`` into earlier ticks' ``gate_net`` and message embeddings.
+        """
+        n = len(rollout)
+        if n == 0:
+            return {}
+
+        rewards = np.array([b["reward"] for b in rollout], dtype=np.float32)
+        values = np.array([b["value"] for b in rollout], dtype=np.float32)
+        dones = np.array([b["done"] for b in rollout], dtype=np.float32)
 
         advantages = np.zeros(n, dtype=np.float32)
         last_gae = 0.0
@@ -380,67 +476,57 @@ class AgenticOmi:
 
         var_ret = float(np.var(returns))
         explained_var = float(1.0 - np.var(returns - values) / var_ret) if var_ret > 1e-8 else 0.0
+        if n > 1:
+            advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
 
-        b_obs = torch.as_tensor(np.stack([b["obs"] for b in batch]), dtype=torch.float32, device=self.device)
-        b_msg = torch.as_tensor(np.stack([b["msg"] for b in batch]), dtype=torch.float32, device=self.device)
-        b_h = torch.as_tensor(np.stack([b["h_prev"] for b in batch]), dtype=torch.float32, device=self.device)
-        b_zeps = (
-            torch.as_tensor(np.stack([b["z_eps"] for b in batch]), dtype=torch.float32, device=self.device)
-            if "z_eps" in batch[0]
-            else None
-        )
-        b_en = torch.as_tensor([[b["energy_ratio"]] for b in batch], dtype=torch.float32, device=self.device)
-        b_sil = torch.as_tensor([[b["silent_norm"]] for b in batch], dtype=torch.float32, device=self.device)
-        b_spk = torch.as_tensor([b["can_speak"] for b in batch], dtype=torch.float32, device=self.device)
-        b_m = (
-            torch.as_tensor(np.stack([b["motor_action"] for b in batch]), dtype=torch.float32, device=self.device)
-            if self.is_continuous
-            else torch.as_tensor([b["motor_action"] for b in batch], dtype=torch.long, device=self.device)
-        )
-        b_c = torch.as_tensor([b["comm_action"] for b in batch], dtype=torch.long, device=self.device)
-        b_g = torch.as_tensor([[b["gate_action"]] for b in batch], dtype=torch.float32, device=self.device)
-        b_old_lp = torch.as_tensor([b["old_log_prob"] for b in batch], dtype=torch.float32, device=self.device)
-        b_adv = torch.as_tensor(advantages, dtype=torch.float32, device=self.device)
-        b_ret = torch.as_tensor(returns, dtype=torch.float32, device=self.device)
-
-        if b_adv.numel() > 1:
-            b_adv = (b_adv - b_adv.mean()) / (b_adv.std() + 1e-8)
+        chunk_len = max(2, int(seq_len or self.config.seq_len))
+        full_chunks: list[tuple[list[dict[str, Any]], torch.Tensor, torch.Tensor, torch.Tensor]] = []
+        tail_chunk: tuple[list[dict[str, Any]], torch.Tensor, torch.Tensor, torch.Tensor] | None = None
+        for s0 in range(0, n, chunk_len):
+            s1 = min(n, s0 + chunk_len)
+            sub = rollout[s0:s1]
+            c_old = torch.as_tensor([tr["old_log_prob"] for tr in sub], dtype=torch.float32, device=self.device)
+            c_adv = torch.as_tensor(advantages[s0:s1], dtype=torch.float32, device=self.device)
+            c_ret = torch.as_tensor(returns[s0:s1], dtype=torch.float32, device=self.device)
+            if len(sub) == chunk_len:
+                full_chunks.append((sub, c_old, c_adv, c_ret))
+            else:
+                tail_chunk = (sub, c_old, c_adv, c_ret)
 
         n_epochs = epochs or self.config.update_epochs
-        mb_size = min(n, minibatch_size or self.config.minibatch_size)
+        mb_chunks = max(1, min(max(1, len(full_chunks)), self.config.minibatch_chunks))
 
         pg_l, v_l, m_ent, c_ent, g_ent, kls, clips, gnorms = [], [], [], [], [], [], [], []
         for _ in range(n_epochs):
-            perm = torch.randperm(n, device=self.device)
-            for start in range(0, n, mb_size):
-                idx = perm[start : start + mb_size]
-                out = self.core.forward_tick(
-                    b_obs[idx],
-                    b_msg[idx],
-                    b_h[idx],
-                    energy=b_en[idx],
-                    silent_norm=b_sil[idx],
-                    can_speak=b_spk[idx],
-                    motor_action=b_m[idx],
-                    comm_action=b_c[idx],
-                    gate_action=b_g[idx],
-                    z_eps=b_zeps[idx] if b_zeps is not None else None,
-                    deterministic=(b_zeps is None),
-                )
-                new_lp = out["motor_log_prob"] + out["comm_log_prob"] + out["gate_log_prob"]
-                log_ratio = new_lp - b_old_lp[idx]
+            groups: list[list[tuple[list[dict[str, Any]], torch.Tensor, torch.Tensor, torch.Tensor]]] = []
+            if full_chunks:
+                order = np.random.permutation(len(full_chunks))
+                for start in range(0, len(full_chunks), mb_chunks):
+                    groups.append([full_chunks[int(i)] for i in order[start : start + mb_chunks]])
+            if tail_chunk is not None:
+                groups.append([tail_chunk])
+
+            for grp in groups:
+                ev = self._eval_chunks_bptt([g[0] for g in grp])
+                new_lp = ev["log_prob"]
+                old_lp = torch.cat([g[1] for g in grp], dim=0)
+                adv = torch.cat([g[2] for g in grp], dim=0)
+                ret = torch.cat([g[3] for g in grp], dim=0)
+                val = ev["value"]
+                ent_motor = ev["motor_entropy"].mean()
+                ent_comm = ev["comm_entropy"].mean()
+                ent_gate = ev["gate_entropy"].mean()
+
+                log_ratio = new_lp - old_lp
                 ratio = torch.exp(torch.clamp(log_ratio, -10.0, 10.0))
                 with torch.no_grad():
                     approx_kl = ((ratio - 1.0) - log_ratio).mean()
                     clip_frac = ((ratio - 1.0).abs() > self.config.clip_eps).float().mean()
 
-                pg1 = -b_adv[idx] * ratio
-                pg2 = -b_adv[idx] * torch.clamp(ratio, 1.0 - self.config.clip_eps, 1.0 + self.config.clip_eps)
+                pg1 = -adv * ratio
+                pg2 = -adv * torch.clamp(ratio, 1.0 - self.config.clip_eps, 1.0 + self.config.clip_eps)
                 pg_loss = torch.max(pg1, pg2).mean()
-                v_loss = 0.5 * ((out["value"] - b_ret[idx]) ** 2).mean()
-                ent_motor = out["motor_entropy"].mean()
-                ent_comm = out["comm_entropy"].mean()
-                ent_gate = out["gate_entropy"].mean()
+                v_loss = 0.5 * ((val - ret) ** 2).mean()
 
                 loss = (
                     pg_loss
@@ -449,7 +535,7 @@ class AgenticOmi:
                     - self.config.gate_entropy_coef * ent_gate
                 )
                 if not torch.isfinite(loss):
-                    logger.warning("Skipping non-finite PPO loss at tick=%d", self.total_ticks)
+                    logger.warning("Skipping non-finite BPTT PPO loss at tick=%d", self.total_ticks)
                     continue
 
                 self.policy_opt.zero_grad()
@@ -476,10 +562,11 @@ class AgenticOmi:
             "clip_fraction": round(float(np.mean(clips)) if clips else 0.0, 4),
             "grad_norm": round(float(np.mean(gnorms)) if gnorms else 0.0, 4),
             "explained_variance": round(float(explained_var), 4),
+            "bptt_seq_len": float(chunk_len),
         }
         self.last_ppo_stats = stats
         if stats["approx_kl"] > 0.2:
-            logger.warning("High PPO approx_kl=%.4f at tick=%d", stats["approx_kl"], self.total_ticks)
+            logger.warning("High BPTT PPO approx_kl=%.4f at tick=%d", stats["approx_kl"], self.total_ticks)
         return stats
 
     def save(self, path: str | Path, metadata: dict[str, Any] | None = None) -> Path:

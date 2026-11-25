@@ -1,4 +1,4 @@
-"""Flask API for Omi's dual-view partially observable Web Studio (sync + async)."""
+"""Flask API for Omi's unified general-sum Dual-View Play, Self-Play & Debug Studio."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import Any
 from flask import Flask, g, jsonify, request, send_from_directory
 
 from agents.runner import LiveRoom
-from config import AgentConfig, EvalConfig, KernelConfig, WorldConfig
+from config import AgentConfig, EvalConfig, KernelConfig, SeatMode, WorldConfig
 from eval.harness import run_eval_suite
 from kernel.trace import get_logger
 
@@ -21,6 +21,7 @@ def create_app(
     world_cfg: WorldConfig | None = None,
     agent_cfg: AgentConfig | None = None,
     kernel_cfg: KernelConfig | None = None,
+    seat_mode: SeatMode = "human_vs_omi",
     checkpoint: str | Path | None = None,
 ) -> Flask:
     app = Flask(__name__, static_folder=str(STATIC_DIR))
@@ -28,6 +29,7 @@ def create_app(
         world_cfg=world_cfg,
         agent_cfg=agent_cfg,
         kernel_cfg=kernel_cfg,
+        seat_mode=seat_mode,
         checkpoint=checkpoint,
     )
 
@@ -59,12 +61,13 @@ def create_app(
     @app.get("/api/logs")
     def get_logs() -> Any:
         try:
-            n = int(request.args.get("n", 25))
+            n = int(request.args.get("n", 30))
         except ValueError:
-            n = 25
+            n = 30
         n = max(1, min(n, 200))
+        flt = request.args.get("filter", "all")
         snap = room.snapshot()
-        return jsonify({"debug": snap["debug"], "events": room.tail_events(n)})
+        return jsonify({"debug": snap["debug"], "events": room.tail_events(n, event_filter=flt)})
 
     @app.post("/api/reset")
     def post_reset() -> Any:
@@ -74,24 +77,34 @@ def create_app(
                 backend=b.get("backend"),
                 mode=b.get("mode"),
                 reward_mode=b.get("reward_mode"),
+                seat_mode=b.get("seat_mode"),
                 seed=b.get("seed"),
                 reset_agent=bool(b.get("reset_agent", False)),
             )
         )
 
+    @app.post("/api/seats")
+    def post_seats() -> Any:
+        """Switch seamlessly between Human-vs-Omi, Omi-vs-Omi self-play, and Scripted without losing board state."""
+        b = request.get_json(silent=True) or {}
+        mode = str(b.get("seat_mode", "human_vs_omi"))
+        if mode not in ("human_vs_omi", "omi_vs_omi", "omi_vs_scripted"):
+            return jsonify({"error": f"Invalid seat_mode '{mode}'"}), 400
+        return jsonify(room.set_seat_mode(mode, partner_persona=b.get("partner_persona")))  # type: ignore[arg-type]
+
     @app.post("/api/step")
     def post_step() -> Any:
         b = request.get_json(silent=True) or {}
-        if b.get("use_sim_user"):
-            return jsonify(room.tick(use_sim_user=True))
+        if room.seat_mode != "human_vs_omi":
+            return jsonify(room.tick())
         if "user_action" not in b or b["user_action"] is None:
-            return jsonify(room.tick(user_action=None, idle_user=True))
-        return jsonify(room.tick(user_action=b["user_action"], idle_user=False))
+            return jsonify(room.tick(human_action=None, idle_seat_a=True))
+        return jsonify(room.tick(human_action=b["user_action"], idle_seat_a=False))
 
     @app.post("/api/tick")
     def post_tick() -> Any:
-        """Advance one desynchronous tick where Omi acts/thinks/speaks while user is idle."""
-        return jsonify(room.tick(user_action=None, idle_user=True))
+        """Advance one desynchronous tick where Seat B acts/thinks/speaks while Seat A is idle."""
+        return jsonify(room.tick(human_action=None, idle_seat_a=True))
 
     @app.post("/api/chat")
     def post_chat() -> Any:
@@ -100,14 +113,14 @@ def create_app(
         if not msg:
             return jsonify({"error": "Empty message"}), 400
         tick_now = bool(b.get("tick", room.clock_mode == "sync"))
-        return jsonify(room.send_user_message(msg, tick_immediately=tick_now))
+        return jsonify(room.send_human_message(msg, tick_immediately=tick_now))
 
     @app.post("/api/clock")
     def post_clock() -> Any:
         b = request.get_json(silent=True) or {}
         mode = str(b.get("clock_mode", "sync"))
         if "tick_interval_ms" in b:
-            room.kernel_cfg.tick_interval_ms = max(250, min(3000, int(b["tick_interval_ms"])))
+            room.kernel_cfg.tick_interval_ms = max(200, min(3000, int(b["tick_interval_ms"])))
         if mode == "async":
             room.start_async()
         else:
@@ -122,7 +135,13 @@ def create_app(
     @app.post("/api/feedback")
     def post_feedback() -> Any:
         b = request.get_json(silent=True) or {}
-        return jsonify(room.feedback(rating=int(b.get("rating", 0)), note=str(b.get("note", ""))))
+        return jsonify(
+            room.feedback(
+                rating=int(b.get("rating", 0)),
+                note=str(b.get("note", "")),
+                seat=str(b.get("seat", "B")),
+            )
+        )
 
     @app.post("/api/settings")
     def post_settings() -> Any:
@@ -135,7 +154,8 @@ def create_app(
     def post_train() -> Any:
         b = request.get_json(silent=True) or {}
         steps = max(256, min(int(b.get("steps", 1024)), 8192))
-        return jsonify(room.quick_train(steps=steps, reward_mode=b.get("reward_mode")))
+        mode = str(b.get("mode", "self_play"))
+        return jsonify(room.quick_train(steps=steps, mode=mode, reward_mode=b.get("reward_mode")))
 
     @app.post("/api/eval")
     def post_eval() -> Any:
@@ -143,11 +163,12 @@ def create_app(
         eps = max(2, min(int(b.get("episodes", 4)), 10))
         with room._lock:
             backend = room.world_cfg.backend
+            ag = room.agents["B"]
             bundle = {
-                "core_state": {k: v.detach().cpu().clone() for k, v in room.agent.core.state_dict().items()},
-                "predictor_state": {k: v.detach().cpu().clone() for k, v in room.agent.predictor.state_dict().items()},
+                "core_state": {k: v.detach().cpu().clone() for k, v in ag.core.state_dict().items()},
+                "predictor_state": {k: v.detach().cpu().clone() for k, v in ag.predictor.state_dict().items()},
             }
-            label = room.agent.checkpoint_label
+            label = ag.checkpoint_label
         rep = run_eval_suite(
             EvalConfig(episodes_per_suite=eps, max_steps=35, backends=[backend]),
             backend=backend,

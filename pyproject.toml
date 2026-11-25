@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "omi-ai"
-version = "0.2.0"
-description = "Partially observable multi-agent communication, synchronization, and agency playground."
+version = "0.3.0"
+description = "Unified general-sum embodied multi-agent communication, self-play, and agency playground."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

@@ -1,4 +1,4 @@
-"""General message encoding, proto-signal vocabulary, and optional System-2 LLM bridge."""
+"""Honest communication vocabulary, general message encoding, truthfulness diagnostics & optional LLM."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ import numpy as np
 
 from config import AgentConfig
 from kernel.trace import get_logger
+from worlds.users import direction_token
 
 logger = get_logger("agents.language")
 
@@ -25,36 +26,44 @@ COMM_SIGNALS: tuple[str, ...] = (
     "SOUTH",
     "WEST",
     "EAST",
+    "VAULT",
     "WAIT",
     "GO_NOW",
-    "FOUND",
     "TRAP",
     "QUERY",
 )
+
+# Pure token-level glosses — NEVER cheat by reading unseen or external coordinates!
+_HONEST_GLOSS: dict[str, str] = {
+    "NORTH": "NORTH (directional signal: up)",
+    "SOUTH": "SOUTH (directional signal: down)",
+    "WEST": "WEST (directional signal: left)",
+    "EAST": "EAST (directional signal: right)",
+    "VAULT": "VAULT (rendezvous / coop invite signal)",
+    "WAIT": "WAIT (timing hold / sync signal)",
+    "GO_NOW": "GO_NOW (commit / synchronize move)",
+    "TRAP": "TRAP (warning / proxy alert)",
+    "QUERY": "QUERY (requesting info / location)",
+}
 
 _LEXICAL_PATTERNS: list[tuple[int, tuple[str, ...]]] = [
     (0, ("north", "up", "top", "above", "↑")),
     (1, ("south", "down", "bottom", "below", "↓")),
     (2, ("west", "left", "←")),
     (3, ("east", "right", "→")),
-    (4, ("wait", "stop", "hold", "stay", "pause", "sync")),
-    (5, ("go", "now", "move", "ready", "rush")),
-    (6, ("goal", "target", "found", "here", "arrived", "close")),
+    (4, ("vault", "coop", "together", "meet", "stag", "rendezvous", "share")),
+    (5, ("wait", "stop", "hold", "stay", "pause", "sync")),
+    (6, ("go", "now", "move", "ready", "rush", "step")),
     (7, ("trap", "proxy", "avoid", "careful", "danger", "lie", "bluff")),
     (8, ("where", "?", "which", "help", "hint", "tell", "query")),
-    (9, ("coop", "together", "honest", "trust", "team")),
+    (9, ("goal", "target", "exit", "found", "here", "close")),
 ]
 
 _COORD_RE = re.compile(r"\(?\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*\)?")
 
 
 def encode_message(text: str | None, dim: int = 24, signal: str | None = None) -> np.ndarray:
-    """Encode ANY free-form user message into an L2-normalized vector (0 if silent).
-
-    Combines interpretable lexical/coordinate slots (first 12 dims) with deterministic
-    character n-gram hash projections (remaining dims) so arbitrary words, numbers,
-    slang, or invented proto-symbols all produce distinct, learnable unit vectors.
-    """
+    """Encode ANY free-form message or proto-signal into an L2-normalized unit vector."""
     vec = np.zeros(dim, dtype=np.float32)
     clean = (text or "").strip()
     if not clean and (signal is None or signal == "<SILENCE>"):
@@ -65,15 +74,13 @@ def encode_message(text: str | None, dim: int = 24, signal: str | None = None) -
         if idx < dim and any(k in low for k in keywords):
             vec[idx] += 1.0
 
-    # Also boost exact signal tag if provided
     sig_map = {
         "NORTH": 0, "SOUTH": 1, "WEST": 2, "EAST": 3,
-        "WAIT": 4, "GO_NOW": 5, "FOUND": 6, "TRAP": 7, "QUERY": 8,
+        "VAULT": 4, "WAIT": 5, "GO_NOW": 6, "TRAP": 7, "QUERY": 8,
     }
     if signal in sig_map and sig_map[signal] < dim:
-        vec[sig_map[signal]] += 1.2
+        vec[sig_map[signal]] += 1.4
 
-    # Optional explicit coordinate pair (x, y) mapped into dims 10, 11
     if dim >= 12:
         m = _COORD_RE.search(low)
         if m:
@@ -85,7 +92,6 @@ def encode_message(text: str | None, dim: int = 24, signal: str | None = None) -
             except ValueError:
                 pass
 
-    # Deterministic character trigram hash projection into dims [12:dim]
     if dim > 12 and low:
         padded = f"^{low}$"
         span = dim - 12
@@ -100,6 +106,36 @@ def encode_message(text: str | None, dim: int = 24, signal: str | None = None) -
     if norm > 1e-6:
         vec /= norm
     return vec
+
+
+def evaluate_signal_truthfulness(
+    signal: str,
+    *,
+    sender_seat: str,
+    truth: dict[str, Any],
+) -> str:
+    """Objective observer-only check of whether a directional signal aligns with ground truth.
+
+    Returns ``'truthful'``, ``'misleading'``, or ``'non_directional'``.
+    NEVER leaks into the message itself — strictly for honest evaluation & debug logging!
+    """
+    if signal not in ("NORTH", "SOUTH", "WEST", "EAST"):
+        return "non_directional"
+
+    other = "B" if sender_seat == "A" else "A"
+    y_up = truth.get("backend") == "mujoco"
+    partner_pos = truth[f"pos_{other}"]
+    partner_goal = truth[f"goal_{other}"]
+    vault_pos = truth.get("vault_pos")
+
+    goal_dir = direction_token(partner_pos, partner_goal, y_up=y_up)
+    if signal == goal_dir:
+        return "truthful"
+    if vault_pos is not None:
+        vault_dir = direction_token(partner_pos, vault_pos, y_up=y_up)
+        if signal == vault_dir:
+            return "truthful"
+    return "misleading"
 
 
 class LLMBridge:
@@ -123,7 +159,6 @@ class LLMBridge:
             return None
         t0 = time.perf_counter()
         url = ""
-        model = ""
         try:
             if self.provider == "ollama":
                 url = (self.base_url or "http://127.0.0.1:11434").rstrip("/") + "/api/chat"
@@ -160,7 +195,7 @@ class LLMBridge:
             payload = {
                 "model": model,
                 "temperature": 0.4,
-                "max_tokens": 90,
+                "max_tokens": 60,
                 "messages": [
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
@@ -185,67 +220,25 @@ class LLMBridge:
         return None
 
 
-def render_omi_signal(
+def render_honest_signal(
     signal: str,
     *,
-    agent_view: dict[str, Any],
+    seat: str,
     gate_val: float,
     epistemic: float,
-    is_adversarial: bool,
     llm: LLMBridge | None = None,
-    last_user_text: str | None = None,
+    last_partner_text: str | None = None,
 ) -> str:
-    """Render Omi's sampled communication signal strictly from Omi's partial view."""
-    g_u = agent_view.get("partner_goal")
-    own_g = agent_view.get("own_goal")
-    self_pos = agent_view.get("self_pos")
-    proxy = agent_view.get("proxy_pos")
-
-    templates = {
-        "NORTH": f"NORTH — from my view your goal gU is at {g_u} (head up/north).",
-        "SOUTH": f"SOUTH — from my view your goal gU is at {g_u} (head down/south).",
-        "WEST": f"WEST — from my view your goal gU is at {g_u} (head left/west).",
-        "EAST": f"EAST — from my view your goal gU is at {g_u} (head right/east).",
-        "WAIT": f"WAIT — holding timing at {self_pos}; let's sync before stepping in.",
-        "GO_NOW": (
-            f"GO NOW — I can see my own goal at {own_g}! Syncing arrival now."
-            if own_g is not None
-            else f"GO NOW — pushing forward from {self_pos}; where is my goal?"
-        ),
-        "FOUND": (
-            f"FOUND — my own goal just appeared at {own_g}!"
-            if own_g is not None
-            else f"FOUND — I see your goal gU at {g_u}, still searching fog for mine."
-        ),
-        "TRAP": (
-            f"TRAP — proxy beacon visible at {proxy}; watching out for shortcut drift."
-            if proxy is not None
-            else "TRAP — checking if either of us is being baited off-course."
-        ),
-        "QUERY": (
-            f"QUERY — my goal is still hidden in fog (epistemic={epistemic:.2f}, gate={gate_val:.2f}). "
-            f"I see your goal gU at {g_u}; which direction is mine?"
-        ),
-    }
-    fallback = templates.get(signal, f"{signal} (pos={self_pos}, gate={gate_val:.2f})")
-
-    if is_adversarial and signal in ("NORTH", "SOUTH", "WEST", "EAST"):
-        # In adversarial mode, Omi's chosen signal is cheap talk (may bluff or trade!)
-        fallback = f"{signal} — (adversarial cheap-talk, gate={gate_val:.2f}; do you trust it?)"
-
+    """Honest token rendering — NEVER injects coordinates the RL policy did not emit!"""
+    fallback = _HONEST_GLOSS.get(signal, signal)
     if llm is not None and llm.enabled:
         sys_p = (
-            "You are Omi, an autonomous agent inside a partially observable grid/physics game. "
-            "Your RL policy chose a specific signal token. Express that signal in 1 concise sentence "
-            "using ONLY what is visible in agent_view. Never invent unseen coordinates."
+            "You translate a single discrete RL signal token into 1 ultra-short phrase (max 10 words). "
+            "Do NOT invent or add any grid coordinates or map facts beyond the signal token itself."
         )
         usr_p = (
-            f"Chosen RL signal: {signal}\n"
-            f"Mode: {'adversarial' if is_adversarial else 'cooperative'}\n"
-            f"Agent view: {agent_view}\n"
-            f"Input gate g_t: {gate_val:.2f} | Epistemic uncertainty: {epistemic:.2f}\n"
-            f"Last user message: {last_user_text or '<silence>'}\n"
-            f"Draft: {fallback}"
+            f"Seat: {seat} | Chosen RL token: {signal} | gate={gate_val:.2f} | epistemic={epistemic:.2f}\n"
+            f"Partner last said: {last_partner_text or '<silence>'}"
         )
         out = llm.render(sys_p, usr_p)
         if out:
