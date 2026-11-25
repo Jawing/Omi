@@ -1,8 +1,4 @@
-"""Recurrent agentic neural core: InputGate g_t, GRU h_t, LatentThought z_t, EnsemblePredictor.
-
-Every action head exposes exact analytical probabilities/distributions so the user
-and test suite can inspect P(move), P(speak/signal), and P(listen gate g_t) at every tick.
-"""
+"""Pruned recurrent agentic neural core: Beta InputGate g_t (straight-through BPTT) + GRU h_t + EnsemblePredictor."""
 
 from __future__ import annotations
 
@@ -22,17 +18,17 @@ def _ortho(layer: nn.Linear, std: float = np.sqrt(2.0), bias: float = 0.0) -> nn
 
 
 class RecurrentOmiCore(nn.Module):
-    """Stateful recurrent policy with learnable continuous input gate and private latent loop.
+    """Minimal, honest recurrent policy with learnable Beta input gate and silence prior.
 
     Tick flow:
-      1. ``gate_dist = Beta(alpha, beta)`` from ``(h_{t-1}, msg_present, energy, silent_ticks)``.
-      2. Sample ``g_t in (0, 1)`` and gate incoming message: ``e_perceived = g_t * e_t``.
-      3. Sample private latent thought ``z_t ~ N(mu_z(h_{t-1}), sigma_z(h_{t-1}))`` (runs even in silence!).
-      4. Update recurrent core: ``h_t = LayerNorm(GRU([obs_t, e_perceived, z_t, scalars], h_{t-1}))``.
-      5. Output factorized heads:
-         - motor head (Discrete Categorical or Continuous Normal)
-         - communication head (Categorical over ``<SILENCE>`` + proto-signals)
-         - state value ``V(h_t)``
+      1. ``gate_dist = Beta(alpha, beta)`` from ``(h_{t-1}, energy, silent_norm, msg_present)``.
+      2. Sample ``g_t in (0, 1)``; gate message with straight-through mean path so downstream
+         BPTT gradients flow back through GRU directly into ``gate_net``.
+      3. Update recurrent core: ``h_t = LayerNorm(GRU([obs_t, g_t * msg_t, scalars], h_{t-1}))``.
+      4. Output exact factorized heads:
+         - Motor head (Discrete Categorical or Continuous Normal)
+         - Communication head over ``<SILENCE>`` + 4 neutral proto-signals (deliberate silence prior)
+         - Value estimate ``V(h_t)``
     """
 
     def __init__(
@@ -43,7 +39,7 @@ class RecurrentOmiCore(nn.Module):
         comm_dim: int,
         is_continuous_motor: bool = False,
         hidden_dim: int = 64,
-        latent_dim: int = 16,
+        silence_init_bias: float = 2.0,
     ) -> None:
         super().__init__()
         self.obs_dim = obs_dim
@@ -52,29 +48,21 @@ class RecurrentOmiCore(nn.Module):
         self.comm_dim = comm_dim
         self.is_continuous_motor = is_continuous_motor
         self.hidden_dim = hidden_dim
-        self.latent_dim = latent_dim
 
-        # 1. Input gate head (depends on previous hidden state + signal presence + energy + silence duration)
+        # 1. Input gate head g_t ~ Beta(alpha, beta)
         self.gate_net = nn.Sequential(
             _ortho(nn.Linear(hidden_dim + 3, hidden_dim // 2)),
             nn.Tanh(),
             _ortho(nn.Linear(hidden_dim // 2, 2), std=0.2),
         )
 
-        # 2. Private latent thought z_t (evolves privately even when g_t -> 0 or bus is silent)
-        self.thought_net = nn.Sequential(
-            _ortho(nn.Linear(hidden_dim + 2, hidden_dim // 2)),
-            nn.Tanh(),
-            _ortho(nn.Linear(hidden_dim // 2, 2 * latent_dim), std=0.2),
-        )
-
-        # 3. Recurrent core h_t (GRU + LayerNorm for stability across silent streaks)
-        in_dim = obs_dim + msg_dim + latent_dim + 3
+        # 2. Recurrent core h_t (GRU + LayerNorm — no redundant noise latent!)
+        in_dim = obs_dim + msg_dim + 3
         self.input_proj = nn.Sequential(_ortho(nn.Linear(in_dim, hidden_dim)), nn.Tanh())
         self.gru = nn.GRUCell(hidden_dim, hidden_dim)
         self.h_norm = nn.LayerNorm(hidden_dim)
 
-        # 4. Factorized policy & value heads
+        # 3. Factorized policy & value heads
         self.motor_head = _ortho(nn.Linear(hidden_dim, motor_dim), std=0.05)
         if is_continuous_motor:
             self.motor_log_std = nn.Parameter(torch.full((motor_dim,), -0.3))
@@ -82,9 +70,8 @@ class RecurrentOmiCore(nn.Module):
             self.register_parameter("motor_log_std", None)
 
         self.comm_head = _ortho(nn.Linear(hidden_dim, comm_dim), std=0.05)
-        # Slight initial bias toward <SILENCE> so untrained agent doesn't spam every tick
         with torch.no_grad():
-            self.comm_head.bias[0] = 0.65
+            self.comm_head.bias[0] = float(silence_init_bias)
 
         self.value_head = _ortho(nn.Linear(hidden_dim, 1), std=1.0)
 
@@ -103,15 +90,13 @@ class RecurrentOmiCore(nn.Module):
         motor_action: torch.Tensor | None = None,
         comm_action: torch.Tensor | None = None,
         gate_action: torch.Tensor | None = None,
-        z_override: torch.Tensor | None = None,
-        z_eps: torch.Tensor | None = None,
         deterministic: bool = False,
     ) -> dict[str, Any]:
-        """Execute one recurrent tick and return actions, exact distributions, and new h_t."""
+        """Execute one recurrent tick and return exact action distributions and ``h_next``."""
         msg_present = (msg.norm(dim=-1, keepdim=True) > 1e-4).float()
         scalars = torch.cat([energy, silent_norm, msg_present], dim=-1)  # (B, 3)
 
-        # Input Gate g_t ~ Beta(alpha, beta) in (0, 1)
+        # Beta input gate g_t in (0, 1)
         gate_raw = self.gate_net(torch.cat([h_prev, scalars], dim=-1))
         alpha = 1.2 + F.softplus(gate_raw[..., 0:1])
         beta = 1.2 + F.softplus(gate_raw[..., 1:2])
@@ -123,29 +108,12 @@ class RecurrentOmiCore(nn.Module):
         gate_lp = gate_dist.log_prob(torch.clamp(g_t, 1e-4, 1.0 - 1e-4)).squeeze(-1)
         gate_ent = gate_dist.entropy().squeeze(-1)
 
-        # Perceived message strictly gated by g_t, with straight-through mean path for BPTT into gate_net!
+        # Straight-through mean path preserves exact forward g_t while routing BPTT gradients to gate_net!
         g_perceived = gate_dist.mean + (g_t - gate_dist.mean).detach()
         perceived_msg = g_perceived * msg
 
-        # Private latent thought z_t
-        thought_raw = self.thought_net(torch.cat([h_prev, energy, silent_norm], dim=-1))
-        z_mu, z_logstd = torch.chunk(thought_raw, 2, dim=-1)
-        z_std = torch.exp(torch.clamp(z_logstd, -3.0, 0.5))
-        if z_override is not None:
-            z_t = z_override
-            eps_used = torch.zeros_like(z_std)
-        elif z_eps is not None:
-            eps_used = z_eps
-            z_t = z_mu + z_std * eps_used
-        elif deterministic:
-            eps_used = torch.zeros_like(z_std)
-            z_t = z_mu
-        else:
-            eps_used = torch.randn_like(z_std)
-            z_t = z_mu + z_std * eps_used
-
-        # Recurrent state update
-        core_in = self.input_proj(torch.cat([obs, perceived_msg, z_t, scalars], dim=-1))
+        # Recurrent state update (deterministic given h_prev, obs, g_t, msg -> exact 0-KL BPTT!)
+        core_in = self.input_proj(torch.cat([obs, perceived_msg, scalars], dim=-1))
         h_next = self.h_norm(self.gru(core_in, h_prev))
 
         # Motor distribution
@@ -169,10 +137,9 @@ class RecurrentOmiCore(nn.Module):
             motor_lp = motor_dist.log_prob(m_act)
             motor_ent = motor_dist.entropy()
 
-        # Communication distribution (<SILENCE> + proto-signals), masked if energy too low
+        # Communication distribution (<SILENCE> + 4 neutral proto-signals), energy-masked when low
         c_logits = self.comm_head(h_next)
         if can_speak is not None:
-            # When cannot speak, mask non-silence logits to -1e9 so P(<SILENCE>) = 1.0 cleanly
             mask = can_speak.view(-1, 1) > 0.5
             forced_silence = torch.full_like(c_logits, -1e9)
             forced_silence[:, 0] = 0.0
@@ -190,8 +157,6 @@ class RecurrentOmiCore(nn.Module):
 
         return {
             "h_next": h_next,
-            "z_t": z_t,
-            "z_eps": eps_used,
             "gate_action": g_t,
             "gate_alpha": alpha,
             "gate_beta": beta,
@@ -211,13 +176,7 @@ class RecurrentOmiCore(nn.Module):
 
 
 class EnsembleWorldPredictor(nn.Module):
-    """M-head ensemble predictor separating epistemic uncertainty from raw noise.
-
-    Predicts the next L2-normalized joint target ``y_{t+1} = L2([obs_{t+1}, msg_{t+1}])``
-    from ``(h_t, a_move, a_comm)`` using cosine distance:
-      - High ensemble disagreement => *learnable unknown* (information attractor).
-      - High error with low disagreement => *irreducible noise* (agent can close g_t).
-    """
+    """3-head cosine-distance ensemble predictor separating epistemic novelty from noise."""
 
     def __init__(
         self,
@@ -261,13 +220,10 @@ class EnsembleWorldPredictor(nn.Module):
     ) -> dict[str, torch.Tensor]:
         x = torch.cat([h_t.detach(), self.encode_actions(motor_act, comm_act)], dim=-1)
         y_unit = F.normalize(target_next, p=2, dim=-1, eps=1e-6)
-
         preds = torch.stack([F.normalize(head(x), p=2, dim=-1, eps=1e-6) for head in self.heads], dim=0)
-        # Cosine distance per head: 1 - cos(pred, target) in [0, 2]
-        cos_dist = 1.0 - (preds * y_unit.unsqueeze(0)).sum(dim=-1)  # (M, B)
-        mean_error = cos_dist.mean(dim=0)  # (B,)
-        # Epistemic disagreement: mean variance across ensemble predictions on unit sphere
-        disagreement = preds.var(dim=0, unbiased=False).mean(dim=-1) * self.target_dim  # (B,)
+        cos_dist = 1.0 - (preds * y_unit.unsqueeze(0)).sum(dim=-1)
+        mean_error = cos_dist.mean(dim=0)
+        disagreement = preds.var(dim=0, unbiased=False).mean(dim=-1) * self.target_dim
         return {
             "loss": cos_dist.mean(),
             "pred_error": mean_error,

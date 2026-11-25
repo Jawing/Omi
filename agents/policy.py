@@ -1,4 +1,4 @@
-"""Sequence-Chunk BPTT Recurrent PPO, full action probability transparency & diagnostics."""
+"""Pruned Sequence-Chunk BPTT Recurrent PPO with persistent match memory and full probability transparency."""
 
 from __future__ import annotations
 
@@ -38,17 +38,7 @@ class RunningNormalizer:
 
 
 class AgenticOmi:
-    """Recurrent multi-action agent trained with contiguous sequence-chunk BPTT PPO.
-
-    Exposes on every tick:
-      - Exact motor distribution: ``P(stay/up/down/left/right)`` or continuous ``Normal(mu, sigma)``
-      - Exact communication distribution: ``P(<SILENCE>)`` and ``P(signal_k)``
-      - Exact Beta input gate distribution: ``g_t in (0, 1)`` with ``(alpha, beta)``
-      - Counterfactual **Positive Listening** shift: ``TV(pi(a | h, msg), pi(a | h, 0))``
-      - 3-head ensemble **Epistemic Disagreement** & **Learning Progress**
-      - Real truncated **BPTT** across contiguous ``seq_len`` chunks so downstream outcomes
-        backpropagate directly into earlier ticks' ``gate_net`` and message embeddings!
-    """
+    """Recurrent multi-action agent with exact action probabilities, persistent match memory & BPTT PPO."""
 
     def __init__(
         self,
@@ -57,7 +47,7 @@ class AgenticOmi:
         agent_cfg: AgentConfig | None = None,
         kernel_cfg: KernelConfig | None = None,
         device: str = "cpu",
-        label: str = "from-0 (fresh)",
+        label: str = "from-0",
     ) -> None:
         self.config = agent_cfg or AgentConfig()
         self.kernel_cfg = kernel_cfg or KernelConfig()
@@ -76,7 +66,7 @@ class AgenticOmi:
             comm_dim=self.comm_dim,
             is_continuous_motor=self.is_continuous,
             hidden_dim=self.config.hidden_dim,
-            latent_dim=self.config.latent_dim,
+            silence_init_bias=self.config.silence_init_bias,
         ).to(self.device)
 
         self.predictor = EnsembleWorldPredictor(
@@ -106,11 +96,14 @@ class AgenticOmi:
         self.last_ppo_stats: dict[str, float] = {}
         self.total_ticks: int = 0
         self.checkpoint_label: str = label
-
         self._online_buf: list[dict[str, Any]] = []
 
-    def reset_episode(self) -> None:
-        self.h = self.core.init_hidden(1, self.device)
+    def reset_episode(self, *, carry_memory: bool = False, decay: float = 0.55) -> None:
+        """Reset round state; optionally carry decayed GRU memory across rounds in a persistent match."""
+        if carry_memory:
+            self.h = (self.h.detach() * float(decay)).clone()
+        else:
+            self.h = self.core.init_hidden(1, self.device)
         self.budget.reset()
         self.last_listening_shift = 0.0
 
@@ -149,7 +142,7 @@ class AgenticOmi:
                 deterministic=deterministic,
             )
 
-            # Counterfactual Positive Listening check: compare pi(. | h, msg) vs pi(. | h, 0)
+            # Counterfactual Positive Listening check: TV(pi(. | h, msg), pi(. | h, 0))
             msg_present = float(np.linalg.norm(msg_vec)) > 1e-4
             listening_shift = 0.0
             if msg_present:
@@ -162,13 +155,10 @@ class AgenticOmi:
                     silent_norm=silent_t,
                     can_speak=can_speak_t,
                     gate_action=out["gate_action"],
-                    z_override=out["z_t"],
                     deterministic=True,
                 )
                 if self.is_continuous:
-                    listening_shift = float(
-                        torch.norm(out["motor_dist"].mean - cf["motor_dist"].mean, dim=-1).item()
-                    )
+                    listening_shift = float(torch.norm(out["motor_dist"].mean - cf["motor_dist"].mean, dim=-1).item())
                 else:
                     p1 = out["motor_dist"].probs.squeeze(0)
                     p0 = cf["motor_dist"].probs.squeeze(0)
@@ -220,15 +210,10 @@ class AgenticOmi:
             "alpha": round(float(out["gate_alpha"].item()), 3),
             "beta": round(float(out["gate_beta"].item()), 3),
             "entropy": round(float(out["gate_entropy"].item()), 4),
-            "log_prob": round(float(out["gate_log_prob"].item()), 4),
             "incoming_present": msg_present,
         }
 
-        joint_lp = float(
-            out["motor_log_prob"].item()
-            + out["comm_log_prob"].item()
-            + out["gate_log_prob"].item()
-        )
+        joint_lp = float(out["motor_log_prob"].item() + out["comm_log_prob"].item() + out["gate_log_prob"].item())
         decision = {
             "motor_action": motor_action,
             "comm_idx": comm_idx,
@@ -238,7 +223,6 @@ class AgenticOmi:
             "value": float(out["value"].item()),
             "h_prev": h_prev.squeeze(0).cpu().numpy().astype(np.float32),
             "h_next": self.h.squeeze(0).cpu().numpy().astype(np.float32),
-            "z_eps": out["z_eps"].squeeze(0).cpu().numpy().astype(np.float32),
             "energy_ratio": energy_ratio,
             "silent_norm": float(min(1.0, silent_ticks / 10.0)),
             "can_speak": can_speak_flag,
@@ -248,8 +232,6 @@ class AgenticOmi:
                 "gate": gate_info,
                 "value_estimate": round(float(out["value"].item()), 4),
                 "counterfactual_listening_shift": round(listening_shift, 4),
-                "latent_thought_norm": round(float(out["z_t"].norm().item()), 4),
-                "hidden_state_norm": round(float(self.h.norm().item()), 4),
             },
         }
         self.last_decision = decision["probabilities"]
@@ -268,7 +250,6 @@ class AgenticOmi:
             "obs": np.asarray(obs, dtype=np.float32),
             "msg": np.asarray(msg_vec, dtype=np.float32),
             "h_prev": decision["h_prev"],
-            "z_eps": decision["z_eps"],
             "energy_ratio": decision["energy_ratio"],
             "silent_norm": decision["silent_norm"],
             "can_speak": float(decision["can_speak"]),
@@ -294,7 +275,7 @@ class AgenticOmi:
         online_learn: bool = True,
         update_predictor: bool | None = None,
     ) -> dict[str, Any]:
-        """Update ensemble world predictor, energy budget, and online BPTT PPO."""
+        """Update ensemble world predictor, deduct energy, and optionally run online BPTT PPO."""
         do_pred = online_learn if update_predictor is None else update_predictor
         h_t = torch.as_tensor(decision["h_next"], dtype=torch.float32, device=self.device).unsqueeze(0)
         m_act_t = (
@@ -352,20 +333,13 @@ class AgenticOmi:
             "epistemic_disagreement": round(epistemic, 4),
             "learning_progress": round(learning_progress, 5),
             "intrinsic_reward": round(float(intrinsic), 4),
-            "pred_grad_norm": round(pred_grad_norm, 4),
             "energy": energy_stats,
             "online_ppo_updated": False,
         }
 
         if online_learn:
             self._online_buf.append(
-                self.make_transition(
-                    obs=obs,
-                    msg_vec=msg_vec,
-                    decision=decision,
-                    reward=total_reward,
-                    done=done,
-                )
+                self.make_transition(obs=obs, msg_vec=msg_vec, decision=decision, reward=total_reward, done=done)
             )
             if len(self._online_buf) >= self.config.online_update_every or (done and len(self._online_buf) >= 4):
                 ppo_stats = self.ppo_update(
@@ -380,15 +354,10 @@ class AgenticOmi:
 
         return stats
 
-    def _eval_chunks_bptt(
-        self,
-        chunks: list[list[dict[str, Any]]],
-    ) -> dict[str, torch.Tensor]:
-        """Vectorized truncated-BPTT unroll across a batch of equal-length chunks ``[B, T, ...]``."""
-        B = len(chunks)
-        T = len(chunks[0])
+    def _eval_chunks_bptt(self, chunks: list[list[dict[str, Any]]]) -> dict[str, torch.Tensor]:
+        """Vectorized truncated-BPTT unroll across equal-length chunks ``[B, T, ...]``."""
+        B, T = len(chunks), len(chunks[0])
         h = torch.as_tensor(np.stack([c[0]["h_prev"] for c in chunks]), dtype=torch.float32, device=self.device)
-        has_zeps = "z_eps" in chunks[0][0]
 
         obs_bt = torch.as_tensor(np.stack([[c[t]["obs"] for t in range(T)] for c in chunks]), dtype=torch.float32, device=self.device)
         msg_bt = torch.as_tensor(np.stack([[c[t]["msg"] for t in range(T)] for c in chunks]), dtype=torch.float32, device=self.device)
@@ -403,11 +372,6 @@ class AgenticOmi:
         c_bt = torch.as_tensor([[int(c[t]["comm_action"]) for t in range(T)] for c in chunks], dtype=torch.long, device=self.device)
         g_bt = torch.as_tensor([[[c[t]["gate_action"]] for t in range(T)] for c in chunks], dtype=torch.float32, device=self.device)
         done_bt = torch.as_tensor([[c[t]["done"] for t in range(T)] for c in chunks], dtype=torch.float32, device=self.device)
-        zeps_bt = (
-            torch.as_tensor(np.stack([[c[t]["z_eps"] for t in range(T)] for c in chunks]), dtype=torch.float32, device=self.device)
-            if has_zeps
-            else None
-        )
 
         lps, vals, m_ents, c_ents, g_ents = [], [], [], [], []
         for t in range(T):
@@ -424,17 +388,15 @@ class AgenticOmi:
                 motor_action=m_bt[:, t],
                 comm_action=c_bt[:, t],
                 gate_action=g_bt[:, t],
-                z_eps=zeps_bt[:, t] if zeps_bt is not None else None,
-                deterministic=not has_zeps,
+                deterministic=True,
             )
-            h = out["h_next"]  # Attached to autograd graph for true multi-step BPTT!
+            h = out["h_next"]
             lps.append(out["motor_log_prob"] + out["comm_log_prob"] + out["gate_log_prob"])
             vals.append(out["value"])
             m_ents.append(out["motor_entropy"])
             c_ents.append(out["comm_entropy"])
             g_ents.append(out["gate_entropy"])
 
-        # Stack [B, T] and flatten cleanly to [B * T]
         return {
             "log_prob": torch.stack(lps, dim=1).reshape(B * T),
             "value": torch.stack(vals, dim=1).reshape(B * T),
@@ -451,11 +413,7 @@ class AgenticOmi:
         epochs: int | None = None,
         seq_len: int | None = None,
     ) -> dict[str, float]:
-        """Truncated-BPTT recurrent PPO over contiguous temporal chunks.
-
-        Preserves temporal order inside each chunk so policy & value gradients flow
-        back through ``GRU`` into earlier ticks' ``gate_net`` and message embeddings.
-        """
+        """Truncated-BPTT recurrent PPO over contiguous temporal chunks."""
         n = len(rollout)
         if n == 0:
             return {}
@@ -480,8 +438,7 @@ class AgenticOmi:
             advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
 
         chunk_len = max(2, int(seq_len or self.config.seq_len))
-        full_chunks: list[tuple[list[dict[str, Any]], torch.Tensor, torch.Tensor, torch.Tensor]] = []
-        tail_chunk: tuple[list[dict[str, Any]], torch.Tensor, torch.Tensor, torch.Tensor] | None = None
+        full_chunks, tail_chunk = [], None
         for s0 in range(0, n, chunk_len):
             s1 = min(n, s0 + chunk_len)
             sub = rollout[s0:s1]
@@ -498,7 +455,7 @@ class AgenticOmi:
 
         pg_l, v_l, m_ent, c_ent, g_ent, kls, clips, gnorms = [], [], [], [], [], [], [], []
         for _ in range(n_epochs):
-            groups: list[list[tuple[list[dict[str, Any]], torch.Tensor, torch.Tensor, torch.Tensor]]] = []
+            groups = []
             if full_chunks:
                 order = np.random.permutation(len(full_chunks))
                 for start in range(0, len(full_chunks), mb_chunks):
@@ -565,8 +522,6 @@ class AgenticOmi:
             "bptt_seq_len": float(chunk_len),
         }
         self.last_ppo_stats = stats
-        if stats["approx_kl"] > 0.2:
-            logger.warning("High BPTT PPO approx_kl=%.4f at tick=%d", stats["approx_kl"], self.total_ticks)
         return stats
 
     def save(self, path: str | Path, metadata: dict[str, Any] | None = None) -> Path:
@@ -587,7 +542,6 @@ class AgenticOmi:
             },
             out,
         )
-        logger.info("Saved checkpoint %s (ticks=%d)", out, self.total_ticks)
         return out
 
     def load(self, path: str | Path) -> dict[str, Any]:
@@ -597,15 +551,11 @@ class AgenticOmi:
             or ckpt["motor_dim"] != self.motor_dim
             or ckpt["is_continuous"] != self.is_continuous
         ):
-            raise ValueError(
-                f"Checkpoint mismatch: ckpt=({ckpt['obs_dim']}, {ckpt['motor_dim']}, cont={ckpt['is_continuous']}) "
-                f"vs env=({self.obs_dim}, {self.motor_dim}, cont={self.is_continuous})."
-            )
+            raise ValueError("Checkpoint dimension mismatch.")
         self.core.load_state_dict(ckpt["core_state"])
         self.predictor.load_state_dict(ckpt["predictor_state"])
         self.total_ticks = int(ckpt.get("total_ticks", 0))
         self.checkpoint_label = Path(path).name
-        logger.info("Loaded checkpoint %s (ticks=%d)", path, self.total_ticks)
         return dict(ckpt.get("metadata", {}))
 
     def telemetry(self) -> dict[str, Any]:

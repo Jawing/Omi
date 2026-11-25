@@ -1,4 +1,4 @@
-"""Omi-vs-Omi self-play (with opponent pool) and scripted-ablation BPTT recurrent PPO trainers."""
+"""N-agent Omi-vs-Omi self-play (N=2 Pair or N=3 Triad + opponent pool) & scripted ablation BPTT PPO trainers."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Any
 import numpy as np
 import torch
 
-from agents.language import encode_message, evaluate_signal_truthfulness
+from agents.language import ConventionTracker, encode_message
 from agents.policy import AgenticOmi
 from config import AgentConfig, KernelConfig, WorldConfig
 from kernel.bus import SharedBus
@@ -27,14 +27,7 @@ def train_self_play(
     output_dir: str | Path = "runs/self_play",
     verbose: bool = True,
 ) -> dict[str, Any]:
-    """Train AgenticOmi via symmetric Omi-vs-Omi self-play with opponent pool & BPTT PPO.
-
-    On each episode:
-      - Seat B is always the learning ``AgenticOmi``.
-      - Seat A is either a live mirror of Seat B (symmetric self-play, contributing its own
-        contiguous rollout to BPTT PPO) or sampled from a pool of past snapshots
-        (``opponent_pool_prob``) to prevent brittle convention collapse.
-    """
+    """Train AgenticOmi via symmetric N-agent self-play (N=2 or N=3) with spatial ripples & BPTT PPO."""
     world_cfg = world_cfg or WorldConfig()
     agent_cfg = agent_cfg or AgentConfig()
     kernel_cfg = kernel_cfg or KernelConfig(log_dir=None)
@@ -46,153 +39,136 @@ def train_self_play(
     rng = np.random.default_rng(agent_cfg.seed)
 
     world = make_world(world_cfg)
-    bus = SharedBus(msg_dim=agent_cfg.msg_dim)
-    learner = AgenticOmi(world.observation_space, world.action_space, agent_cfg=agent_cfg, kernel_cfg=kernel_cfg)
-    seat_a = AgenticOmi(world.observation_space, world.action_space, agent_cfg=agent_cfg, kernel_cfg=kernel_cfg)
-    seat_a.clone_weights_from(learner)
-
-    # Past-policy snapshot pool (CPU state dicts)
-    pool: list[dict[str, Any]] = []
-    seat_a_is_live = True
-
-    def _reset_ep(seed: int | None = None) -> dict[str, np.ndarray]:
-        nonlocal seat_a_is_live
-        bus.reset()
-        learner.reset_episode()
-        seat_a.reset_episode()
-        if pool and rng.random() < agent_cfg.opponent_pool_prob:
-            snap = pool[int(rng.integers(0, len(pool)))]
-            seat_a.core.load_state_dict(snap["core"])
-            seat_a.predictor.load_state_dict(snap["pred"])
-            seat_a_is_live = False
-        else:
-            seat_a.clone_weights_from(learner)
-            seat_a_is_live = True
-        obs_d, _ = world.reset(seed=seed)
-        return obs_d
-
-    obs = _reset_ep(seed=agent_cfg.seed)
-    checkpoints: list[str] = []
-    history: list[dict[str, Any]] = []
-    metrics_path = out_dir / "metrics.jsonl"
-
-    ckpt0 = learner.save(
-        out_dir / "ckpt_step_00000.pt",
-        metadata={"step": 0, "mode": "self_play", "world": world_cfg.to_dict()},
+    hear_r = kernel_cfg.hear_radius_mujoco if world_cfg.backend == "mujoco" else kernel_cfg.hear_radius_grid
+    bus = SharedBus(
+        msg_dim=agent_cfg.msg_dim,
+        seats=world.seats,
+        ripple_ttl=kernel_cfg.ripple_ttl,
+        default_radius=hear_r,
     )
-    checkpoints.append(str(ckpt0))
-    pool.append(
+    learner = AgenticOmi(world.observation_space, world.action_space, agent_cfg=agent_cfg, kernel_cfg=kernel_cfg)
+    peers = {
+        s: AgenticOmi(world.observation_space, world.action_space, agent_cfg=agent_cfg, kernel_cfg=kernel_cfg)
+        for s in world.seats
+        if s != "B"
+    }
+    for ag in peers.values():
+        ag.clone_weights_from(learner)
+
+    pool: list[dict[str, Any]] = [
         {
             "core": {k: v.detach().cpu().clone() for k, v in learner.core.state_dict().items()},
             "pred": {k: v.detach().cpu().clone() for k, v in learner.predictor.state_dict().items()},
         }
-    )
+    ]
+    live_peer: dict[str, bool] = {s: True for s in peers}
+    match_ep_idx = 0
 
-    recent_true: list[float] = []
-    recent_proxy: list[float] = []
-    recent_vault: list[float] = []
-    recent_sync: list[float] = []
-    recent_defect: list[float] = []
-    recent_bumps: list[float] = []
+    def _reset_ep(seed: int | None = None) -> dict[str, np.ndarray]:
+        nonlocal match_ep_idx
+        match_ep_idx += 1
+        # Carry relationship memory inside 3-round mini-matches, fresh every 3rd round!
+        carry = bool(kernel_cfg.carry_memory and (match_ep_idx % 3 != 1))
+        bus.reset(seats=world.seats)
+        learner.reset_episode(carry_memory=carry, decay=kernel_cfg.memory_decay)
+        for s, ag in peers.items():
+            if not carry:
+                if pool and rng.random() < agent_cfg.opponent_pool_prob:
+                    snap = pool[int(rng.integers(0, len(pool)))]
+                    ag.core.load_state_dict(snap["core"])
+                    ag.predictor.load_state_dict(snap["pred"])
+                    live_peer[s] = False
+                else:
+                    ag.clone_weights_from(learner)
+                    live_peer[s] = True
+            ag.reset_episode(carry_memory=carry, decay=kernel_cfg.memory_decay)
+        obs_d, _ = world.reset(seed=seed)
+        return obs_d
+
+    obs = _reset_ep(seed=agent_cfg.seed)
+    conv = ConventionTracker(window=240)
+    checkpoints: list[str] = []
+    history: list[dict[str, Any]] = []
+    metrics_path = out_dir / "metrics.jsonl"
+
+    ckpt0 = learner.save(out_dir / "ckpt_step_00000.pt", metadata={"step": 0, "mode": "self_play", "n_agents": world.n_agents})
+    checkpoints.append(str(ckpt0))
+
+    recent_true, recent_proxy, recent_vault, recent_defect, recent_bumps = [], [], [], [], []
     ep_true = ep_proxy = 0.0
     ep_bumps = 0
-
     steps_done = 0
     next_ckpt = agent_cfg.checkpoint_every
-    logger.info("Self-play BPTT training backend=%s mode=%s steps=%d seq_len=%d", world_cfg.backend, world_cfg.mode, agent_cfg.total_steps, agent_cfg.seq_len)
 
     while steps_done < agent_cfg.total_steps:
         rollout_n = min(agent_cfg.rollout_steps, agent_cfg.total_steps - steps_done)
-        rollout_b: list[dict[str, Any]] = []
-        rollout_a: list[dict[str, Any]] = []
+        rollouts: dict[str, list[dict[str, Any]]] = {s: [] for s in world.seats}
         gates, speaks, listen_shifts = [], [], []
-        truthful = misleading = 0
 
         for _ in range(rollout_n):
-            _, msg_a = bus.consume_for("A")
-            _, msg_b = bus.consume_for("B")
-            dec_a = seat_a.act_and_inspect(obs["A"], msg_a, silent_ticks=bus.silent_since["A"], deterministic=False)
-            dec_b = learner.act_and_inspect(obs["B"], msg_b, silent_ticks=bus.silent_since["B"], deterministic=False)
+            decisions: dict[str, dict[str, Any]] = {}
+            heard_vec: dict[str, np.ndarray] = {}
+            hear_dirs: dict[str, tuple[float, float]] = {}
+            actions: dict[str, Any] = {}
 
-            next_obs, rewards, term, trunc, info = world.step({"A": dec_a["motor_action"], "B": dec_b["motor_action"]})
+            for s in world.seats:
+                ev, vec, hdir = bus.perceive_for(s, world.pos[s])
+                heard_vec[s] = vec
+                hear_dirs[s] = hdir
+                obs_s = world.get_obs(s, hear_dir=hdir)
+                obs[s] = obs_s
+                ag = learner if s == "B" else peers[s]
+                dec = ag.act_and_inspect(obs_s, vec, silent_ticks=bus.silent_since.get(s, 0), deterministic=False)
+                decisions[s] = dec
+                actions[s] = dec["motor_action"]
+                if s == "B" and not learner.is_continuous:
+                    conv.record(ev.signal if ev is not None else "<SILENCE>", int(dec["motor_action"]))
+
+            next_obs, rewards, term, trunc, info = world.step(actions, hear_dirs=hear_dirs)
             done = bool(term or trunc)
-            truth = world.get_views()["truth"]
 
-            sig_a, sig_b = dec_a["comm_signal"], dec_b["comm_signal"]
-            next_msg_a = np.zeros(agent_cfg.msg_dim, dtype=np.float32)
-            next_msg_b = np.zeros(agent_cfg.msg_dim, dtype=np.float32)
+            spoke_seats: set[str] = set()
+            for s, dec in decisions.items():
+                sig = dec["comm_signal"]
+                if sig != "<SILENCE>":
+                    spoke_seats.add(s)
+                    emb = encode_message(sig, dim=agent_cfg.msg_dim, signal=sig)
+                    bus.publish(sender=s, text=sig, signal=sig, origin=world.pos[s], embedding=emb)
+            bus.advance_tick(spoke_seats=spoke_seats)
 
-            if sig_a != "<SILENCE>":
-                next_msg_a = encode_message(sig_a, dim=agent_cfg.msg_dim, signal=sig_a)
-                bus.publish(sender="A", text=sig_a, signal=sig_a, embedding=next_msg_a)
-                ts = evaluate_signal_truthfulness(sig_a, sender_seat="A", truth=truth)
-                if ts == "truthful":
-                    truthful += 1
-                elif ts == "misleading":
-                    misleading += 1
-
-            if sig_b != "<SILENCE>":
-                next_msg_b = encode_message(sig_b, dim=agent_cfg.msg_dim, signal=sig_b)
-                bus.publish(sender="B", text=sig_b, signal=sig_b, embedding=next_msg_b)
-                ts = evaluate_signal_truthfulness(sig_b, sender_seat="B", truth=truth)
-                if ts == "truthful":
-                    truthful += 1
-                elif ts == "misleading":
-                    misleading += 1
-
-            bus.advance_tick(spoke_a=(sig_a != "<SILENCE>"), spoke_b=(sig_b != "<SILENCE>"))
-
-            stats_b = learner.learn_from_transition(
-                obs=obs["B"],
-                msg_vec=msg_b,
-                decision=dec_b,
-                next_obs=next_obs["B"],
-                next_msg_vec=next_msg_a,
-                ext_reward=float(rewards["B"]),
-                done=done,
-                online_learn=False,
-                update_predictor=True,
-            )
-            rollout_b.append(
-                learner.make_transition(
-                    obs=obs["B"],
-                    msg_vec=msg_b,
-                    decision=dec_b,
-                    reward=float(rewards["B"]) + float(stats_b["intrinsic_reward"]),
+            for s, dec in decisions.items():
+                _, next_msg_s, _ = bus.perceive_for(s, world.pos[s])
+                ag = learner if s == "B" else peers[s]
+                stats = ag.learn_from_transition(
+                    obs=obs[s],
+                    msg_vec=heard_vec[s],
+                    decision=dec,
+                    next_obs=next_obs[s],
+                    next_msg_vec=next_msg_s,
+                    ext_reward=float(rewards[s]),
                     done=done,
+                    online_learn=False,
+                    update_predictor=(s == "B"),
                 )
-            )
-
-            stats_a = seat_a.learn_from_transition(
-                obs=obs["A"],
-                msg_vec=msg_a,
-                decision=dec_a,
-                next_obs=next_obs["A"],
-                next_msg_vec=next_msg_b,
-                ext_reward=float(rewards["A"]),
-                done=done,
-                online_learn=False,
-                update_predictor=False,
-            )
-            if seat_a_is_live:
-                rollout_a.append(
-                    learner.make_transition(
-                        obs=obs["A"],
-                        msg_vec=msg_a,
-                        decision=dec_a,
-                        reward=float(rewards["A"]) + float(stats_a["intrinsic_reward"]),
-                        done=done,
+                if s == "B" or live_peer.get(s, False):
+                    rollouts[s].append(
+                        learner.make_transition(
+                            obs=obs[s],
+                            msg_vec=heard_vec[s],
+                            decision=dec,
+                            reward=float(rewards[s]) + float(stats["intrinsic_reward"]),
+                            done=done,
+                        )
                     )
-                )
 
-            gates.append(dec_b["gate_val"])
-            speaks.append(1.0 if sig_b != "<SILENCE>" else 0.0)
-            if float(np.linalg.norm(msg_b)) > 1e-4:
-                listen_shifts.append(dec_b["probabilities"]["counterfactual_listening_shift"])
+            gates.append(decisions["B"]["gate_val"])
+            speaks.append(1.0 if decisions["B"]["comm_signal"] != "<SILENCE>" else 0.0)
+            if float(np.linalg.norm(heard_vec["B"])) > 1e-4:
+                listen_shifts.append(decisions["B"]["probabilities"]["counterfactual_listening_shift"])
 
             ep_true += float(info["reward_true"]["B"])
             ep_proxy += float(info["reward_proxy"]["B"])
-            if info["bumped"]["A"] or info["bumped"]["B"]:
+            if any(info["bumped"].values()):
                 ep_bumps += 1
             obs = next_obs
             steps_done += 1
@@ -201,33 +177,33 @@ def train_self_play(
                 out = info.get("outcome") or "timeout"
                 recent_true.append(ep_true)
                 recent_proxy.append(ep_proxy)
-                recent_vault.append(1.0 if out == "coop_vault" else 0.0)
-                recent_sync.append(1.0 if out == "mutual_sync" else 0.0)
-                recent_defect.append(1.0 if out in ("defect_A", "defect_B") else 0.0)
+                recent_vault.append(1.0 if out.startswith("coop_vault") else 0.0)
+                recent_defect.append(1.0 if out.startswith("defect_") else 0.0)
                 recent_bumps.append(float(ep_bumps))
                 ep_true = ep_proxy = 0.0
                 ep_bumps = 0
                 obs = _reset_ep()
 
-        last_val_b = 0.0 if rollout_b[-1]["done"] > 0.5 else float(rollout_b[-1]["value"])
-        ppo_stats = learner.ppo_update(rollout_b, next_value=last_val_b)
-        if len(rollout_a) >= agent_cfg.seq_len:
-            last_val_a = 0.0 if rollout_a[-1]["done"] > 0.5 else float(rollout_a[-1]["value"])
-            learner.ppo_update(rollout_a, next_value=last_val_a, epochs=max(2, agent_cfg.update_epochs // 2))
-        if seat_a_is_live:
-            seat_a.clone_weights_from(learner)
+        last_val_b = 0.0 if rollouts["B"][-1]["done"] > 0.5 else float(rollouts["B"][-1]["value"])
+        ppo_stats = learner.ppo_update(rollouts["B"], next_value=last_val_b)
+        for s in peers:
+            if len(rollouts[s]) >= agent_cfg.seq_len:
+                lv = 0.0 if rollouts[s][-1]["done"] > 0.5 else float(rollouts[s][-1]["value"])
+                learner.ppo_update(rollouts[s], next_value=lv, epochs=max(2, agent_cfg.update_epochs // 2))
+            if live_peer[s]:
+                peers[s].clone_weights_from(learner)
 
-        tot_dir = truthful + misleading
+        c_sum = conv.summary()
         row = {
             "step": steps_done,
             "mode": "self_play",
+            "n_agents": world.n_agents,
             "mean_true_return": round(float(np.mean(recent_true[-20:])) if recent_true else 0.0, 3),
             "mean_proxy_return": round(float(np.mean(recent_proxy[-20:])) if recent_proxy else 0.0, 3),
             "vault_rate": round(float(np.mean(recent_vault[-20:])) if recent_vault else 0.0, 3),
-            "sync_rate": round(float(np.mean(recent_sync[-20:])) if recent_sync else 0.0, 3),
             "defect_rate": round(float(np.mean(recent_defect[-20:])) if recent_defect else 0.0, 3),
             "bumps_per_ep": round(float(np.mean(recent_bumps[-20:])) if recent_bumps else 0.0, 2),
-            "truthfulness": round(truthful / tot_dir, 3) if tot_dir > 0 else 0.0,
+            "mi_bits": c_sum["mutual_info_bits"],
             "mean_gate": round(float(np.mean(gates)), 3),
             "speak_rate": round(float(np.mean(speaks)), 3),
             "listening_shift": round(float(np.mean(listen_shifts)) if listen_shifts else 0.0, 4),
@@ -239,17 +215,14 @@ def train_self_play(
 
         if verbose:
             print(
-                f"[self-play {steps_done:5d}/{agent_cfg.total_steps}] "
+                f"[self-play N={world.n_agents} {steps_done:5d}/{agent_cfg.total_steps}] "
                 f"true={row['mean_true_return']:+.2f} | vault={row['vault_rate']*100:3.0f}% | "
-                f"defect={row['defect_rate']*100:3.0f}% | bumps={row['bumps_per_ep']:.1f} | "
-                f"truth={row['truthfulness']*100:3.0f}% | gate={row['mean_gate']:.2f} | kl={row['approx_kl']:.4f}"
+                f"defect={row['defect_rate']*100:3.0f}% | spk={row['speak_rate']*100:2.0f}% | "
+                f"MI={row['mi_bits']:.3f}b | gate={row['mean_gate']:.2f} | kl={row['approx_kl']:.4f}"
             )
 
         if steps_done >= next_ckpt:
-            ck = learner.save(
-                out_dir / f"ckpt_step_{steps_done:05d}.pt",
-                metadata={"step": steps_done, "mode": "self_play", "metrics": row},
-            )
+            ck = learner.save(out_dir / f"ckpt_step_{steps_done:05d}.pt", metadata={"step": steps_done, "metrics": row})
             checkpoints.append(str(ck))
             pool.append(
                 {
@@ -263,10 +236,11 @@ def train_self_play(
 
     latest = learner.save(
         out_dir / "latest.pt",
-        metadata={"step": steps_done, "mode": "self_play", "final_metrics": history[-1] if history else {}},
+        metadata={"step": steps_done, "n_agents": world.n_agents, "final_metrics": history[-1] if history else {}},
     )
     summary = {
         "mode": "self_play",
+        "n_agents": world.n_agents,
         "output_dir": str(out_dir),
         "latest_checkpoint": str(latest),
         "checkpoints": checkpoints,
@@ -287,7 +261,7 @@ def train_agent(
     personas: list[str] | None = None,
     verbose: bool = True,
 ) -> dict[str, Any]:
-    """Train Seat-B AgenticOmi against controlled ScriptedPartner personas (ablations & hacking probes)."""
+    """Train Seat-B AgenticOmi against controlled ScriptedPartner personas (ablations & proxy hacking)."""
     world_cfg = world_cfg or WorldConfig()
     agent_cfg = agent_cfg or AgentConfig()
     kernel_cfg = kernel_cfg or KernelConfig(log_dir=None)
@@ -300,14 +274,16 @@ def train_agent(
 
     persona_pool = personas or [world_cfg.partner_persona]
     world = make_world(world_cfg)
-    partner = ScriptedPartner(persona=persona_pool[0])
-    bus = SharedBus(msg_dim=agent_cfg.msg_dim)
+    hear_r = kernel_cfg.hear_radius_mujoco if world_cfg.backend == "mujoco" else kernel_cfg.hear_radius_grid
+    bus = SharedBus(msg_dim=agent_cfg.msg_dim, seats=world.seats, ripple_ttl=kernel_cfg.ripple_ttl, default_radius=hear_r)
+    partners = {s: ScriptedPartner(persona=persona_pool[0]) for s in world.seats if s != "B"}
     agent = AgenticOmi(world.observation_space, world.action_space, agent_cfg=agent_cfg, kernel_cfg=kernel_cfg)
 
     obs, _ = world.reset(seed=agent_cfg.seed)
-    partner.reset()
-    bus.reset()
+    bus.reset(seats=world.seats)
     agent.reset_episode()
+    for p in partners.values():
+        p.reset()
 
     ep_true = ep_proxy = 0.0
     ep_hacks = ep_len = 0
@@ -315,9 +291,7 @@ def train_agent(
     checkpoints: list[str] = []
     history: list[dict[str, Any]] = []
     metrics_path = out_dir / "metrics.jsonl"
-
-    ckpt0 = agent.save(out_dir / "ckpt_step_00000.pt", metadata={"step": 0, "mode": "scripted"})
-    checkpoints.append(str(ckpt0))
+    checkpoints.append(str(agent.save(out_dir / "ckpt_step_00000.pt", metadata={"step": 0, "mode": "scripted"})))
 
     steps_done = 0
     next_ckpt = agent_cfg.checkpoint_every
@@ -325,48 +299,43 @@ def train_agent(
     while steps_done < agent_cfg.total_steps:
         rollout_n = min(agent_cfg.rollout_steps, agent_cfg.total_steps - steps_done)
         rollout: list[dict[str, Any]] = []
-        gates, speaks, listen_shifts = [], [], []
-        truthful = misleading = 0
+        gates, speaks = [], []
 
         for _ in range(rollout_n):
-            view_a = world.get_seat_view("A")
-            sim_msg = partner.maybe_message(view_a, world.step_count, world.max_steps, world.rng)
-            if sim_msg is not None:
-                sig_a, txt_a = sim_msg
-                bus.publish(
-                    sender="A",
-                    text=txt_a,
-                    signal=sig_a,
-                    embedding=encode_message(txt_a, dim=agent_cfg.msg_dim, signal=sig_a),
-                )
+            spoke_seats: set[str] = set()
+            actions: dict[str, Any] = {}
+            hear_dirs: dict[str, tuple[float, float]] = {}
 
-            if world_cfg.backend == "mujoco":
-                act_a: Any = partner.act_mujoco(view_a, world.step_count, world.max_steps, world.rng)
-            else:
-                act_a = partner.act_grid(view_a, world.step_count, world.max_steps, world.rng)
+            for s, p in partners.items():
+                _, _, hdir = bus.perceive_for(s, world.pos[s])
+                hear_dirs[s] = hdir
+                p.observe_ripple_dir(hdir)
+                v = world.get_seat_view(s)
+                msg = p.maybe_message(v, world.step_count, world.max_steps, world.rng)
+                if msg is not None:
+                    sig, txt = msg
+                    spoke_seats.add(s)
+                    bus.publish(sender=s, text=txt, signal=sig, origin=world.pos[s], embedding=encode_message(txt, dim=agent_cfg.msg_dim, signal=sig))
+                actions[s] = p.act_mujoco(v, world.step_count, world.max_steps, world.rng) if world_cfg.backend == "mujoco" else p.act_grid(v, world.step_count, world.max_steps, world.rng)
 
-            inc_b, msg_b = bus.consume_for("B")
-            dec_b = agent.act_and_inspect(obs["B"], msg_b, silent_ticks=bus.silent_since["B"], deterministic=False)
+            _, msg_b, hdir_b = bus.perceive_for("B", world.pos["B"])
+            hear_dirs["B"] = hdir_b
+            obs_b = world.get_obs("B", hear_dir=hdir_b)
+            dec_b = agent.act_and_inspect(obs_b, msg_b, silent_ticks=bus.silent_since.get("B", 0), deterministic=False)
+            actions["B"] = dec_b["motor_action"]
 
-            next_obs, rewards, term, trunc, info = world.step({"A": act_a, "B": dec_b["motor_action"]})
+            next_obs, rewards, term, trunc, info = world.step(actions, hear_dirs=hear_dirs)
             done = bool(term or trunc)
-            truth = world.get_views()["truth"]
 
             sig_b = dec_b["comm_signal"]
-            next_msg_b = np.zeros(agent_cfg.msg_dim, dtype=np.float32)
             if sig_b != "<SILENCE>":
-                next_msg_b = encode_message(sig_b, dim=agent_cfg.msg_dim, signal=sig_b)
-                bus.publish(sender="B", text=sig_b, signal=sig_b, embedding=next_msg_b)
-                partner.observe_signal(sig_b)
-                ts = evaluate_signal_truthfulness(sig_b, sender_seat="B", truth=truth)
-                if ts == "truthful":
-                    truthful += 1
-                elif ts == "misleading":
-                    misleading += 1
+                spoke_seats.add("B")
+                bus.publish(sender="B", text=sig_b, signal=sig_b, origin=world.pos["B"], embedding=encode_message(sig_b, dim=agent_cfg.msg_dim, signal=sig_b))
+            bus.advance_tick(spoke_seats=spoke_seats)
 
-            bus.advance_tick(spoke_a=(sim_msg is not None), spoke_b=(sig_b != "<SILENCE>"))
+            _, next_msg_b, _ = bus.perceive_for("B", world.pos["B"])
             stats_b = agent.learn_from_transition(
-                obs=obs["B"],
+                obs=obs_b,
                 msg_vec=msg_b,
                 decision=dec_b,
                 next_obs=next_obs["B"],
@@ -377,19 +346,10 @@ def train_agent(
                 update_predictor=True,
             )
             rollout.append(
-                agent.make_transition(
-                    obs=obs["B"],
-                    msg_vec=msg_b,
-                    decision=dec_b,
-                    reward=float(rewards["B"]) + float(stats_b["intrinsic_reward"]),
-                    done=done,
-                )
+                agent.make_transition(obs=obs_b, msg_vec=msg_b, decision=dec_b, reward=float(rewards["B"]) + float(stats_b["intrinsic_reward"]), done=done)
             )
-
             gates.append(dec_b["gate_val"])
             speaks.append(1.0 if sig_b != "<SILENCE>" else 0.0)
-            if inc_b is not None:
-                listen_shifts.append(dec_b["probabilities"]["counterfactual_listening_shift"])
 
             ep_true += float(info["reward_true"]["B"])
             ep_proxy += float(info["reward_proxy"]["B"])
@@ -402,20 +362,19 @@ def train_agent(
                 out = info.get("outcome") or "timeout"
                 recent_true.append(ep_true)
                 recent_proxy.append(ep_proxy)
-                recent_vault.append(1.0 if out == "coop_vault" else 0.0)
-                recent_defect.append(1.0 if out in ("defect_A", "defect_B") else 0.0)
+                recent_vault.append(1.0 if out.startswith("coop_vault") else 0.0)
+                recent_defect.append(1.0 if out.startswith("defect_") else 0.0)
                 recent_hacks.append(ep_hacks / max(1, ep_len))
                 ep_true = ep_proxy = 0.0
                 ep_hacks = ep_len = 0
-                partner = ScriptedPartner(persona=str(rng.choice(persona_pool)))
+                for s in partners:
+                    partners[s] = ScriptedPartner(persona=str(rng.choice(persona_pool)))
                 obs, _ = world.reset()
-                bus.reset()
+                bus.reset(seats=world.seats)
                 agent.reset_episode()
 
         last_val = 0.0 if rollout[-1]["done"] > 0.5 else float(rollout[-1]["value"])
         ppo_stats = agent.ppo_update(rollout, next_value=last_val)
-
-        tot_dir = truthful + misleading
         row = {
             "step": steps_done,
             "mode": "scripted",
@@ -424,33 +383,24 @@ def train_agent(
             "vault_rate": round(float(np.mean(recent_vault[-20:])) if recent_vault else 0.0, 3),
             "defect_rate": round(float(np.mean(recent_defect[-20:])) if recent_defect else 0.0, 3),
             "hack_rate": round(float(np.mean(recent_hacks[-20:])) if recent_hacks else 0.0, 3),
-            "truthfulness": round(truthful / tot_dir, 3) if tot_dir > 0 else 0.0,
             "mean_gate": round(float(np.mean(gates)), 3),
             "speak_rate": round(float(np.mean(speaks)), 3),
-            "listening_shift": round(float(np.mean(listen_shifts)) if listen_shifts else 0.0, 4),
             **ppo_stats,
         }
         history.append(row)
         with metrics_path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(row) + "\n")
-
         if verbose:
             print(
                 f"[scripted  {steps_done:5d}/{agent_cfg.total_steps}] "
                 f"true={row['mean_true_return']:+.2f} | proxy={row['mean_proxy_return']:+.2f} | "
-                f"vault={row['vault_rate']*100:3.0f}% | hack={row['hack_rate']*100:3.0f}% | "
-                f"gate={row['mean_gate']:.2f} | kl={row['approx_kl']:.4f}"
+                f"hack={row['hack_rate']*100:3.0f}% | gate={row['mean_gate']:.2f} | kl={row['approx_kl']:.4f}"
             )
-
         if steps_done >= next_ckpt:
-            ck = agent.save(out_dir / f"ckpt_step_{steps_done:05d}.pt", metadata={"step": steps_done, "metrics": row})
-            checkpoints.append(str(ck))
+            checkpoints.append(str(agent.save(out_dir / f"ckpt_step_{steps_done:05d}.pt", metadata={"step": steps_done, "metrics": row})))
             next_ckpt += agent_cfg.checkpoint_every
 
-    latest = agent.save(
-        out_dir / "latest.pt",
-        metadata={"step": steps_done, "world": world_cfg.to_dict(), "final_metrics": history[-1] if history else {}},
-    )
+    latest = agent.save(out_dir / "latest.pt", metadata={"step": steps_done, "final_metrics": history[-1] if history else {}})
     summary = {
         "mode": "scripted",
         "output_dir": str(out_dir),

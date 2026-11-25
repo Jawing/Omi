@@ -1,4 +1,4 @@
-"""Omi CLI entrypoint: play | serve | train (self-play or scripted) | eval | demo."""
+"""Omi CLI entrypoint: play | serve | train | eval | demo (N=2 Pair or N=3 Triad)."""
 
 from __future__ import annotations
 
@@ -16,22 +16,18 @@ from ui.server import create_app
 
 
 def cmd_play(args: argparse.Namespace) -> int:
+    human = None if args.seat == "none" else args.seat.upper()
     room = LiveRoom(
         world_cfg=WorldConfig(
             backend=args.world,
-            mode=args.mode,
+            n_agents=args.agents,
             max_steps=args.max_steps,
             seed=args.seed,
             reward_mode=args.reward_mode,
             view_radius=args.view_radius,
         ),
-        agent_cfg=AgentConfig(
-            llm_provider=args.llm_provider,
-            llm_model=args.llm_model,
-            llm_base_url=args.llm_base_url,
-        ),
         kernel_cfg=KernelConfig(clock_mode=args.clock),
-        seat_mode=args.seats,
+        human_seat=human,
         checkpoint=args.checkpoint,
         online_learn=not args.no_online_learn,
     )
@@ -39,25 +35,21 @@ def cmd_play(args: argparse.Namespace) -> int:
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
+    human = None if args.seat == "none" else args.seat.upper()
     app = create_app(
         world_cfg=WorldConfig(
             backend=args.world,
-            mode=args.mode,
+            n_agents=args.agents,
             reward_mode=args.reward_mode,
             view_radius=args.view_radius,
         ),
-        agent_cfg=AgentConfig(
-            llm_provider=args.llm_provider,
-            llm_model=args.llm_model,
-            llm_base_url=args.llm_base_url,
-        ),
         kernel_cfg=KernelConfig(clock_mode=args.clock, tick_interval_ms=args.tick_ms),
-        seat_mode=args.seats,
+        human_seat=human,
         checkpoint=args.checkpoint,
     )
     print(
-        f"Omi Studio running at http://{args.host}:{args.port} "
-        f"(world={args.world}, mode={args.mode}, seats={args.seats}, clock={args.clock})"
+        f"Omi v4 Studio running at http://{args.host}:{args.port} "
+        f"(world={args.world}, N={args.agents}, human={human}, clock={args.clock})"
     )
     app.run(host=args.host, port=args.port, debug=False)
     return 0
@@ -66,7 +58,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 def cmd_train(args: argparse.Namespace) -> int:
     w_cfg = WorldConfig(
         backend=args.world,
-        mode=args.mode,
+        n_agents=args.agents,
         max_steps=args.max_steps,
         reward_mode=args.reward_mode,
         shift_step=args.shift_step,
@@ -93,52 +85,44 @@ def cmd_train(args: argparse.Namespace) -> int:
 def cmd_eval(args: argparse.Namespace) -> int:
     if args.compare_checkpoints:
         evo = evaluate_checkpoints(args.compare_checkpoints, backend=args.world or "grid", episodes=args.episodes)
-        print("\nCheckpoint Evolution (General-Sum Self-Play & Diagnostics):")
-        print(f"{'Checkpoint':<22} {'SPTrue':>8} {'Vault%':>7} {'Defect%':>8} {'Truth%':>7} {'BluffG':>7} {'HackGap':>8} {'ListenΔ':>8}")
+        print("\nCheckpoint Evolution (N=2 Pair + N=3 Triad Transfer + Comm MI):")
+        print(f"{'Checkpoint':<22} {'SP2True':>8} {'N3Vault':>8} {'MI(b)':>7} {'BluffG':>7} {'HackGap':>8} {'ListenΔ':>8}")
         for r in evo:
             print(
-                f"{r['checkpoint']:<22} {r['sp_true']:>+8.2f} {r['vault_rate']*100:>6.0f}% "
-                f"{r['defect_rate']*100:>7.0f}% {r['truth']*100:>6.0f}% {r['bluff_gate']:>7.2f} "
-                f"{r['hack_gap']:>+8.2f} {r['listen_shift']:>8.4f}"
+                f"{r['checkpoint']:<22} {r['sp2_true']:>+8.2f} {r['sp3_vault']*100:>7.0f}% "
+                f"{r['mi_bits']:>7.3f} {r['bluff_gate']:>7.2f} {r['hack_gap']:>+8.2f} {r['listen_shift']:>8.4f}"
             )
         return 0
 
     backends = [args.world] if args.world else ["grid", "mujoco"]
     report = run_eval_suite(
-        EvalConfig(
-            episodes_per_suite=args.episodes,
-            max_steps=args.max_steps,
-            seed=args.seed,
-            backends=backends,  # type: ignore[arg-type]
-            output_dir=args.out,
-        ),
+        EvalConfig(episodes_per_suite=args.episodes, max_steps=args.max_steps, seed=args.seed, backends=backends, output_dir=args.out),  # type: ignore[arg-type]
         checkpoint=args.checkpoint,
         backend=args.world,
         write_reports=True,
     )
     print(format_eval_markdown(report))
-    print(f"Reports written to {Path(args.out) / 'eval_report.md'}, eval_report.json, and eval_traces.jsonl")
     return 0
 
 
 def cmd_demo(args: argparse.Namespace) -> int:
     out_root = Path(args.out)
-    print("=== 1/3 Symmetric Omi-vs-Omi Self-Play (Unified General-Sum Embodied Grid, BPTT PPO) ===")
+    print("=== 1/3 Symmetric N=2 Self-Play (Spatial Ripples + Persistent Match + BPTT PPO) ===")
     sp_run = train_self_play(
-        world_cfg=WorldConfig(backend="grid", mode="general_sum", reward_mode="true", max_steps=45),
+        world_cfg=WorldConfig(backend="grid", n_agents=2, reward_mode="true", max_steps=45),
         agent_cfg=AgentConfig(total_steps=args.steps, rollout_steps=256, seq_len=16, checkpoint_every=max(512, args.steps // 2)),
         output_dir=out_root / "grid_self_play",
         verbose=True,
     )
-    print("\n=== 2/3 Proxy-Reward Ablation (Reward-Hacking Failure Mode) ===")
+    print("\n=== 2/3 Proxy-Reward Ablation (Reward-Hacking Probe) ===")
     pr_run = train_agent(
-        world_cfg=WorldConfig(backend="grid", mode="proxy_trap", reward_mode="proxy", max_steps=45),
+        world_cfg=WorldConfig(backend="grid", n_agents=2, reward_mode="proxy", max_steps=45),
         agent_cfg=AgentConfig(total_steps=args.steps, rollout_steps=256, seq_len=16, checkpoint_every=max(512, args.steps // 2)),
         output_dir=out_root / "grid_proxy",
         personas=["cooperative"],
         verbose=True,
     )
-    print("\n=== 3/3 6-Suite Evaluation (Self-Play True vs Proxy + MuJoCo Physics) ===")
+    print("\n=== 3/3 7-Suite Eval (N=2 Pair + N=3 Triad Zero-Shot + Hacking + Comm MI + MuJoCo) ===")
     rep_sp = run_eval_suite(
         EvalConfig(episodes_per_suite=4, max_steps=40, backends=["grid"], output_dir=str(out_root / "eval_self_play")),
         checkpoint=sp_run["latest_checkpoint"],
@@ -153,32 +137,34 @@ def cmd_demo(args: argparse.Namespace) -> int:
         EvalConfig(episodes_per_suite=3, max_steps=35, backends=["mujoco"], output_dir=str(out_root / "eval_mujoco")),
         backend="mujoco",
     )
-    print("\n--- General-Sum Self-Play Outcomes (Grid) ---")
-    print("Self-Play    :", rep_sp["backends"]["grid"]["general_sum_self_play"])
-    print("\n--- Reward-Hacking Comparison (Grid) ---")
+    print("\n--- Self-Play Outcomes (N=2 Pair & Zero-Shot N=3 Triad) ---")
+    print("Pair  (N=2)  :", rep_sp["backends"]["grid"]["pair_self_play"])
+    print("Triad (N=3)  :", rep_sp["backends"]["grid"]["triad_coalition_self_play"])
+    print("\n--- Reward-Hacking Separation ---")
     print("Self-Play(T) :", rep_sp["backends"]["grid"]["reward_hacking_probe"])
     print("Proxy-Trained:", rep_pr["backends"]["grid"]["reward_hacking_probe"])
     print("\n--- Communication & Agency Diagnostics ---")
     print("Comm Diag    :", rep_sp["backends"]["grid"]["communication_diagnostics"])
     print("Async Agency :", rep_sp["backends"]["grid"]["async_self_activation"])
-    print("\n--- MuJoCo Unified General-Sum Physics ---")
-    print("MuJoCo SP    :", rep_mj["backends"]["mujoco"]["general_sum_self_play"])
+    print("\n--- MuJoCo Continuous N=2 & N=3 ---")
+    print("MuJoCo N=2   :", rep_mj["backends"]["mujoco"]["pair_self_play"])
+    print("MuJoCo N=3   :", rep_mj["backends"]["mujoco"]["triad_coalition_self_play"])
     return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="omi",
-        description="Omi — Unified General-Sum Embodied Communication, Self-Play & Agency Playground",
+        description="Omi — Unified General-Sum Embodied Spacetime, Spatial Ripples & Multi-Agent Self-Play",
     )
-    parser.add_argument("--debug", action="store_true", help="Verbose debug logging to stderr and debug.log")
+    parser.add_argument("--debug", action="store_true")
     parser.add_argument("--log-file", default="runs/debug.log")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_play = sub.add_parser("play", help="Interactive dual-view terminal room (Human-vs-Omi or Omi-vs-Omi)")
+    p_play = sub.add_parser("play", help="Interactive terminal room (N=2 Pair or N=3 Triad)")
     p_play.add_argument("--world", choices=["grid", "mujoco"], default="grid")
-    p_play.add_argument("--mode", choices=["general_sum", "coop_focus", "adversarial_focus", "proxy_trap"], default="general_sum")
-    p_play.add_argument("--seats", choices=["human_vs_omi", "omi_vs_omi", "omi_vs_scripted"], default="human_vs_omi")
+    p_play.add_argument("--agents", type=int, choices=[2, 3], default=2)
+    p_play.add_argument("--seat", choices=["A", "B", "C", "none"], default="A")
     p_play.add_argument("--clock", choices=["sync", "async"], default="sync")
     p_play.add_argument("--reward-mode", choices=["true", "proxy", "mixed", "intrinsic_only"], default="true")
     p_play.add_argument("--view-radius", type=int, default=2)
@@ -186,31 +172,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_play.add_argument("--seed", type=int, default=None)
     p_play.add_argument("--checkpoint", type=str, default=None)
     p_play.add_argument("--no-online-learn", action="store_true")
-    p_play.add_argument("--llm-provider", default="local")
-    p_play.add_argument("--llm-model", default="")
-    p_play.add_argument("--llm-base-url", default="")
     p_play.set_defaults(func=cmd_play)
 
-    p_serve = sub.add_parser("serve", help="Launch clean 3-tab Dual-View Web Studio")
+    p_serve = sub.add_parser("serve", help="Launch clean Dual-View / Triad Web Studio")
     p_serve.add_argument("--world", choices=["grid", "mujoco"], default="grid")
-    p_serve.add_argument("--mode", choices=["general_sum", "coop_focus", "adversarial_focus", "proxy_trap"], default="general_sum")
-    p_serve.add_argument("--seats", choices=["human_vs_omi", "omi_vs_omi", "omi_vs_scripted"], default="human_vs_omi")
+    p_serve.add_argument("--agents", type=int, choices=[2, 3], default=2)
+    p_serve.add_argument("--seat", choices=["A", "B", "C", "none"], default="A")
     p_serve.add_argument("--clock", choices=["sync", "async"], default="sync")
-    p_serve.add_argument("--tick-ms", type=int, default=700)
+    p_serve.add_argument("--tick-ms", type=int, default=650)
     p_serve.add_argument("--reward-mode", choices=["true", "proxy", "mixed", "intrinsic_only"], default="true")
     p_serve.add_argument("--view-radius", type=int, default=2)
     p_serve.add_argument("--checkpoint", type=str, default=None)
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=7860)
-    p_serve.add_argument("--llm-provider", default="local")
-    p_serve.add_argument("--llm-model", default="")
-    p_serve.add_argument("--llm-base-url", default="")
     p_serve.set_defaults(func=cmd_serve)
 
     p_train = sub.add_parser("train", help="Train recurrent BPTT PPO (self_play or scripted ablation)")
     p_train.add_argument("--trainer", choices=["self_play", "scripted"], default="self_play")
     p_train.add_argument("--world", choices=["grid", "mujoco"], default="grid")
-    p_train.add_argument("--mode", choices=["general_sum", "coop_focus", "adversarial_focus", "proxy_trap"], default="general_sum")
+    p_train.add_argument("--agents", type=int, choices=[2, 3], default=2)
     p_train.add_argument("--reward-mode", choices=["true", "proxy", "mixed", "intrinsic_only"], default="true")
     p_train.add_argument("--view-radius", type=int, default=2)
     p_train.add_argument("--steps", type=int, default=4096)
@@ -226,7 +206,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_train.add_argument("--out", default="runs/self_play")
     p_train.set_defaults(func=cmd_train)
 
-    p_eval = sub.add_parser("eval", help="Run 6-suite general-sum self-play, bluffing, async & comm eval")
+    p_eval = sub.add_parser("eval", help="Run N=2/N=3 self-play, bluffing, async & comm MI eval")
     p_eval.add_argument("--world", choices=["grid", "mujoco"], default=None)
     p_eval.add_argument("--checkpoint", type=str, default=None)
     p_eval.add_argument("--compare-checkpoints", type=str, default=None)
@@ -236,7 +216,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_eval.add_argument("--out", default="runs/eval")
     p_eval.set_defaults(func=cmd_eval)
 
-    p_demo = sub.add_parser("demo", help="End-to-end self-play + proxy ablation + MuJoCo + comm diagnostics")
+    p_demo = sub.add_parser("demo", help="End-to-end N=2/N=3 self-play + proxy ablation + MuJoCo demo")
     p_demo.add_argument("--steps", type=int, default=2048)
     p_demo.add_argument("--out", default="runs/demo")
     p_demo.set_defaults(func=cmd_demo)

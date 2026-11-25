@@ -1,4 +1,4 @@
-"""Flask API for Omi's unified general-sum Dual-View Play, Self-Play & Debug Studio."""
+"""Flask API for Omi v4: N-agent unified spacetime, co-occurring ripples, drop-in seats & emergent mirror."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import Any
 from flask import Flask, g, jsonify, request, send_from_directory
 
 from agents.runner import LiveRoom
-from config import AgentConfig, EvalConfig, KernelConfig, SeatMode, WorldConfig
+from config import AgentConfig, EvalConfig, KernelConfig, WorldConfig
 from eval.harness import run_eval_suite
 from kernel.trace import get_logger
 
@@ -21,7 +21,7 @@ def create_app(
     world_cfg: WorldConfig | None = None,
     agent_cfg: AgentConfig | None = None,
     kernel_cfg: KernelConfig | None = None,
-    seat_mode: SeatMode = "human_vs_omi",
+    human_seat: str | None = "A",
     checkpoint: str | Path | None = None,
 ) -> Flask:
     app = Flask(__name__, static_folder=str(STATIC_DIR))
@@ -29,7 +29,7 @@ def create_app(
         world_cfg=world_cfg,
         agent_cfg=agent_cfg,
         kernel_cfg=kernel_cfg,
-        seat_mode=seat_mode,
+        human_seat=human_seat,
         checkpoint=checkpoint,
     )
 
@@ -72,48 +72,53 @@ def create_app(
     @app.post("/api/reset")
     def post_reset() -> Any:
         b = request.get_json(silent=True) or {}
-        return jsonify(
-            room.reset(
-                backend=b.get("backend"),
-                mode=b.get("mode"),
-                reward_mode=b.get("reward_mode"),
-                seat_mode=b.get("seat_mode"),
-                seed=b.get("seed"),
-                reset_agent=bool(b.get("reset_agent", False)),
-            )
-        )
+        kw: dict[str, Any] = {
+            "backend": b.get("backend"),
+            "n_agents": b.get("n_agents"),
+            "reward_mode": b.get("reward_mode"),
+            "seed": b.get("seed"),
+            "reset_agent": bool(b.get("reset_agent", False)),
+        }
+        if "human_seat" in b:
+            kw["human_seat"] = b["human_seat"]
+        return jsonify(room.reset(**kw))
 
-    @app.post("/api/seats")
-    def post_seats() -> Any:
-        """Switch seamlessly between Human-vs-Omi, Omi-vs-Omi self-play, and Scripted without losing board state."""
+    @app.post("/api/next_round")
+    def post_next_round() -> Any:
         b = request.get_json(silent=True) or {}
-        mode = str(b.get("seat_mode", "human_vs_omi"))
-        if mode not in ("human_vs_omi", "omi_vs_omi", "omi_vs_scripted"):
-            return jsonify({"error": f"Invalid seat_mode '{mode}'"}), 400
-        return jsonify(room.set_seat_mode(mode, partner_persona=b.get("partner_persona")))  # type: ignore[arg-type]
+        return jsonify(room.next_round(reset_match=bool(b.get("reset_match", False))))
+
+    @app.post("/api/seat")
+    def post_seat() -> Any:
+        b = request.get_json(silent=True) or {}
+        seat = b.get("human_seat")
+        return jsonify(room.set_human_seat(None if not seat else str(seat).upper()))
 
     @app.post("/api/step")
     def post_step() -> Any:
+        """Advance one unified beat: co-occurring move + optional signal / text / tile ping."""
         b = request.get_json(silent=True) or {}
-        if room.seat_mode != "human_vs_omi":
-            return jsonify(room.tick())
-        if "user_action" not in b or b["user_action"] is None:
-            return jsonify(room.tick(human_action=None, idle_seat_a=True))
-        return jsonify(room.tick(human_action=b["user_action"], idle_seat_a=False))
+        return jsonify(
+            room.tick(
+                human_action=b.get("user_action"),
+                human_signal=b.get("signal"),
+                human_text=b.get("text"),
+                human_ping=b.get("ping_xy"),
+            )
+        )
 
-    @app.post("/api/tick")
-    def post_tick() -> Any:
-        """Advance one desynchronous tick where Seat B acts/thinks/speaks while Seat A is idle."""
-        return jsonify(room.tick(human_action=None, idle_seat_a=True))
-
-    @app.post("/api/chat")
-    def post_chat() -> Any:
+    @app.post("/api/signal")
+    def post_signal() -> Any:
+        """Queue or immediately radiate a neutral pulse (○ △ □ ◇), tile ping, or free-text ripple."""
         b = request.get_json(silent=True) or {}
-        msg = str(b.get("message", "")).strip()
-        if not msg:
-            return jsonify({"error": "Empty message"}), 400
-        tick_now = bool(b.get("tick", room.clock_mode == "sync"))
-        return jsonify(room.send_human_message(msg, tick_immediately=tick_now))
+        return jsonify(
+            room.queue_human_signal(
+                text=str(b.get("text", "")),
+                signal=b.get("signal"),
+                ping_xy=b.get("ping_xy"),
+                emit_immediately=bool(b.get("emit_immediately", False)),
+            )
+        )
 
     @app.post("/api/clock")
     def post_clock() -> Any:
@@ -135,19 +140,17 @@ def create_app(
     @app.post("/api/feedback")
     def post_feedback() -> Any:
         b = request.get_json(silent=True) or {}
-        return jsonify(
-            room.feedback(
-                rating=int(b.get("rating", 0)),
-                note=str(b.get("note", "")),
-                seat=str(b.get("seat", "B")),
-            )
-        )
+        return jsonify(room.feedback(rating=int(b.get("rating", 0)), note=str(b.get("note", "")), seat=str(b.get("seat", "B"))))
 
     @app.post("/api/settings")
     def post_settings() -> Any:
         b = request.get_json(silent=True) or {}
         if "online_learn" in b:
             room.online_learn = bool(b["online_learn"])
+        if "human_muted" in b:
+            room.human_muted = bool(b["human_muted"])
+        if "carry_memory" in b:
+            room.kernel_cfg.carry_memory = bool(b["carry_memory"])
         return jsonify(room.snapshot())
 
     @app.post("/api/train")

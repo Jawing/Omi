@@ -122,7 +122,7 @@ class EventLogger:
             self._recent.append(record)
             if self.path is not None:
                 with self.path.open("a", encoding="utf-8") as f:
-                    f.write(json.dumps(record) + "\n")
+                    f.write(json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n")
             return record
 
     def tail(self, n: int = 25) -> list[dict[str, Any]]:

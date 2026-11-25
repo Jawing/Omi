@@ -1,24 +1,16 @@
-"""Agentic Omi: RecurrentOmiCore, BPTT PPO, honest signals, truthfulness & LiveRoom."""
+"""Pruned Agentic Omi: RecurrentOmiCore, BPTT PPO, ungrounded proto-signals, ConventionTracker & LiveRoom."""
 
 from agents.core import EnsembleWorldPredictor, RecurrentOmiCore
-from agents.language import (
-    COMM_SIGNALS,
-    LLMBridge,
-    encode_message,
-    evaluate_signal_truthfulness,
-    render_honest_signal,
-)
+from agents.language import COMM_SIGNALS, ConventionTracker, encode_message
 from agents.policy import AgenticOmi
 from agents.runner import LiveRoom
 
 __all__ = [
     "AgenticOmi",
     "COMM_SIGNALS",
+    "ConventionTracker",
     "EnsembleWorldPredictor",
-    "LLMBridge",
     "LiveRoom",
     "RecurrentOmiCore",
     "encode_message",
-    "evaluate_signal_truthfulness",
-    "render_honest_signal",
 ]
