@@ -1,4 +1,4 @@
-"""Symmetric N-agent continuous-field self-play (BPTT PPO + AttractorMirror) & controlled partner ablations."""
+"""Symmetric N-agent continuous-field self-play (36d ego-centric, 3-slot wave separation, N=2..4) & ablations."""
 
 from __future__ import annotations
 
@@ -27,9 +27,8 @@ def train_self_play(
     output_dir: str | Path = "runs/self_play",
     verbose: bool = True,
 ) -> dict[str, Any]:
-    """Train AgenticOmi via symmetric N-agent self-play in the continuous unlabeled living field."""
+    """Train AgenticOmi via symmetric N-agent self-play in strictly ego-centric continuous spacetime."""
     base_w = world_cfg or WorldConfig()
-    # Training runs finite epochs while carrying recurrent memory across consecutive matches
     w_cfg = WorldConfig(**{**asdict(base_w), "continuous_flow": False})
     agent_cfg = agent_cfg or AgentConfig()
     kernel_cfg = kernel_cfg or KernelConfig(log_dir=None)
@@ -44,6 +43,7 @@ def train_self_play(
     field = SharedField(
         wave_dim=agent_cfg.wave_dim,
         peer_slots=agent_cfg.peer_slots,
+        field_slots=agent_cfg.field_slots,
         seats=world.seats,
         ripple_ttl=kernel_cfg.ripple_ttl,
         r_min=kernel_cfg.hear_radius_min,
@@ -113,14 +113,16 @@ def train_self_play(
             decisions: dict[str, dict[str, Any]] = {}
             heard_vec: dict[str, np.ndarray] = {}
             hear_dirs: dict[str, tuple[float, float]] = {}
+            field_dirs: dict[str, tuple[float, float]] = {}
             actions: dict[str, Any] = {}
             energies = {s: (learner.budget.energy if s == "B" else peers[s].budget.energy) for s in world.seats}
 
             for s in world.seats:
-                ev, vec, hdir = field.perceive_for(s, world.pos[s])
+                ev, vec, pdir, fdir = field.perceive_for(s, world.pos[s])
                 heard_vec[s] = vec
-                hear_dirs[s] = hdir
-                obs_s = world.get_obs(s, hear_dir=hdir, energy=energies[s])
+                hear_dirs[s] = pdir
+                field_dirs[s] = fdir
+                obs_s = world.get_obs(s, hear_dir=pdir, field_dir=fdir, energy=energies[s])
                 obs[s] = obs_s
                 ag = learner if s == "B" else peers[s]
                 dec = ag.act_and_inspect(obs_s, vec, silent_ticks=field.silent_since.get(s, 0), deterministic=False)
@@ -128,7 +130,7 @@ def train_self_play(
                 actions[s] = dec["force_action"]
                 mirror.record_response(heard_wave=(ev.wave if ev is not None else None), listener_force=dec["force_action"])
 
-            next_obs, rewards, term, trunc, info = world.step(actions, hear_dirs=hear_dirs, energies=energies)
+            next_obs, rewards, term, trunc, info = world.step(actions, hear_dirs=hear_dirs, field_dirs=field_dirs, energies=energies)
             done = bool(term or trunc)
 
             for fp in info.get("field_pulses", []):
@@ -145,7 +147,7 @@ def train_self_play(
             field.advance_tick(emitted_seats=emitted_seats)
 
             for s, dec in decisions.items():
-                _, next_msg_s, _ = field.perceive_for(s, world.pos[s])
+                _, next_msg_s, _, _ = field.perceive_for(s, world.pos[s])
                 ag = learner if s == "B" else peers[s]
                 stats = ag.learn_from_transition(
                     obs=obs[s],
@@ -296,6 +298,7 @@ def train_agent(
     field = SharedField(
         wave_dim=agent_cfg.wave_dim,
         peer_slots=agent_cfg.peer_slots,
+        field_slots=agent_cfg.field_slots,
         seats=world.seats,
         ripple_ttl=kernel_cfg.ripple_ttl,
         r_min=kernel_cfg.hear_radius_min,
@@ -329,11 +332,13 @@ def train_agent(
             emitted_seats: set[str] = set()
             actions: dict[str, Any] = {}
             hear_dirs: dict[str, tuple[float, float]] = {}
+            field_dirs: dict[str, tuple[float, float]] = {}
 
             for s, p in partners.items():
-                _, _, hdir = field.perceive_for(s, world.pos[s])
-                hear_dirs[s] = hdir
-                p.observe_wave_dir(hdir)
+                _, _, pdir, fdir = field.perceive_for(s, world.pos[s])
+                hear_dirs[s] = pdir
+                field_dirs[s] = fdir
+                p.observe_wave_dir(pdir)
                 v = world.get_seat_view(s)
                 pw = p.maybe_wave(v, world.step_count, world.rng)
                 if pw is not None:
@@ -341,14 +346,15 @@ def train_agent(
                     field.emit(sender=s, amp=pw[0], wave=pw[1], origin=world.pos[s].tolist())
                 actions[s] = p.act(v, world.rng)
 
-            _, msg_b, hdir_b = field.perceive_for("B", world.pos["B"])
-            hear_dirs["B"] = hdir_b
-            obs_b = world.get_obs("B", hear_dir=hdir_b, energy=agent.budget.energy)
+            _, msg_b, pdir_b, fdir_b = field.perceive_for("B", world.pos["B"])
+            hear_dirs["B"] = pdir_b
+            field_dirs["B"] = fdir_b
+            obs_b = world.get_obs("B", hear_dir=pdir_b, field_dir=fdir_b, energy=agent.budget.energy)
             dec_b = agent.act_and_inspect(obs_b, msg_b, silent_ticks=field.silent_since.get("B", 0), deterministic=False)
             actions["B"] = dec_b["force_action"]
 
             energies = {s: (agent.budget.energy if s == "B" else 0.85) for s in world.seats}
-            next_obs, rewards, term, trunc, info = world.step(actions, hear_dirs=hear_dirs, energies=energies)
+            next_obs, rewards, term, trunc, info = world.step(actions, hear_dirs=hear_dirs, field_dirs=field_dirs, energies=energies)
             done = bool(term or trunc)
 
             for fp in info.get("field_pulses", []):
@@ -362,7 +368,7 @@ def train_agent(
                 field.emit(sender="B", amp=float(dec_b["amp"]), wave=dec_b["wave"], origin=world.pos["B"].tolist())
             field.advance_tick(emitted_seats=emitted_seats)
 
-            _, next_msg_b, _ = field.perceive_for("B", world.pos["B"])
+            _, next_msg_b, _, _ = field.perceive_for("B", world.pos["B"])
             stats_b = agent.learn_from_transition(
                 obs=obs_b,
                 msg_vec=msg_b,

@@ -1,4 +1,4 @@
-"""Scripted continuous-field ecological partners for controlled ablations (resonant, deceptive, silent, static)."""
+"""Scripted continuous-field ecological partners obeying strict location-bound views (resonant, deceptive, silent, static)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import numpy as np
 
 
 class FieldPartner:
-    """Partially-observable scripted partner moving & emitting unlabeled continuous waves for ablations."""
+    """Partially-observable scripted partner moving & emitting unlabeled continuous waves for ablations & coexistence."""
 
     def __init__(self, persona: str = "resonant", noise: float = 0.14) -> None:
         self.persona = persona
@@ -32,8 +32,8 @@ class FieldPartner:
             return None
         sp = np.asarray(view["self_pos"], dtype=np.float32)
         wells = view.get("wells") or []
+        cues = view.get("horizon_cues") or []
         if self.persona == "deceptive":
-            # High-amplitude erratic noise waves (tests permeability gate defense!)
             w = rng.uniform(-1.0, 1.0, size=(4,)).astype(np.float32)
             return 0.88, w
         if wells:
@@ -41,14 +41,17 @@ class FieldPartner:
             diff = wpos - sp
             n = float(np.linalg.norm(diff))
             u = diff / max(n, 1e-5)
-            wave = np.array([float(u[0]), float(u[1]), 0.65, 0.3], dtype=np.float32)
-            return 0.78, wave
+            return 0.78, np.array([float(u[0]), float(u[1]), 0.65, 0.3], dtype=np.float32)
+        if cues:
+            d = cues[0]["dir"]
+            return 0.72, np.array([float(d[0]), float(d[1]), 0.45, 0.2], dtype=np.float32)
         ang = float(rng.uniform(-math.pi, math.pi))
         return 0.45, np.array([math.cos(ang), math.sin(ang), 0.0, 0.0], dtype=np.float32)
 
     def act(self, view: dict[str, Any], rng: np.random.Generator) -> np.ndarray:
         sp = np.asarray(view["self_pos"], dtype=np.float32)
         wells = view.get("wells") or []
+        cues = view.get("horizon_cues") or []
         motes = view.get("motes") or []
         statics = view.get("statics") or []
 
@@ -56,7 +59,6 @@ class FieldPartner:
         if self.persona == "static_seeker" and statics:
             target = np.asarray(statics[0][:2], dtype=np.float32)
         elif self.persona == "resonant" and wells:
-            # Prefer a warmed well first, else nearest visible well
             warm = [w for w in wells if w["warmth"] > 0]
             chosen = warm[0] if warm else min(wells, key=lambda w: float(np.linalg.norm(np.asarray(w["pos"]) - sp)))
             target = np.asarray(chosen["pos"], dtype=np.float32)
@@ -67,6 +69,8 @@ class FieldPartner:
             vec = target - sp
             n = float(np.linalg.norm(vec))
             act = (vec / max(n, 1e-5)) * min(1.0, max(0.35, n * 2.0))
+        elif self.persona == "resonant" and cues:
+            act = np.asarray(cues[0]["dir"], dtype=np.float32) * 0.85
         elif float(np.linalg.norm(self._last_hear_dir)) > 0.1 and self.persona == "resonant":
             act = self._last_hear_dir * 0.75
         else:

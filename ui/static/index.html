@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>omi — continuous living field</title>
+<title>omi — location-bound living spacetime</title>
 <style>
   :root {
     --bg: #f6f4ef;
-    --panel: rgba(252, 250, 246, 0.92);
+    --panel: rgba(252, 250, 246, 0.93);
     --card: #ffffff;
-    --border: rgba(28, 30, 36, 0.10);
+    --border: rgba(28, 30, 36, 0.11);
     --fg: #1c1e24;
     --muted: #676b75;
     --accent: #3d63dd;
@@ -17,19 +17,21 @@
     --seat-a: #2f6fe4;
     --seat-b: #7b4ce2;
     --seat-c: #d96b27;
+    --seat-d: #169889;
     --mote: #d9931e;
     --well: #159a7a;
     --static: #d63d5c;
     --canvas-bg: #faf8f3;
+    --fog: #e8e4db;
     --shadow: 0 8px 30px rgba(24, 28, 38, 0.08);
     --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
   }
   [data-theme="dark"] {
     --bg: #0f1116;
-    --panel: rgba(21, 24, 32, 0.92);
+    --panel: rgba(21, 24, 32, 0.93);
     --card: #181c26;
-    --border: rgba(235, 240, 255, 0.10);
+    --border: rgba(235, 240, 255, 0.11);
     --fg: #eef1f7;
     --muted: #939bb0;
     --accent: #6e94ff;
@@ -37,11 +39,13 @@
     --seat-a: #5e97ff;
     --seat-b: #a87ffb;
     --seat-c: #f29252;
+    --seat-d: #35c8b6;
     --mote: #f2be54;
     --well: #34c9a2;
     --static: #f25f7c;
     --canvas-bg: #12151d;
-    --shadow: 0 12px 36px rgba(0, 0, 0, 0.42);
+    --fog: #090b10;
+    --shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
   }
   * { box-sizing: border-box; }
   html, body {
@@ -50,14 +54,13 @@
     -webkit-font-smoothing: antialiased; user-select: none;
   }
   .shell { display: flex; flex-direction: column; width: 100%; height: 100%; }
-  /* Top presence bar */
   .topbar {
     height: 46px; flex: 0 0 46px; display: flex; align-items: center; justify-content: space-between;
-    padding: 0 14px; gap: 10px; border-bottom: 1px solid var(--border);
-    background: var(--panel); backdrop-filter: blur(12px); z-index: 20;
+    padding: 0 12px; gap: 8px; border-bottom: 1px solid var(--border);
+    background: var(--panel); backdrop-filter: blur(12px); z-index: 20; overflow-x: auto;
   }
-  .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; letter-spacing: 0.02em; font-size: 15px; }
-  .pulse-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--well); transition: transform 0.15s, opacity 0.15s; }
+  .brand { display: flex; align-items: center; gap: 7px; font-weight: 600; letter-spacing: 0.02em; font-size: 15px; flex: 0 0 auto; }
+  .pulse-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--well); transition: opacity 0.15s; }
   .pulse-dot.paused { background: var(--muted); opacity: 0.45; }
   .group { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
   .seg {
@@ -66,7 +69,7 @@
   }
   .seg button, .btn {
     border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px;
-    padding: 4px 8px; border-radius: 6px; cursor: pointer; transition: all 0.14s; white-space: nowrap;
+    padding: 4px 7px; border-radius: 6px; cursor: pointer; transition: all 0.14s; white-space: nowrap;
   }
   .seg button.active { background: var(--card); color: var(--fg); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
   .btn { border: 1px solid var(--border); background: var(--card); color: var(--fg); }
@@ -74,19 +77,18 @@
   .btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
   .btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
   .btn.ghost:hover { color: var(--fg); background: rgba(128,128,140,0.10); }
+  .btn.sm { font-size: 11px; padding: 2px 7px; }
   .slider-pill {
     display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted);
-    padding: 3px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--card);
+    padding: 3px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--card);
   }
-  .slider-pill input[type="range"] { width: 76px; accent-color: var(--accent); cursor: pointer; }
+  .slider-pill input[type="range"] { width: 70px; accent-color: var(--accent); cursor: pointer; }
   .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 
-  /* Main workspace */
   .stage { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; }
   .field-wrap { flex: 1; min-width: 0; position: relative; display: flex; align-items: center; justify-content: center; background: var(--canvas-bg); }
   canvas#fieldCanvas { width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
 
-  /* Subtle HUD overlays on field */
   .field-badge {
     position: absolute; top: 12px; left: 14px; pointer-events: none;
     display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted);
@@ -98,12 +100,11 @@
     position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
     display: flex; align-items: center; gap: 8px; padding: 6px 10px;
     background: var(--panel); border: 1px solid var(--border); border-radius: 999px;
-    box-shadow: var(--shadow); backdrop-filter: blur(14px); max-width: calc(100% - 28px);
-    z-index: 10;
+    box-shadow: var(--shadow); backdrop-filter: blur(14px); max-width: calc(100% - 28px); z-index: 10;
   }
   .whisper-dock input[type="text"] {
     border: 0; outline: 0; background: transparent; color: var(--fg); font: inherit;
-    width: 210px; min-width: 110px; padding: 3px 4px;
+    width: 205px; min-width: 110px; padding: 3px 4px;
   }
   .whisper-dock input[type="text"]::placeholder { color: var(--muted); }
   .open-ctrl { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted); padding-right: 6px; border-right: 1px solid var(--border); }
@@ -114,16 +115,13 @@
     background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px;
   }
 
-  /* Collapsible Observer Drawer */
   .drawer {
     width: 400px; flex: 0 0 400px; border-left: 1px solid var(--border);
     background: var(--panel); display: flex; flex-direction: column; overflow: hidden;
     transition: width 0.2s ease, flex-basis 0.2s ease, opacity 0.16s ease;
   }
   .drawer.closed { width: 0; flex-basis: 0; border-left-width: 0; opacity: 0; pointer-events: none; }
-  .drawer-tabs {
-    display: flex; border-bottom: 1px solid var(--border); padding: 6px 10px; gap: 4px; flex: 0 0 auto;
-  }
+  .drawer-tabs { display: flex; border-bottom: 1px solid var(--border); padding: 6px 10px; gap: 4px; flex: 0 0 auto; }
   .drawer-tabs button {
     flex: 1; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px;
     padding: 6px 8px; border-radius: 7px; cursor: pointer; font-weight: 500;
@@ -137,8 +135,8 @@
     background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
     display: flex; flex-direction: column; gap: 8px;
   }
-  .card-hd { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; }
-  .card-sub { font-size: 11.5px; color: var(--muted); }
+  .card-hd { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; gap: 6px; }
+  .card-sub { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
   .kv-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .kv { background: rgba(128,128,140,0.06); border-radius: 7px; padding: 6px 8px; }
   .kv .k { font-size: 10.5px; color: var(--muted); display: block; }
@@ -149,17 +147,21 @@
   .bar-fill { height: 100%; border-radius: 99px; background: var(--accent); transition: width 0.14s; }
   .bar-val { width: 38px; text-align: right; font-family: var(--mono); font-size: 11px; color: var(--muted); }
   .row-wrap { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  select.mini-sel {
+    font: inherit; font-size: 11px; background: var(--bg); color: var(--fg);
+    border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; cursor: pointer;
+  }
   canvas.mini-canvas { width: 100%; border-radius: 8px; background: var(--canvas-bg); border: 1px solid var(--border); display: block; }
   pre.log-box {
     margin: 0; font-family: var(--mono); font-size: 11px; line-height: 1.42;
-    max-height: 290px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+    max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word;
     background: rgba(128,128,140,0.06); border-radius: 8px; padding: 8px; color: var(--fg);
   }
   .eval-table { width: 100%; border-collapse: collapse; font-size: 11px; font-family: var(--mono); }
   .eval-table th, .eval-table td { text-align: left; padding: 4px 5px; border-bottom: 1px solid var(--border); }
   .eval-table th { color: var(--muted); font-weight: 600; }
   .status-line { font-size: 11.5px; color: var(--accent); min-height: 16px; }
-  @media (max-width: 920px) {
+  @media (max-width: 980px) {
     .drawer { position: absolute; right: 0; top: 0; bottom: 0; z-index: 18; width: min(380px, 92vw); flex-basis: auto; box-shadow: var(--shadow); }
     .hint-pill { display: none; }
   }
@@ -178,27 +180,34 @@
         <button data-world="mujoco">MuJoCo</button>
       </div>
       <div class="seg" id="nSeg">
-        <button data-n="2" class="active">Pair</button>
-        <button data-n="3">Triad</button>
+        <button data-n="2" class="active">2</button>
+        <button data-n="3">3</button>
+        <button data-n="4">4</button>
       </div>
       <div class="seg" id="seatSeg">
         <button data-seat="A" class="active">A</button>
         <button data-seat="B">B</button>
         <button data-seat="C" style="display:none">C</button>
+        <button data-seat="D" style="display:none">D</button>
         <button data-seat="">Watch</button>
+      </div>
+      <div class="seg" id="lensSeg" title="Switch perspective: Your true local horizon · Split self-mirror · Full field">
+        <button data-lens="self" class="active">Horizon</button>
+        <button data-lens="split">Split</button>
+        <button data-lens="truth">Full</button>
       </div>
     </div>
 
     <div class="group">
-      <label class="slider-pill" title="0.0 = open calm field · 1.0 = tight fog, static flickers & scarcity">
+      <label class="slider-pill" title="0.0 = wide horizon & abundance · 1.0 = tight fog, finite scarcity & static flickers">
         <span>Tension</span>
         <input id="tensionSlider" type="range" min="0" max="1" step="0.05" value="0.45" />
         <span id="tensionVal" class="mono">0.45</span>
       </label>
-      <button id="clockBtn" class="btn" title="Toggle living time flow vs step-by-step">Pause</button>
-      <button id="soundBtn" class="btn ghost" title="Gentle Web Audio harmonics mapped to live wave phase">Sound Off</button>
-      <button id="themeBtn" class="btn ghost" title="Light / Dark surface">Dark</button>
-      <button id="observerBtn" class="btn" title="Open Mind, Polar Attractor Mirror & Raw Sensory Field">Observer</button>
+      <button id="clockBtn" class="btn">Pause</button>
+      <button id="soundBtn" class="btn ghost">Sound Off</button>
+      <button id="themeBtn" class="btn ghost">Dark</button>
+      <button id="observerBtn" class="btn">Observer</button>
     </div>
   </header>
 
@@ -207,34 +216,36 @@
       <canvas id="fieldCanvas"></canvas>
 
       <div class="field-badge" id="fieldBadge">
+        <span id="hudLens" class="mono" style="color:var(--accent);font-weight:600;">Horizon A</span>
         <span>t=<b id="hudTick" class="mono">0</b></span>
         <span>Blooms <b id="hudBlooms" class="mono">0</b></span>
+        <span>Commons <b id="hudCommons" class="mono">0.85</b></span>
         <span>MI <b id="hudMI" class="mono">0.00</b>b</span>
-        <span id="hudEnergyWrap">Vitality <b id="hudEnergy" class="mono">1.00</b></span>
+        <span id="hudEnergyWrap">Vitality <b id="hudEnergy" class="mono">0.85</b></span>
       </div>
 
       <div class="whisper-dock" id="whisperDock">
-        <label class="open-ctrl" title="Your own sensory permeability (0 = closed, 1 = open)">
+        <label class="open-ctrl" title="Your own sensory permeability (0 = closed, 0.7 = balanced homeostasis, 1 = wide open)">
           <span>Open</span>
-          <input id="openSlider" type="range" min="0" max="1" step="0.05" value="1.0" />
-          <span id="openVal" class="mono">1.0</span>
+          <input id="openSlider" type="range" min="0" max="1" step="0.05" value="0.70" />
+          <span id="openVal" class="mono">0.70</span>
         </label>
         <input id="whisperInput" type="text" placeholder="type anything to ripple as a wave…" autocomplete="off" />
         <button id="whisperSend" class="btn" style="padding:4px 10px;">Ripple</button>
       </div>
 
-      <div class="hint-pill">WASD steer · Drag canvas to sculpt wave · Space stillness</div>
+      <div class="hint-pill" id="hintPill">WASD steer · Drag canvas to sculpt wave · Space stillness</div>
     </section>
 
     <aside id="observerDrawer" class="drawer closed">
       <div class="drawer-tabs">
-        <button data-tab="mind" class="active">Mind &amp; Flow</button>
+        <button data-tab="mind" class="active">Selves &amp; Flow</button>
         <button data-tab="mirror">Mirror &amp; RL</button>
-        <button data-tab="field">Raw Field</button>
+        <button data-tab="field">Raw Field (36d)</button>
       </div>
 
       <div class="drawer-body">
-        <!-- TAB 1: MIND & FLOW -->
+        <!-- TAB 1: SELVES & FLOW -->
         <div class="tab-pane active" id="tab-mind">
           <div id="agentCards" style="display:flex;flex-direction:column;gap:8px;"></div>
 
@@ -255,7 +266,7 @@
             </div>
             <div class="row-wrap">
               <button id="resetSpaceBtn" class="btn">New Field</button>
-              <button id="resetBrainBtn" class="btn">Reset Brain from 0</button>
+              <button id="resetBrainBtn" class="btn">Reset Minds from 0</button>
             </div>
           </div>
         </div>
@@ -267,44 +278,53 @@
               <span>Polar Attractor Mirror</span>
               <span class="card-sub mono" id="mirrorCount">0 waves</span>
             </div>
-            <canvas id="mirrorCanvas" class="mini-canvas" width="350" height="220"></canvas>
+            <canvas id="mirrorCanvas" class="mini-canvas" width="350" height="195"></canvas>
             <div class="kv-grid">
               <div class="kv"><span class="k">Mutual Info</span><span class="v" id="mMI">0.000b</span></div>
               <div class="kv"><span class="k">Clusters K_eff</span><span class="v" id="mKeff">8.0</span></div>
               <div class="kv"><span class="k">Echo Cos</span><span class="v" id="mEcho">+0.00</span></div>
             </div>
-            <div class="card-sub">Each dot plots a continuous emitted wave (amp·cos φ, amp·sin φ). Sharp clusters + rising MI reveal emergent shared habits without preset symbols.</div>
           </div>
 
           <div class="card">
-            <div class="card-hd"><span>Self-Play BPTT RL &amp; 6-Suite Eval</span></div>
+            <div class="card-hd">
+              <span>Relational Permeability (Omi-B)</span>
+              <span class="card-sub mono">Peer1 · Peer2 · Field</span>
+            </div>
+            <canvas id="gateCanvas" class="mini-canvas" width="350" height="96"></canvas>
+            <div class="card-sub">Tracks how Omi-B opens or shields Peer 1 (indigo), Peer 2 (amber), and the physical Field (emerald) over the last 60 beats.</div>
+          </div>
+
+          <div class="card">
+            <div class="card-hd"><span>Self-Play BPTT RL &amp; 7-Suite Eval</span></div>
             <div class="row-wrap">
               <button class="btn" data-train="1024">Self-Play 1k</button>
               <button class="btn" data-train="2048">Self-Play 2k</button>
               <button class="btn" data-train="4096">Self-Play 4k</button>
-              <button class="btn" id="evalBtn">Run 6-Suite Eval</button>
+              <button class="btn" id="evalBtn">Run 7-Suite Eval</button>
             </div>
             <div id="rlStatus" class="status-line"></div>
             <div id="evalOut"></div>
           </div>
         </div>
 
-        <!-- TAB 3: RAW FIELD & TRACE -->
+        <!-- TAB 3: RAW FIELD (36d) -->
         <div class="tab-pane" id="tab-field">
           <div class="card">
-            <div class="card-hd"><span>28-Dim Raw Ego-Centric Ring (Omi-B)</span><span class="card-sub">zero labels</span></div>
-            <canvas id="ringCanvas" class="mini-canvas" width="350" height="170"></canvas>
-            <div class="card-sub">Outer ring: 8 matter sectors · Inner ring: 8 coupled/presence sectors · Crosshairs: boundary sensors + acoustic gradient.</div>
+            <div class="card-hd"><span>36-Dim Ego-Centric Ring (Omi-B)</span><span class="card-sub">3 separated rings</span></div>
+            <canvas id="ringCanvas" class="mini-canvas" width="350" height="190"></canvas>
+            <div class="card-sub">Outer: 8 matter sectors (amber) · Mid: 8 resonant well sectors (emerald) · Inner: 8 other-self sectors (violet) · Arrows: Peer (blue) &amp; Field (emerald) wave gradients.</div>
           </div>
 
           <div class="card">
             <div class="card-hd">
               <span>Compact Delta Trace</span>
-              <select id="logFilter" style="font:inherit;font-size:11px;background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:2px 6px;">
+              <select id="logFilter" class="mini-sel">
                 <option value="all">all</option>
                 <option value="tick">tick</option>
                 <option value="wave">wave</option>
                 <option value="ppo">ppo</option>
+                <option value="version_change">version</option>
                 <option value="shift">shift</option>
               </select>
             </div>
@@ -324,24 +344,23 @@
   let state = null;
   let observerOpen = false;
   let activeTab = "mind";
+  let lens = "self"; // "self" | "split" | "truth" | "seat:B" | "seat:C" | "seat:D"
   let soundOn = false;
   let audioCtx = null;
   let lastHeardKey = "";
   let keysDown = new Set();
   let lastForceSent = [0, 0];
-  let dragWave = null; // {sx, sy, cx, cy} in canvas CSS pixels
-  let pollTimer = null;
+  let dragWave = null;
 
-  const SEAT_COLOR = { A: "#2f6fe4", B: "#7b4ce2", C: "#d96b27" };
-  const SEAT_COLOR_DARK = { A: "#5e97ff", B: "#a87ffb", C: "#f29252" };
+  const SEAT_LIGHT = { A: "#2f6fe4", B: "#7b4ce2", C: "#d96b27", D: "#169889" };
+  const SEAT_DARK  = { A: "#5e97ff", B: "#a87ffb", C: "#f29252", D: "#35c8b6" };
 
   function isDark() { return document.documentElement.getAttribute("data-theme") === "dark"; }
-  function seatColor(s) { return (isDark() ? SEAT_COLOR_DARK : SEAT_COLOR)[s] || "#888"; }
+  function seatColor(s) { return (isDark() ? SEAT_DARK : SEAT_LIGHT)[s] || "#888"; }
   function waveColor(wave, alpha = 1) {
     const phi = Math.atan2(wave?.[1] || 0, wave?.[0] || 1);
     const hue = ((phi * 180 / Math.PI) + 360) % 360;
-    const lum = isDark() ? 66 : 48;
-    return `hsla(${hue.toFixed(0)}, 76%, ${lum}%, ${alpha})`;
+    return `hsla(${hue.toFixed(0)}, 76%, ${isDark() ? 66 : 48}%, ${alpha})`;
   }
 
   function playHarmonic(wave, amp) {
@@ -350,9 +369,8 @@
       if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       if (audioCtx.state === "suspended") audioCtx.resume();
       const phi = Math.atan2(wave?.[1] || 0, wave?.[0] || 1);
-      const norm = (phi + Math.PI) / (2 * Math.PI); // 0..1
       const scale = [220, 247, 277, 330, 370, 440, 494, 554, 659];
-      const idx = Math.min(scale.length - 1, Math.floor(norm * scale.length));
+      const idx = Math.min(scale.length - 1, Math.floor(((phi + Math.PI) / (2 * Math.PI)) * scale.length));
       const freq = scale[idx] * (1 + 0.06 * (wave?.[2] || 0));
       const now = audioCtx.currentTime;
       const osc = audioCtx.createOscillator();
@@ -375,47 +393,64 @@
     return await r.json();
   }
 
+  function activeFocusSeat() {
+    if (!state) return "A";
+    if (lens.startsWith("seat:")) {
+      const target = lens.slice(5);
+      if (state.seats.includes(target)) return target;
+    }
+    return state.human_seat || state.seats[0];
+  }
+
   function applyState(s) {
     if (!s || s.error) return;
     state = s;
     const t = s.views?.truth;
     if (!t) return;
 
-    // Gentle sound trigger on newest wave
-    const hist = s.history || [];
-    if (hist.length) {
-      const last = hist[hist.length - 1];
-      const key = `${last.tick}:${last.sender}:${last.amp}`;
+    // Only play waves audible to our focus seat (true acoustic locality!)
+    const fSeat = activeFocusSeat();
+    const aud = lens === "truth" ? (s.waves || []) : (s.audible_waves?.[fSeat] || []);
+    if (aud.length) {
+      const last = aud[aud.length - 1];
+      const key = `${s.tick}:${last.sender}:${last.amp}`;
       if (key !== lastHeardKey) {
         lastHeardKey = key;
-        const openScale = s.human_seat ? (s.human_openness ?? 1) : 1;
+        const openScale = s.human_seat ? (s.human_openness ?? 0.7) : 1;
         if (last.sender === s.human_seat || openScale > 0.08) {
           playHarmonic(last.wave, last.amp * (last.sender === s.human_seat ? 1 : openScale));
         }
       }
     }
 
-    // Header state
     $("pulseDot").classList.toggle("paused", s.clock_mode !== "async");
     $("clockBtn").textContent = s.clock_mode === "async" ? "Pause" : "Flow";
     $("tensionSlider").value = s.tension;
     $("tensionVal").textContent = Number(s.tension).toFixed(2);
     $("openSlider").value = s.human_openness;
-    $("openVal").textContent = Number(s.human_openness).toFixed(1);
+    $("openVal").textContent = Number(s.human_openness).toFixed(2);
 
     document.querySelectorAll("#worldSeg button").forEach((b) => b.classList.toggle("active", b.dataset.world === t.backend));
     document.querySelectorAll("#nSeg button").forEach((b) => b.classList.toggle("active", Number(b.dataset.n) === s.n_agents));
-    const seatCBtn = document.querySelector('#seatSeg button[data-seat="C"]');
-    if (seatCBtn) seatCBtn.style.display = s.n_agents >= 3 ? "" : "none";
+    const cBtn = document.querySelector('#seatSeg button[data-seat="C"]');
+    const dBtn = document.querySelector('#seatSeg button[data-seat="D"]');
+    if (cBtn) cBtn.style.display = s.n_agents >= 3 ? "" : "none";
+    if (dBtn) dBtn.style.display = s.n_agents >= 4 ? "" : "none";
     document.querySelectorAll("#seatSeg button").forEach((b) => b.classList.toggle("active", (b.dataset.seat || null) === s.human_seat));
+    document.querySelectorAll("#lensSeg button").forEach((b) => {
+      const on = (b.dataset.lens === lens) || (b.dataset.lens === "self" && lens.startsWith("seat:"));
+      b.classList.toggle("active", on);
+    });
     document.querySelectorAll("#rewardSeg button").forEach((b) => b.classList.toggle("active", b.dataset.rm === s.reward_mode));
 
+    $("hudLens").textContent = lens === "truth" ? "Full Field" : (lens === "split" ? "Split Mirror" : `Horizon ${fSeat}`);
     $("hudTick").textContent = s.tick;
     $("hudBlooms").textContent = t.well_blooms;
+    $("hudCommons").textContent = Number(s.field_energy ?? t.field_energy ?? 0).toFixed(2);
     $("hudMI").textContent = (s.mirror?.mutual_info_bits || 0).toFixed(2);
     $("hudEnergyWrap").style.display = s.human_seat ? "" : "none";
     $("hudEnergy").textContent = Number(s.human_energy || 0).toFixed(2);
-    $("whisperDock").style.opacity = s.human_seat ? "1" : "0.45";
+    $("whisperDock").style.opacity = s.human_seat ? "1" : "0.42";
     $("whisperDock").style.pointerEvents = s.human_seat ? "auto" : "none";
 
     $("onlineBtn").classList.toggle("active", !!s.online_learn);
@@ -432,12 +467,14 @@
       for (const seat of s.seats) {
         if (seat === s.human_seat) continue;
         const ag = s.agents[seat];
+        const ver = s.seat_versions?.[seat] || "from-0";
         const p = ag?.probabilities || {};
-        const f = p.force || { mean: [0, 0], std: [0, 0] };
+        const f = p.force || { mean: [0, 0] };
         const w = p.wave || { still_prob: 1, emit_prob: 0, amp: 0, emitted: false };
         const g = p.gate || { channels: [0.5, 0.5, 0.5], value: 0.5 };
         const ch = g.channels || [g.value, g.value, g.value];
         const col = seatColor(seat);
+        const viewing = lens === `seat:${seat}`;
         html += `
           <div class="card">
             <div class="card-hd">
@@ -445,7 +482,12 @@
                 <span style="width:9px;height:9px;border-radius:50%;background:${col};display:inline-block;"></span>
                 Omi-${esc(seat)}
               </span>
-              <span class="card-sub mono">${esc(ag.checkpoint)} · E=${Number(ag.energy).toFixed(2)}</span>
+              <span style="display:flex;align-items:center;gap:5px;">
+                <select class="mini-sel" data-ver-seat="${esc(seat)}" title="Swap version of Omi in this seat">
+                  ${["from-0","self_play","proxy","deceptive","resonant"].map((v) => `<option value="${v}" ${v === ver ? "selected" : ""}>${v}</option>`).join("")}
+                </select>
+                <button class="btn sm ${viewing ? "active" : ""}" data-peek="${esc(seat)}" title="See through Omi-${esc(seat)}'s exact local horizon">${viewing ? "Viewing" : "View"}</button>
+              </span>
             </div>
             <div class="kv-grid">
               <div class="kv"><span class="k">Force μ</span><span class="v">${f.mean[0].toFixed(2)},${f.mean[1].toFixed(2)}</span></div>
@@ -453,12 +495,20 @@
               <div class="kv"><span class="k">Listen Δ</span><span class="v">${Number(p.counterfactual_listening_shift || 0).toFixed(3)}</span></div>
             </div>
             <div class="bar-row"><span class="lbl">g Peer 1</span><div class="bar-track"><div class="bar-fill" style="width:${(ch[0]*100).toFixed(0)}%;background:${col}"></div></div><span class="bar-val">${ch[0].toFixed(2)}</span></div>
-            <div class="bar-row"><span class="lbl">g Peer 2</span><div class="bar-track"><div class="bar-fill" style="width:${(ch[1]*100).toFixed(0)}%;background:${col}"></div></div><span class="bar-val">${ch[1].toFixed(2)}</span></div>
+            <div class="bar-row"><span class="lbl">g Peer 2</span><div class="bar-track"><div class="bar-fill" style="width:${(ch[1]*100).toFixed(0)}%;background:var(--mote)"></div></div><span class="bar-val">${ch[1].toFixed(2)}</span></div>
             <div class="bar-row"><span class="lbl">g Field</span><div class="bar-track"><div class="bar-fill" style="width:${(ch[2]*100).toFixed(0)}%;background:var(--well)"></div></div><span class="bar-val">${ch[2].toFixed(2)}</span></div>
-            <div class="card-sub mono">Surprise ${Number(ag.epistemic_disagreement||0).toFixed(3)} · LP ${Number(ag.learning_progress||0).toFixed(4)} · True ${(s.views.truth.cum_true[seat]||0).toFixed(2)}</div>
+            <div class="card-sub mono">E=${Number(ag.energy).toFixed(2)} · Surprise ${Number(ag.epistemic_disagreement||0).toFixed(3)} · True ${(s.views.truth.cum_true[seat]||0).toFixed(2)}</div>
           </div>`;
       }
       container.innerHTML = html || `<div class="card"><div class="card-sub">No autonomous Omi active.</div></div>`;
+      container.querySelectorAll("[data-ver-seat]").forEach((sel) => sel.addEventListener("change", async (e) => {
+        applyState(await api("/api/version", { seat: e.target.dataset.verSeat, version: e.target.value }));
+      }));
+      container.querySelectorAll("[data-peek]").forEach((btn) => btn.addEventListener("click", () => {
+        const tgt = `seat:${btn.dataset.peek}`;
+        lens = lens === tgt ? "self" : tgt;
+        applyState(state);
+      }));
     } else if (activeTab === "mirror") {
       const m = s.mirror || {};
       $("mirrorCount").textContent = `${m.emissions || 0} waves`;
@@ -466,194 +516,158 @@
       $("mKeff").textContent = Number(m.effective_clusters || 8).toFixed(1);
       $("mEcho").textContent = `${(m.echo_coherence || 0) >= 0 ? "+" : ""}${Number(m.echo_coherence || 0).toFixed(2)}`;
       drawMirror(m.points || []);
+      drawGateTimeline(m.gate_traces?.B || Object.values(m.gate_traces || {})[0] || []);
     } else if (activeTab === "field") {
       const targetSeat = s.seats.includes("B") ? "B" : s.seats[0];
       drawRadialRing(s.raw_obs?.[targetSeat] || []);
     }
   }
 
-  /* ==================== LIVING FIELD RENDERER ==================== */
+  /* ==================== LOCATION-BOUND & SPLIT FIELD RENDERER ==================== */
   const fieldCanvas = $("fieldCanvas");
   const fctx = fieldCanvas.getContext("2d");
 
-  function worldLayout() {
+  function canvasMetrics() {
     const rect = fieldCanvas.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.max(100, Math.floor(rect.width));
-    const h = Math.max(100, Math.floor(rect.height));
+    const w = Math.max(120, Math.floor(rect.width));
+    const h = Math.max(120, Math.floor(rect.height));
     if (fieldCanvas.width !== Math.floor(w * dpr) || fieldCanvas.height !== Math.floor(h * dpr)) {
       fieldCanvas.width = Math.floor(w * dpr);
       fieldCanvas.height = Math.floor(h * dpr);
     }
-    const pad = 42;
-    const size = Math.max(160, Math.min(w - pad * 2, h - pad * 2 - 36));
-    const cx = w / 2;
-    const cy = h / 2 - 12;
-    const half = size / 2;
-    return { w, h, dpr, cx, cy, half };
+    return { w, h, dpr };
   }
 
-  function toPx(pt, L) {
-    return [L.cx + pt[0] * L.half, L.cy + pt[1] * L.half];
+  function singleBox(w, h) {
+    const size = Math.max(160, Math.min(w - 76, h - 116));
+    return { cx: w / 2, cy: h / 2 - 10, half: size / 2 };
   }
 
-  function drawField(nowMs) {
-    requestAnimationFrame(drawField);
-    const L = worldLayout();
-    fctx.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
+  function toPx(pt, L) { return [L.cx + pt[0] * L.half, L.cy + pt[1] * L.half]; }
+
+  function renderFieldViewport(L, mode, seatFocus, labelText, nowMs) {
     const dark = isDark();
-
-    fctx.fillStyle = dark ? "#12151d" : "#faf8f3";
-    fctx.fillRect(0, 0, L.w, L.h);
-
-    if (!state || !state.views?.truth) return;
     const t = state.views.truth;
     const pulse = Math.sin(nowMs * 0.004);
+    const isLocal = mode === "local";
+    const v = isLocal ? (state.views[seatFocus] || null) : null;
+    if (isLocal && !v) return;
 
-    // Subtle spacetime square boundary
     fctx.save();
-    fctx.fillStyle = dark ? "rgba(255,255,255,0.018)" : "rgba(30,36,52,0.018)";
-    fctx.strokeStyle = dark ? "rgba(235,240,255,0.12)" : "rgba(28,30,36,0.12)";
+    // Arena frame
+    fctx.fillStyle = isLocal ? (dark ? "#090b10" : "#e7e3da") : (dark ? "rgba(255,255,255,0.02)" : "rgba(30,36,52,0.02)");
+    fctx.strokeStyle = dark ? "rgba(235,240,255,0.14)" : "rgba(28,30,36,0.14)";
     fctx.lineWidth = 1.5;
     fctx.beginPath();
-    fctx.roundRect(L.cx - L.half, L.cy - L.half, L.half * 2, L.half * 2, 18);
+    fctx.roundRect(L.cx - L.half, L.cy - L.half, L.half * 2, L.half * 2, 16);
     fctx.fill();
     fctx.stroke();
 
-    // Very subtle harmonic reference grid
-    fctx.strokeStyle = dark ? "rgba(255,255,255,0.03)" : "rgba(28,30,36,0.035)";
-    fctx.lineWidth = 1;
-    for (let k = -0.5; k <= 0.5; k += 0.5) {
-      fctx.beginPath();
-      fctx.moveTo(L.cx + k * L.half, L.cy - L.half);
-      fctx.lineTo(L.cx + k * L.half, L.cy + L.half);
-      fctx.stroke();
-      fctx.beginPath();
-      fctx.moveTo(L.cx - L.half, L.cy + k * L.half);
-      fctx.lineTo(L.cx + L.half, L.cy + k * L.half);
-      fctx.stroke();
-    }
-
-    // Clip field contents cleanly inside spacetime boundary
+    // Clip to arena rectangle
     fctx.beginPath();
-    fctx.roundRect(L.cx - L.half, L.cy - L.half, L.half * 2, L.half * 2, 18);
+    fctx.roundRect(L.cx - L.half, L.cy - L.half, L.half * 2, L.half * 2, 16);
     fctx.clip();
 
-    // Human sensory radius aura (fog under higher tension)
-    if (state.human_seat && t.pos[state.human_seat]) {
-      const [hx, hy] = toPx(t.pos[state.human_seat], L);
-      const srPx = (t.sense_radius || 1.2) * L.half;
-      const grad = fctx.createRadialGradient(hx, hy, srPx * 0.72, hx, hy, srPx * 1.15);
-      grad.addColorStop(0, "rgba(0,0,0,0)");
-      grad.addColorStop(1, dark ? `rgba(8,10,16,${(0.18 + t.tension * 0.48).toFixed(2)})` : `rgba(28,32,42,${(0.05 + t.tension * 0.16).toFixed(2)})`);
-      fctx.fillStyle = grad;
-      fctx.fillRect(L.cx - L.half, L.cy - L.half, L.half * 2, L.half * 2);
+    const sr = isLocal ? (v.sense_radius || 1.1) : (t.sense_radius || 1.1);
+    const [hx, hy] = isLocal ? toPx(v.self_pos, L) : [L.cx, L.cy];
+    const srPx = sr * L.half;
 
-      fctx.strokeStyle = dark ? "rgba(110,148,255,0.16)" : "rgba(47,111,228,0.16)";
-      fctx.setLineDash([4, 6]);
+    if (isLocal) {
+      // Luminous local horizon disk inside the mist!
+      fctx.save();
       fctx.beginPath();
       fctx.arc(hx, hy, srPx, 0, Math.PI * 2);
-      fctx.stroke();
-      fctx.setLineDash([]);
+      fctx.clip();
+      fctx.fillStyle = dark ? "#141822" : "#fbf9f5";
+      fctx.fillRect(L.cx - L.half, L.cy - L.half, L.half * 2, L.half * 2);
     }
 
+    // Subtle reference grid
+    fctx.strokeStyle = dark ? "rgba(255,255,255,0.035)" : "rgba(28,30,36,0.04)";
+    fctx.lineWidth = 1;
+    for (let k = -0.5; k <= 0.5; k += 0.5) {
+      fctx.beginPath(); fctx.moveTo(L.cx + k * L.half, L.cy - L.half); fctx.lineTo(L.cx + k * L.half, L.cy + L.half); fctx.stroke();
+      fctx.beginPath(); fctx.moveTo(L.cx - L.half, L.cy + k * L.half); fctx.lineTo(L.cx + L.half, L.cy + k * L.half); fctx.stroke();
+    }
+
+    // Entities strictly filtered by local view when isLocal!
+    const obstacles = isLocal ? (v.obstacles || []) : (t.obstacles || []);
+    const motes = isLocal ? (v.motes || []) : (t.motes || []);
+    const wells = isLocal ? (v.wells || []) : (t.wells || []);
+    const statics = isLocal ? (v.statics || []) : (t.statics || []);
+    const waves = isLocal ? (state.audible_waves?.[seatFocus] || []) : (state.waves || []);
+    const openScale = (seatFocus === state.human_seat && isLocal) ? (state.human_openness ?? 0.7) : 1.0;
+
     // Obstacles (quiet stones)
-    for (const [ox, oy, orad] of (t.obstacles || [])) {
+    for (const [ox, oy, orad] of obstacles) {
       const [px, py] = toPx([ox, oy], L);
-      const r = orad * L.half;
       fctx.fillStyle = dark ? "rgba(148,160,184,0.22)" : "rgba(58,64,78,0.16)";
       fctx.strokeStyle = dark ? "rgba(148,160,184,0.34)" : "rgba(58,64,78,0.28)";
       fctx.lineWidth = 1.2;
-      fctx.beginPath();
-      fctx.arc(px, py, r, 0, Math.PI * 2);
-      fctx.fill();
-      fctx.stroke();
+      fctx.beginPath(); fctx.arc(px, py, orad * L.half, 0, Math.PI * 2); fctx.fill(); fctx.stroke();
     }
 
-    // Expanding harmonic wave ripples (attenuated by human openness if human is seated)
-    const openScale = state.human_seat ? (state.human_openness ?? 1.0) : 1.0;
-    for (const wv of (state.waves || [])) {
+    // Expanding harmonic interference waves (strictly audible ones in local view!)
+    for (const wv of waves) {
       if (!wv.origin) continue;
       const [wx, wy] = toPx(wv.origin, L);
-      const progress = 1.0 - (wv.ttl / Math.max(1, wv.max_ttl));
-      const maxR = Math.min(2.4, wv.radius || 1.0) * L.half;
-      const curR = Math.max(10, (0.14 + 0.86 * progress) * maxR);
-      const isSelf = wv.sender === state.human_seat;
+      const prog = 1.0 - (wv.ttl / Math.max(1, wv.max_ttl));
+      const curR = Math.max(10, (0.14 + 0.86 * prog) * Math.min(2.4, wv.radius || 1.0) * L.half);
+      const isSelf = wv.sender === seatFocus;
       const vis = isSelf ? 1.0 : (0.15 + 0.85 * openScale);
-      const alpha = Math.max(0.04, (1.0 - progress * 0.85) * (0.28 + 0.55 * wv.amp) * vis);
-      const harmonics = Math.round(3 + Math.abs(wv.wave?.[2] || 0) * 5);
-      const wobble = (wv.wave?.[2] || 0) * 4.5 * (1 - progress * 0.6);
+      const alpha = Math.max(0.05, (1.0 - prog * 0.84) * (0.28 + 0.56 * wv.amp) * vis);
+      const harms = Math.round(3 + Math.abs(wv.wave?.[2] || 0) * 5);
+      const wob = (wv.wave?.[2] || 0) * 4.5 * (1 - prog * 0.6);
 
-      fctx.strokeStyle = wv.sender === "field"
-        ? `rgba(21, 154, 122, ${(alpha * 1.1).toFixed(3)})`
-        : waveColor(wv.wave, alpha);
+      fctx.strokeStyle = wv.sender === "field" ? `rgba(21,154,122,${(alpha * 1.1).toFixed(3)})` : waveColor(wv.wave, alpha);
       fctx.lineWidth = 1.6 + wv.amp * 2.2;
       fctx.beginPath();
-      const segs = 56;
-      for (let i = 0; i <= segs; i++) {
-        const th = (i / segs) * Math.PI * 2;
-        const rr = curR + wobble * Math.sin(harmonics * th + nowMs * 0.005);
-        const rx = wx + Math.cos(th) * rr;
-        const ry = wy + Math.sin(th) * rr;
+      for (let i = 0; i <= 56; i++) {
+        const th = (i / 56) * Math.PI * 2;
+        const rr = curR + wob * Math.sin(harms * th + nowMs * 0.005);
+        const rx = wx + Math.cos(th) * rr, ry = wy + Math.sin(th) * rr;
         if (i === 0) fctx.moveTo(rx, ry); else fctx.lineTo(rx, ry);
       }
-      fctx.closePath();
-      fctx.stroke();
+      fctx.closePath(); fctx.stroke();
     }
 
-    // Light Motes (calm amber orbs)
-    for (const mp of (t.motes || [])) {
+    // Light Motes
+    for (const mp of motes) {
       const [mx, my] = toPx(mp, L);
-      const r = (0.045 + 0.006 * pulse) * L.half;
-      const g = fctx.createRadialGradient(mx, my, 1, mx, my, r * 2.6);
+      const r = (0.045 + 0.005 * pulse) * L.half;
+      const g = fctx.createRadialGradient(mx, my, 1, mx, my, r * 2.5);
       g.addColorStop(0, dark ? "rgba(242,190,84,0.92)" : "rgba(217,147,30,0.90)");
       g.addColorStop(1, "rgba(217,147,30,0)");
       fctx.fillStyle = g;
-      fctx.beginPath();
-      fctx.arc(mx, my, r * 2.6, 0, Math.PI * 2);
-      fctx.fill();
+      fctx.beginPath(); fctx.arc(mx, my, r * 2.5, 0, Math.PI * 2); fctx.fill();
       fctx.fillStyle = dark ? "#ffd77a" : "#d9931e";
-      fctx.beginPath();
-      fctx.arc(mx, my, Math.max(4.5, r * 0.65), 0, Math.PI * 2);
-      fctx.fill();
+      fctx.beginPath(); fctx.arc(mx, my, Math.max(4.2, r * 0.65), 0, Math.PI * 2); fctx.fill();
     }
 
-    // Resonant Wells (2+ bodies warm & bloom rich vitality)
-    for (const w of (t.wells || [])) {
+    // Resonant Wells
+    for (const w of wells) {
       const [wx, wy] = toPx(w.pos, L);
       const r = 0.145 * L.half;
       const frac = (w.warmth || 0) / Math.max(1, w.max_warmth || 5);
-      const g = fctx.createRadialGradient(wx, wy, 2, wx, wy, r * (1.35 + frac * 0.55));
+      const g = fctx.createRadialGradient(wx, wy, 2, wx, wy, r * (1.3 + frac * 0.55));
       g.addColorStop(0, dark ? `rgba(52,201,162,${(0.24 + frac * 0.42).toFixed(2)})` : `rgba(21,154,122,${(0.18 + frac * 0.36).toFixed(2)})`);
       g.addColorStop(1, "rgba(21,154,122,0)");
       fctx.fillStyle = g;
-      fctx.beginPath();
-      fctx.arc(wx, wy, r * 1.8, 0, Math.PI * 2);
-      fctx.fill();
-
-      fctx.strokeStyle = dark ? "rgba(52,201,162,0.55)" : "rgba(21,154,122,0.52)";
+      fctx.beginPath(); fctx.arc(wx, wy, r * 1.8, 0, Math.PI * 2); fctx.fill();
+      fctx.strokeStyle = dark ? "rgba(52,201,162,0.58)" : "rgba(21,154,122,0.54)";
       fctx.lineWidth = 1.6;
-      fctx.beginPath();
-      fctx.arc(wx, wy, r, 0, Math.PI * 2);
-      fctx.stroke();
-
-      // Inner harmonic core
-      fctx.beginPath();
-      fctx.arc(wx, wy, r * 0.42, 0, Math.PI * 2);
-      fctx.stroke();
-
-      // Warmth progress arc
+      fctx.beginPath(); fctx.arc(wx, wy, r, 0, Math.PI * 2); fctx.stroke();
+      fctx.beginPath(); fctx.arc(wx, wy, r * 0.42, 0, Math.PI * 2); fctx.stroke();
       if (frac > 0) {
         fctx.strokeStyle = dark ? "#5ef2ca" : "#0e8a6b";
         fctx.lineWidth = 3.2;
-        fctx.beginPath();
-        fctx.arc(wx, wy, r + 4, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
-        fctx.stroke();
+        fctx.beginPath(); fctx.arc(wx, wy, r + 4, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac); fctx.stroke();
       }
     }
 
-    // Volatile Static Flickers (visible under tension > 0.15)
-    for (const st of (t.statics || [])) {
+    // Static Flickers
+    for (const st of statics) {
       const [sx, sy] = toPx([st[0], st[1]], L);
       const ph = (st[2] || 0) + nowMs * 0.014;
       const amp = 0.55 + 0.45 * Math.sin(ph * 2.4);
@@ -664,215 +678,242 @@
       for (let i = 0; i < 10; i++) {
         const ang = (i / 10) * Math.PI * 2 + ph;
         const rad = i % 2 === 0 ? r * 1.35 : r * 0.52;
-        const x = sx + Math.cos(ang) * rad;
-        const y = sy + Math.sin(ang) * rad;
+        const x = sx + Math.cos(ang) * rad, y = sy + Math.sin(ang) * rad;
         if (i === 0) fctx.moveTo(x, y); else fctx.lineTo(x, y);
       }
-      fctx.closePath();
-      fctx.stroke();
+      fctx.closePath(); fctx.stroke();
     }
 
-    // Bodies (trails, vitality halo, visible permeability aperture arc, core)
-    for (const seat of state.seats) {
-      const p = t.pos[seat];
+    // Bodies (strictly only self + visible peers inside horizon when isLocal!)
+    const drawSeats = isLocal ? [seatFocus, ...Object.keys(v.peers || {})] : state.seats;
+    for (const seat of drawSeats) {
+      const p = isLocal ? (seat === seatFocus ? v.self_pos : v.peers[seat]) : t.pos[seat];
       if (!p) continue;
       const col = seatColor(seat);
-      const trail = t.trails?.[seat] || [];
+      const trail = isLocal ? (v.trails?.[seat] || []) : (t.trails?.[seat] || []);
       if (trail.length > 1) {
         for (let i = 1; i < trail.length; i++) {
-          const [x0, y0] = toPx(trail[i - 1], L);
-          const [x1, y1] = toPx(trail[i], L);
-          fctx.strokeStyle = col;
-          fctx.globalAlpha = (i / trail.length) * 0.32;
-          fctx.lineWidth = 1.5 + (i / trail.length) * 3.5;
-          fctx.beginPath();
-          fctx.moveTo(x0, y0);
-          fctx.lineTo(x1, y1);
-          fctx.stroke();
+          const [x0, y0] = toPx(trail[i - 1], L), [x1, y1] = toPx(trail[i], L);
+          fctx.strokeStyle = col; fctx.globalAlpha = (i / trail.length) * 0.32;
+          fctx.lineWidth = 1.4 + (i / trail.length) * 3.0;
+          fctx.beginPath(); fctx.moveTo(x0, y0); fctx.lineTo(x1, y1); fctx.stroke();
         }
         fctx.globalAlpha = 1;
       }
 
       const [bx, by] = toPx(p, L);
-      const bodyR = Math.max(13, 0.072 * L.half);
+      const bodyR = Math.max(12, 0.070 * L.half);
       const isHuman = seat === state.human_seat;
       const energy = isHuman ? (state.human_energy ?? 0.85) : (state.agents[seat]?.energy ?? 0.85);
-      const openness = isHuman
-        ? (state.human_openness ?? 1.0)
-        : (state.agents[seat]?.probabilities?.gate?.value ?? 0.5);
+      const openness = isHuman ? (state.human_openness ?? 0.7) : (state.agents[seat]?.probabilities?.gate?.value ?? 0.5);
 
-      // Tactile contact shimmer
+      if (!isLocal) {
+        // Faint horizon guide ring in Full Field view
+        fctx.strokeStyle = col; fctx.globalAlpha = 0.14; fctx.setLineDash([4, 6]); fctx.lineWidth = 1;
+        fctx.beginPath(); fctx.arc(bx, by, srPx, 0, Math.PI * 2); fctx.stroke();
+        fctx.setLineDash([]); fctx.globalAlpha = 1;
+      }
+
       if (t.contact?.[seat]) {
         fctx.strokeStyle = dark ? "rgba(255,255,255,0.65)" : "rgba(28,30,36,0.45)";
         fctx.lineWidth = 2;
-        fctx.beginPath();
-        fctx.arc(bx, by, bodyR + 12 + pulse * 2, 0, Math.PI * 2);
-        fctx.stroke();
+        fctx.beginPath(); fctx.arc(bx, by, bodyR + 11 + pulse * 2, 0, Math.PI * 2); fctx.stroke();
       }
 
-      // Sensory permeability aperture arc (g_t): wide arc = open listening; narrow = shielded
-      const arcSpan = Math.max(0.18, openness) * Math.PI * 2;
-      fctx.strokeStyle = col;
-      fctx.globalAlpha = 0.25 + 0.60 * openness;
-      fctx.lineWidth = 2.6;
-      fctx.beginPath();
-      fctx.arc(bx, by, bodyR + 7, -arcSpan / 2 - Math.PI / 2, arcSpan / 2 - Math.PI / 2);
-      fctx.stroke();
+      // Visible permeability aperture arc (g_t)
+      const span = Math.max(0.18, openness) * Math.PI * 2;
+      fctx.strokeStyle = col; fctx.globalAlpha = 0.25 + 0.65 * openness; fctx.lineWidth = 2.6;
+      fctx.beginPath(); fctx.arc(bx, by, bodyR + 6.5, -span / 2 - Math.PI / 2, span / 2 - Math.PI / 2); fctx.stroke();
       fctx.globalAlpha = 1;
 
       // Vitality ring
-      fctx.strokeStyle = dark ? "rgba(255,255,255,0.12)" : "rgba(28,30,36,0.10)";
-      fctx.lineWidth = 2.2;
-      fctx.beginPath();
-      fctx.arc(bx, by, bodyR + 2.5, 0, Math.PI * 2);
-      fctx.stroke();
       fctx.strokeStyle = energy > 0.3 ? (dark ? "#e8eefc" : "#1c1e24") : "#d63d5c";
-      fctx.globalAlpha = 0.72;
-      fctx.beginPath();
-      fctx.arc(bx, by, bodyR + 2.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.03, energy));
-      fctx.stroke();
+      fctx.globalAlpha = 0.70; fctx.lineWidth = 2.1;
+      fctx.beginPath(); fctx.arc(bx, by, bodyR + 2.3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.03, energy)); fctx.stroke();
       fctx.globalAlpha = 1;
 
-      // Solid body core
       const bgGrad = fctx.createRadialGradient(bx - bodyR * 0.28, by - bodyR * 0.28, 1, bx, by, bodyR);
-      bgGrad.addColorStop(0, "#ffffff");
-      bgGrad.addColorStop(0.28, col);
-      bgGrad.addColorStop(1, col);
+      bgGrad.addColorStop(0, "#ffffff"); bgGrad.addColorStop(0.28, col); bgGrad.addColorStop(1, col);
       fctx.fillStyle = bgGrad;
-      fctx.beginPath();
-      fctx.arc(bx, by, bodyR, 0, Math.PI * 2);
-      fctx.fill();
+      fctx.beginPath(); fctx.arc(bx, by, bodyR, 0, Math.PI * 2); fctx.fill();
 
       fctx.fillStyle = "#ffffff";
-      fctx.font = `600 ${Math.max(11, Math.round(bodyR * 0.72))}px var(--sans)`;
-      fctx.textAlign = "center";
-      fctx.textBaseline = "middle";
+      fctx.font = `600 ${Math.max(10, Math.round(bodyR * 0.72))}px var(--sans)`;
+      fctx.textAlign = "center"; fctx.textBaseline = "middle";
       fctx.fillText(isHuman ? "you" : seat, bx, by + 0.5);
     }
 
-    // Live drag-to-sculpt continuous wave preview!
-    if (dragWave && state.human_seat && t.pos[state.human_seat]) {
-      const [bx, by] = toPx(t.pos[state.human_seat], L);
-      const dx = dragWave.cx - dragWave.sx;
-      const dy = dragWave.cy - dragWave.sy;
-      const dist = Math.hypot(dx, dy);
-      const amp = Math.min(1.0, Math.max(0.18, dist / (L.half * 0.65)));
-      const ang = dist > 5 ? Math.atan2(dy, dx) : Math.atan2(dragWave.cy - by, dragWave.cx - bx);
-      const wv = [Math.cos(ang), Math.sin(ang), (amp - 0.5) * 1.4, 0];
-      const radPx = (0.45 + amp * 1.95) * L.half;
+    if (isLocal) {
+      // Soft inner feather around horizon circle edge (same-RGB alpha 0 avoids muddy gray banding!)
+      const feather = fctx.createRadialGradient(hx, hy, srPx * 0.78, hx, hy, srPx);
+      feather.addColorStop(0, dark ? "rgba(9,11,16,0)" : "rgba(231,227,218,0)");
+      feather.addColorStop(1, dark ? "rgba(9,11,16,0.96)" : "rgba(231,227,218,0.96)");
+      fctx.fillStyle = feather;
+      fctx.fillRect(L.cx - L.half, L.cy - L.half, L.half * 2, L.half * 2);
+      fctx.restore(); // End horizon circle clip
 
-      fctx.strokeStyle = waveColor(wv, 0.72);
-      fctx.lineWidth = 2;
-      fctx.setLineDash([6, 5]);
-      fctx.beginPath();
-      fctx.arc(bx, by, Math.min(radPx, L.half * 1.9), 0, Math.PI * 2);
-      fctx.stroke();
-      fctx.setLineDash([]);
+      // Subtle horizon border ring
+      fctx.strokeStyle = seatColor(seatFocus);
+      fctx.globalAlpha = 0.28; fctx.setLineDash([5, 6]); fctx.lineWidth = 1.4;
+      fctx.beginPath(); fctx.arc(hx, hy, srPx, 0, Math.PI * 2); fctx.stroke();
+      fctx.setLineDash([]); fctx.globalAlpha = 1;
 
-      fctx.beginPath();
-      fctx.moveTo(bx, by);
-      fctx.lineTo(bx + Math.cos(ang) * Math.max(24, dist), by + Math.sin(ang) * Math.max(24, dist));
-      fctx.stroke();
+      // Off-horizon tuned/warm well directional shimmer beacons right along the mist edge!
+      for (const cue of (v.horizon_cues || [])) {
+        const ang = Math.atan2(cue.dir[1], cue.dir[0]);
+        const span = cue.warm ? 0.34 : 0.22;
+        fctx.strokeStyle = dark ? "#5ef2ca" : "#159a7a";
+        fctx.globalAlpha = (cue.warm ? 0.80 : 0.50) + 0.15 * pulse;
+        fctx.lineWidth = cue.warm ? 4.2 : 2.8;
+        fctx.beginPath(); fctx.arc(hx, hy, srPx - 1, ang - span / 2, ang + span / 2); fctx.stroke();
+        fctx.globalAlpha = 1;
+      }
+
+      // Off-horizon arriving wave directional pulse ticks along the mist edge!
+      for (const wv of waves) {
+        if (wv.sender === seatFocus || (wv.dist || 0) <= sr) continue;
+        const ang = Math.atan2(wv.rel_dir?.[1] || 0, wv.rel_dir?.[0] || 1);
+        const vis = (0.20 + 0.80 * openScale) * (wv.strength || 0.5);
+        fctx.strokeStyle = wv.sender === "field" ? (dark ? "#5ef2ca" : "#159a7a") : waveColor(wv.wave, vis);
+        fctx.lineWidth = 2.5 + wv.amp * 2.5;
+        fctx.beginPath(); fctx.arc(hx, hy, srPx + 3, ang - 0.18, ang + 0.18); fctx.stroke();
+      }
+    }
+
+    // Live drag-to-sculpt continuous wave preview on human's viewport
+    if (dragWave && state.human_seat && (mode === "truth" || seatFocus === state.human_seat)) {
+      const hpos = isLocal ? v.self_pos : t.pos[state.human_seat];
+      if (hpos) {
+        const [bx, by] = toPx(hpos, L);
+        const dx = dragWave.cx - dragWave.sx, dy = dragWave.cy - dragWave.sy;
+        const dist = Math.hypot(dx, dy);
+        const amp = Math.min(1.0, Math.max(0.18, dist / (L.half * 0.65)));
+        const ang = dist > 5 ? Math.atan2(dy, dx) : Math.atan2(dragWave.cy - by, dragWave.cx - bx);
+        const wv = [Math.cos(ang), Math.sin(ang), (amp - 0.5) * 1.4, 0];
+        fctx.strokeStyle = waveColor(wv, 0.78); fctx.lineWidth = 2; fctx.setLineDash([6, 5]);
+        fctx.beginPath(); fctx.arc(bx, by, Math.min((0.45 + amp * 1.95) * L.half, L.half * 1.9), 0, Math.PI * 2); fctx.stroke();
+        fctx.setLineDash([]);
+        fctx.beginPath(); fctx.moveTo(bx, by); fctx.lineTo(bx + Math.cos(ang) * Math.max(24, dist), by + Math.sin(ang) * Math.max(24, dist)); fctx.stroke();
+      }
+    }
+
+    // Subtle viewport caption when in Split mode
+    if (labelText) {
+      fctx.fillStyle = dark ? "rgba(18,21,29,0.78)" : "rgba(255,255,255,0.82)";
+      fctx.beginPath(); fctx.roundRect(L.cx - L.half + 10, L.cy - L.half + 10, 118, 22, 99); fctx.fill();
+      fctx.fillStyle = dark ? "#eef1f7" : "#1c1e24";
+      fctx.font = "600 11px var(--sans)"; fctx.textAlign = "left"; fctx.textBaseline = "middle";
+      fctx.fillText(labelText, L.cx - L.half + 20, L.cy - L.half + 21);
     }
 
     fctx.restore();
   }
 
-  /* ==================== POLAR ATTRACTOR MIRROR ==================== */
+  function drawField(nowMs) {
+    requestAnimationFrame(drawField);
+    const M = canvasMetrics();
+    fctx.setTransform(M.dpr, 0, 0, M.dpr, 0, 0);
+    fctx.fillStyle = isDark() ? "#12151d" : "#faf8f3";
+    fctx.fillRect(0, 0, M.w, M.h);
+    if (!state || !state.views?.truth) return;
+
+    if (lens === "split") {
+      const gap = 16;
+      const half = Math.max(110, Math.min((M.w - 48 - gap) / 4, (M.h - 126) / 2));
+      const leftSeat = state.human_seat || state.seats[0];
+      const rightSeat = state.seats.find((s) => s !== leftSeat) || state.seats[0];
+      renderFieldViewport({ cx: M.w / 2 - half - gap / 2, cy: M.h / 2 - 8, half }, "local", leftSeat, leftSeat === state.human_seat ? `Your Horizon (${leftSeat})` : `Omi-${leftSeat} Horizon`, nowMs);
+      renderFieldViewport({ cx: M.w / 2 + half + gap / 2, cy: M.h / 2 - 8, half }, "local", rightSeat, `Omi-${rightSeat} Horizon`, nowMs);
+    } else if (lens === "truth") {
+      renderFieldViewport(singleBox(M.w, M.h), "truth", null, "", nowMs);
+    } else {
+      const seatFocus = activeFocusSeat();
+      renderFieldViewport(singleBox(M.w, M.h), "local", seatFocus, "", nowMs);
+    }
+  }
+
+  /* ==================== POLAR ATTRACTOR MIRROR & PERMEABILITY TIMELINE ==================== */
   function drawMirror(points) {
-    const cv = $("mirrorCanvas");
-    const ctx = cv.getContext("2d");
+    const cv = $("mirrorCanvas"), ctx = cv.getContext("2d");
     const w = cv.width, h = cv.height, cx = w / 2, cy = h / 2, R = Math.min(w, h) * 0.41;
     const dark = isDark();
-    ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = dark ? "#12151d" : "#faf8f3";
-    ctx.fillRect(0, 0, w, h);
-
-    ctx.strokeStyle = dark ? "rgba(255,255,255,0.10)" : "rgba(28,30,36,0.10)";
-    ctx.lineWidth = 1;
-    for (const f of [0.35, 0.7, 1.0]) {
-      ctx.beginPath(); ctx.arc(cx, cy, R * f, 0, Math.PI * 2); ctx.stroke();
-    }
+    ctx.fillStyle = dark ? "#12151d" : "#faf8f3"; ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = dark ? "rgba(255,255,255,0.10)" : "rgba(28,30,36,0.10)"; ctx.lineWidth = 1;
+    for (const f of [0.35, 0.7, 1.0]) { ctx.beginPath(); ctx.arc(cx, cy, R * f, 0, Math.PI * 2); ctx.stroke(); }
     ctx.beginPath(); ctx.moveTo(cx - R, cy); ctx.lineTo(cx + R, cy); ctx.moveTo(cx, cy - R); ctx.lineTo(cx, cy + R); ctx.stroke();
-
     for (let i = 0; i < points.length; i++) {
-      const pt = points[i];
-      const px = cx + pt.x * R;
-      const py = cy + pt.y * R;
-      const age = (i + 1) / Math.max(1, points.length);
+      const pt = points[i], age = (i + 1) / Math.max(1, points.length);
       ctx.fillStyle = waveColor([Math.cos(pt.phi), Math.sin(pt.phi)], 0.25 + 0.72 * age);
-      ctx.beginPath();
-      ctx.arc(px, py, 2.6 + pt.amp * 3.2, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.beginPath(); ctx.arc(cx + pt.x * R, cy + pt.y * R, 2.5 + pt.amp * 3.0, 0, Math.PI * 2); ctx.fill();
     }
   }
 
-  /* ==================== 28-DIM RAW RADIAL RING ==================== */
-  function drawRadialRing(obs) {
-    const cv = $("ringCanvas");
-    const ctx = cv.getContext("2d");
-    const w = cv.width, h = cv.height, cx = w / 2, cy = h / 2, R = Math.min(w, h) * 0.40;
-    const dark = isDark();
-    ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = dark ? "#12151d" : "#faf8f3";
-    ctx.fillRect(0, 0, w, h);
-    if (!obs || obs.length < 28) return;
-
-    const matter = obs.slice(6, 14);
-    const coupled = obs.slice(14, 22);
-    for (let s = 0; s < 8; s++) {
-      const a0 = -Math.PI + (s / 8) * Math.PI * 2;
-      const a1 = -Math.PI + ((s + 1) / 8) * Math.PI * 2;
-      ctx.fillStyle = `rgba(217, 147, 30, ${(0.08 + matter[s] * 0.85).toFixed(2)})`;
-      ctx.beginPath();
-      ctx.arc(cx, cy, R, a0, a1);
-      ctx.arc(cx, cy, R * 0.64, a1, a0, true);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = `rgba(21, 154, 122, ${(0.08 + coupled[s] * 0.85).toFixed(2)})`;
-      ctx.beginPath();
-      ctx.arc(cx, cy, R * 0.60, a0, a1);
-      ctx.arc(cx, cy, R * 0.28, a1, a0, true);
-      ctx.closePath();
-      ctx.fill();
-    }
-    // Subtle radial sector lines & cardinal boundary proximity ticks
-    ctx.strokeStyle = dark ? "rgba(255,255,255,0.12)" : "rgba(28,30,36,0.12)";
-    ctx.lineWidth = 1;
-    for (let s = 0; s < 8; s++) {
-      const a = -Math.PI + (s / 8) * Math.PI * 2;
-      ctx.beginPath();
-      ctx.moveTo(cx + Math.cos(a) * R * 0.28, cy + Math.sin(a) * R * 0.28);
-      ctx.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R);
+  function drawGateTimeline(trace) {
+    const cv = $("gateCanvas"), ctx = cv.getContext("2d");
+    const w = cv.width, h = cv.height, dark = isDark();
+    ctx.fillStyle = dark ? "#12151d" : "#faf8f3"; ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = dark ? "rgba(255,255,255,0.08)" : "rgba(28,30,36,0.08)"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, h * 0.5); ctx.lineTo(w, h * 0.5); ctx.stroke();
+    if (!trace || trace.length < 2) return;
+    const cols = [seatColor("B"), dark ? "#f2be54" : "#d9931e", dark ? "#34c9a2" : "#159a7a"];
+    for (let c = 0; c < 3; c++) {
+      ctx.strokeStyle = cols[c]; ctx.lineWidth = 1.8; ctx.beginPath();
+      for (let i = 0; i < trace.length; i++) {
+        const x = 8 + (i / (trace.length - 1)) * (w - 16);
+        const y = h - 8 - (trace[i][c] ?? 0.5) * (h - 16);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
       ctx.stroke();
     }
-    const prox = [obs[22] || 0, obs[23] || 0, obs[24] || 0, obs[25] || 0]; // -y, +y, -x, +x
-    const pDirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
-    for (let i = 0; i < 4; i++) {
-      if (prox[i] > 0.05) {
-        ctx.strokeStyle = dark ? `rgba(242,95,124,${(0.3 + 0.7 * prox[i]).toFixed(2)})` : `rgba(214,61,92,${(0.3 + 0.7 * prox[i]).toFixed(2)})`;
-        ctx.lineWidth = 3;
-        const [dx, dy] = pDirs[i];
-        ctx.beginPath();
-        ctx.moveTo(cx + dx * (R + 4) - dy * 10, cy + dy * (R + 4) + dx * 10);
-        ctx.lineTo(cx + dx * (R + 4) + dy * 10, cy + dy * (R + 4) - dx * 10);
-        ctx.stroke();
+  }
+
+  /* ==================== 36-DIM 3-RING EGO-CENTRIC SENSORY RING ==================== */
+  function drawRadialRing(obs) {
+    const cv = $("ringCanvas"), ctx = cv.getContext("2d");
+    const w = cv.width, h = cv.height, cx = w / 2, cy = h / 2, R = Math.min(w, h) * 0.42;
+    const dark = isDark();
+    ctx.fillStyle = dark ? "#12151d" : "#faf8f3"; ctx.fillRect(0, 0, w, h);
+    if (!obs || obs.length < 36) return;
+
+    const matter = obs.slice(4, 12), wells = obs.slice(12, 20), peers = obs.slice(20, 28);
+    const rings = [
+      [matter, R, R * 0.72, "217,147,30"],
+      [wells,  R * 0.70, R * 0.44, "21,154,122"],
+      [peers,  R * 0.42, R * 0.18, "123,76,226"],
+    ];
+    for (const [arr, rOut, rIn, rgb] of rings) {
+      for (let s = 0; s < 8; s++) {
+        const a0 = -Math.PI + (s / 8) * Math.PI * 2, a1 = -Math.PI + ((s + 1) / 8) * Math.PI * 2;
+        ctx.fillStyle = `rgba(${rgb},${(0.08 + (arr[s] || 0) * 0.85).toFixed(2)})`;
+        ctx.beginPath(); ctx.arc(cx, cy, rOut, a0, a1); ctx.arc(cx, cy, rIn, a1, a0, true); ctx.closePath(); ctx.fill();
       }
     }
-    // Acoustic wave gradient arrow
-    const hx = obs[26] || 0, hy = obs[27] || 0;
-    if (Math.hypot(hx, hy) > 0.05) {
-      ctx.strokeStyle = dark ? "#6e94ff" : "#2f6fe4";
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(cx + hx * R * 0.85, cy + hy * R * 0.85);
-      ctx.stroke();
+    ctx.strokeStyle = dark ? "rgba(255,255,255,0.12)" : "rgba(28,30,36,0.12)"; ctx.lineWidth = 1;
+    for (let s = 0; s < 8; s++) {
+      const a = -Math.PI + (s / 8) * Math.PI * 2;
+      ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * R * 0.18, cy + Math.sin(a) * R * 0.18); ctx.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); ctx.stroke();
     }
+    const pDirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+    for (let i = 0; i < 4; i++) {
+      const pv = obs[28 + i] || 0;
+      if (pv > 0.05) {
+        ctx.strokeStyle = dark ? `rgba(242,95,124,${(0.3 + 0.7 * pv).toFixed(2)})` : `rgba(214,61,92,${(0.3 + 0.7 * pv).toFixed(2)})`;
+        ctx.lineWidth = 3;
+        const [dx, dy] = pDirs[i];
+        ctx.beginPath(); ctx.moveTo(cx + dx * (R + 4) - dy * 10, cy + dy * (R + 4) + dx * 10); ctx.lineTo(cx + dx * (R + 4) + dy * 10, cy + dy * (R + 4) - dx * 10); ctx.stroke();
+      }
+    }
+    // Peer wave gradient (blue) & Field resonance gradient (emerald)
+    const drawArrow = (vx, vy, col) => {
+      if (Math.hypot(vx, vy) < 0.05) return;
+      ctx.strokeStyle = col; ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + vx * R * 0.85, cy + vy * R * 0.85); ctx.stroke();
+    };
+    drawArrow(obs[32] || 0, obs[33] || 0, dark ? "#6e94ff" : "#2f6fe4");
+    drawArrow(obs[34] || 0, obs[35] || 0, dark ? "#34c9a2" : "#159a7a");
   }
 
-  /* ==================== INPUTS: STEERING & CANVAS WAVE SCULPTING ==================== */
+  /* ==================== INPUTS ==================== */
   function computeKeyForce() {
     let fx = 0, fy = 0;
     if (keysDown.has("w") || keysDown.has("arrowup")) fy -= 1;
@@ -883,65 +924,42 @@
     if (n > 1) { fx /= n; fy /= n; }
     return [fx * 0.92, fy * 0.92];
   }
-
   async function syncForce(stepIfSync = false) {
     if (!state || !state.human_seat) return;
     const f = computeKeyForce();
-    const changed = Math.hypot(f[0] - lastForceSent[0], f[1] - lastForceSent[1]) > 0.02;
-    if (changed) {
+    if (Math.hypot(f[0] - lastForceSent[0], f[1] - lastForceSent[1]) > 0.02) {
       lastForceSent = f;
       await api("/api/force", { force: f });
     }
-    if (stepIfSync && state.clock_mode === "sync") {
-      applyState(await api("/api/step", { force: f }));
-    }
+    if (stepIfSync && state.clock_mode === "sync") applyState(await api("/api/step", { force: f }));
   }
 
   window.addEventListener("keydown", (e) => {
     if (document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
     const k = e.key.toLowerCase();
     if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
-      e.preventDefault();
-      keysDown.add(k);
-      syncForce(true);
+      e.preventDefault(); keysDown.add(k); syncForce(true);
     } else if (k === " ") {
-      e.preventDefault();
-      keysDown.clear();
-      syncForce(true);
+      e.preventDefault(); keysDown.clear(); syncForce(true);
     }
   });
-  window.addEventListener("keyup", (e) => {
-    const k = e.key.toLowerCase();
-    if (keysDown.has(k)) {
-      keysDown.delete(k);
-      syncForce(false);
-    }
-  });
+  window.addEventListener("keyup", (e) => { const k = e.key.toLowerCase(); if (keysDown.has(k)) { keysDown.delete(k); syncForce(false); } });
   window.addEventListener("blur", () => { if (keysDown.size) { keysDown.clear(); syncForce(false); } });
 
-  function pointerCoords(ev) {
-    const r = fieldCanvas.getBoundingClientRect();
-    return { x: ev.clientX - r.left, y: ev.clientY - r.top };
-  }
+  function pointerCoords(ev) { const r = fieldCanvas.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; }
   fieldCanvas.addEventListener("pointerdown", (ev) => {
     if (!state || !state.human_seat) return;
     fieldCanvas.setPointerCapture(ev.pointerId);
     const p = pointerCoords(ev);
     dragWave = { sx: p.x, sy: p.y, cx: p.x, cy: p.y };
   });
-  fieldCanvas.addEventListener("pointermove", (ev) => {
-    if (!dragWave) return;
-    const p = pointerCoords(ev);
-    dragWave.cx = p.x;
-    dragWave.cy = p.y;
-  });
-  fieldCanvas.addEventListener("pointerup", async (ev) => {
+  fieldCanvas.addEventListener("pointermove", (ev) => { if (!dragWave) return; const p = pointerCoords(ev); dragWave.cx = p.x; dragWave.cy = p.y; });
+  fieldCanvas.addEventListener("pointerup", async () => {
     if (!dragWave || !state || !state.human_seat) { dragWave = null; return; }
-    const L = worldLayout();
+    const M = canvasMetrics(), L = singleBox(M.w, M.h);
     const pos = state.views?.truth?.pos?.[state.human_seat] || [0, 0];
     const [bx, by] = toPx(pos, L);
-    const dx = dragWave.cx - dragWave.sx;
-    const dy = dragWave.cy - dragWave.sy;
+    const dx = dragWave.cx - dragWave.sx, dy = dragWave.cy - dragWave.sy;
     const dist = Math.hypot(dx, dy);
     const amp = Math.min(1.0, Math.max(0.24, dist / (L.half * 0.65)));
     const ang = dist > 6 ? Math.atan2(dy, dx) : Math.atan2(dragWave.cy - by, dragWave.cx - bx);
@@ -951,35 +969,23 @@
   });
 
   /* ==================== CONTROLS ==================== */
-  document.querySelectorAll("#worldSeg button").forEach((b) => b.addEventListener("click", async () => {
-    applyState(await api("/api/reset", { backend: b.dataset.world }));
-  }));
-  document.querySelectorAll("#nSeg button").forEach((b) => b.addEventListener("click", async () => {
-    applyState(await api("/api/reset", { n_agents: Number(b.dataset.n) }));
-  }));
+  document.querySelectorAll("#worldSeg button").forEach((b) => b.addEventListener("click", async () => applyState(await api("/api/reset", { backend: b.dataset.world }))));
+  document.querySelectorAll("#nSeg button").forEach((b) => b.addEventListener("click", async () => applyState(await api("/api/reset", { n_agents: Number(b.dataset.n) }))));
   document.querySelectorAll("#seatSeg button").forEach((b) => b.addEventListener("click", async () => {
-    applyState(await api("/api/seat", { human_seat: b.dataset.seat || null }));
+    const nxt = b.dataset.seat || null;
+    if (!nxt && lens === "self") lens = "truth";
+    else if (nxt && lens === "truth") lens = "self";
+    applyState(await api("/api/seat", { human_seat: nxt }));
   }));
-  document.querySelectorAll("#rewardSeg button").forEach((b) => b.addEventListener("click", async () => {
-    applyState(await api("/api/reset", { reward_mode: b.dataset.rm }));
+  document.querySelectorAll("#lensSeg button").forEach((b) => b.addEventListener("click", () => {
+    lens = b.dataset.lens;
+    applyState(state);
   }));
-  $("tensionSlider").addEventListener("input", async (e) => {
-    $("tensionVal").textContent = Number(e.target.value).toFixed(2);
-    applyState(await api("/api/tension", { tension: Number(e.target.value) }));
-  });
-  $("openSlider").addEventListener("input", async (e) => {
-    $("openVal").textContent = Number(e.target.value).toFixed(1);
-    applyState(await api("/api/settings", { human_openness: Number(e.target.value) }));
-  });
-  $("clockBtn").addEventListener("click", async () => {
-    const next = state?.clock_mode === "async" ? "sync" : "async";
-    applyState(await api("/api/clock", { clock_mode: next }));
-  });
-  $("soundBtn").addEventListener("click", () => {
-    soundOn = !soundOn;
-    $("soundBtn").textContent = soundOn ? "Sound On" : "Sound Off";
-    $("soundBtn").classList.toggle("active", soundOn);
-  });
+  document.querySelectorAll("#rewardSeg button").forEach((b) => b.addEventListener("click", async () => applyState(await api("/api/reset", { reward_mode: b.dataset.rm }))));
+  $("tensionSlider").addEventListener("input", async (e) => { $("tensionVal").textContent = Number(e.target.value).toFixed(2); applyState(await api("/api/tension", { tension: Number(e.target.value) })); });
+  $("openSlider").addEventListener("input", async (e) => { $("openVal").textContent = Number(e.target.value).toFixed(2); applyState(await api("/api/settings", { human_openness: Number(e.target.value) })); });
+  $("clockBtn").addEventListener("click", async () => applyState(await api("/api/clock", { clock_mode: state?.clock_mode === "async" ? "sync" : "async" })));
+  $("soundBtn").addEventListener("click", () => { soundOn = !soundOn; $("soundBtn").textContent = soundOn ? "Sound On" : "Sound Off"; $("soundBtn").classList.toggle("active", soundOn); });
   $("themeBtn").addEventListener("click", () => {
     const nxt = isDark() ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", nxt);
@@ -990,12 +996,8 @@
     observerOpen = !observerOpen;
     $("observerDrawer").classList.toggle("closed", !observerOpen);
     $("observerBtn").classList.toggle("active", observerOpen);
-    const hp = document.querySelector(".hint-pill");
-    if (hp) hp.style.display = observerOpen ? "none" : "";
-    if (observerOpen && state) {
-      renderObserver(state);
-      if (activeTab === "field") refreshLogs();
-    }
+    $("hintPill").style.display = observerOpen ? "none" : "";
+    if (observerOpen && state) { renderObserver(state); if (activeTab === "field") refreshLogs(); }
   });
   document.querySelectorAll(".drawer-tabs button").forEach((b) => b.addEventListener("click", () => {
     activeTab = b.dataset.tab;
@@ -1030,7 +1032,7 @@
   }));
 
   $("evalBtn").addEventListener("click", async () => {
-    $("rlStatus").textContent = "Running 6-suite continuous-field evaluation…";
+    $("rlStatus").textContent = "Running 7-suite continuous-field evaluation…";
     const rep = await api("/api/eval", { episodes: 3 });
     const bname = Object.keys(rep.backends || {})[0];
     const suites = rep.backends?.[bname] || {};
@@ -1056,7 +1058,7 @@
       applyState(await api("/api/state"));
       if (observerOpen && activeTab === "field") refreshLogs();
     } catch (_) {}
-    pollTimer = setTimeout(poll, state?.clock_mode === "async" ? 190 : 900);
+    setTimeout(poll, state?.clock_mode === "async" ? 190 : 900);
   }
 
   requestAnimationFrame(drawField);

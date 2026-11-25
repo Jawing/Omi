@@ -18,27 +18,26 @@ def _ortho(layer: nn.Linear, std: float = np.sqrt(2.0), bias: float = 0.0) -> nn
 
 
 class RecurrentOmiCore(nn.Module):
-    """Unlabeled continuous-expression mind: Balancing, Aligning, Present.
+    """Unlabeled continuous-expression mind: strictly separated Peer0 / Peer1 / Field permeability.
 
     Tick flow:
       1. Compute 3-channel sensory permeability ``g_t = (g_peer0, g_peer1, g_field) ~ Beta``
-         from ``(h_{t-1}, energy, still_norm, slot0_present, slot1_present)``.
-      2. Modulate incoming peer waves AND external radial field intensity with straight-through
-         mean path ``g_perceived = mean + (g_t - mean).detach()`` for exact 0-KL BPTT gradients.
+         from ``(h_{t-1}, energy, still_norm, slot0_present, slot1_present, slot2_present)``.
+      2. Cleanly modulate each incoming channel with straight-through exact 0-KL BPTT:
+         - Slot 0 (Peer 0 waves) & peer acoustic gradient ``obs[32..34]`` -> gated by ``g_peer0`` (or max peer gate).
+         - Slot 1 (Peer 1 / crowd waves) -> gated by ``g_peer1``.
+         - Slot 2 (Field resonance pulses), external radial rings ``obs[4..28]``, & field gradient ``obs[34..36]``
+           -> gated strictly by ``g_field`` (closing a peer gate NEVER blocks the physical world!).
       3. Update recurrent memory ``h_t = LayerNorm(GRU([gated_obs, gated_waves, scalars], h_{t-1}))``.
-      4. Emit completely unlabeled continuous actions:
-         - Motion force ``v_t in [-1, 1]^2`` (Normal)
-         - Stillness vs. Emit gate ``e_t in {0, 1}`` (calm silence prior, energy-masked)
-         - Wave intensity ``a_t in (0, 1)`` (Beta, whisper <-> wide wave)
-         - Unlabeled wave signature ``w_t in [-1, 1]^4`` (Normal)
-         - Value estimate ``V(h_t)``
+      4. Emit completely unlabeled continuous actions: force ``[-1,1]^2``, stillness/emit gate, ``amp``, ``wave[-1,1]^4``.
     """
 
     def __init__(
         self,
-        obs_dim: int = 28,
+        obs_dim: int = 36,
         wave_dim: int = 4,
         peer_slots: int = 2,
+        field_slots: int = 1,
         hidden_dim: int = 64,
         silence_init_bias: float = 1.6,
     ) -> None:
@@ -47,19 +46,21 @@ class RecurrentOmiCore(nn.Module):
         self.wave_dim = wave_dim
         self.slot_dim = wave_dim + 2
         self.peer_slots = peer_slots
-        self.msg_dim = self.slot_dim * peer_slots
-        self.gate_channels = peer_slots + 1  # (peer0, peer1, external_field)
+        self.field_slots = field_slots
+        self.total_slots = peer_slots + field_slots  # 3 slots: [peer0, peer1, field]
+        self.msg_dim = self.slot_dim * self.total_slots  # 18 dims
+        self.gate_channels = self.total_slots            # 3 channels: (peer0, peer1, field)
         self.hidden_dim = hidden_dim
 
         # 1. 3-channel sensory permeability gate g_t in (0, 1)^3
         self.gate_net = nn.Sequential(
-            _ortho(nn.Linear(hidden_dim + 2 + peer_slots, hidden_dim // 2)),
+            _ortho(nn.Linear(hidden_dim + 2 + self.total_slots, hidden_dim // 2)),
             nn.Tanh(),
             _ortho(nn.Linear(hidden_dim // 2, self.gate_channels * 2), std=0.2),
         )
 
         # 2. Recurrent core h_t (Past -> Present -> Future)
-        in_dim = obs_dim + self.msg_dim + 2 + peer_slots
+        in_dim = obs_dim + self.msg_dim + 2 + self.total_slots
         self.input_proj = nn.Sequential(_ortho(nn.Linear(in_dim, hidden_dim)), nn.Tanh())
         self.gru = nn.GRUCell(hidden_dim, hidden_dim)
         self.h_norm = nn.LayerNorm(hidden_dim)
@@ -71,7 +72,7 @@ class RecurrentOmiCore(nn.Module):
         # 4. Unlabeled wave heads: stillness/emit gate + continuous amplitude + continuous wave w_t
         self.emit_head = _ortho(nn.Linear(hidden_dim, 2), std=0.05)
         with torch.no_grad():
-            self.emit_head.bias[0] = float(silence_init_bias)  # Index 0 = stillness
+            self.emit_head.bias[0] = float(silence_init_bias)
 
         self.amp_head = _ortho(nn.Linear(hidden_dim, 2), std=0.15)
         self.wave_head = _ortho(nn.Linear(hidden_dim, wave_dim), std=0.12)
@@ -100,7 +101,7 @@ class RecurrentOmiCore(nn.Module):
         deterministic: bool = False,
     ) -> dict[str, Any]:
         B = obs.shape[0]
-        msg_slots = msg.view(B, self.peer_slots, self.slot_dim)
+        msg_slots = msg.view(B, self.total_slots, self.slot_dim)
         slot_present = (msg_slots.norm(dim=-1) > 1e-4).float()
         scalars = torch.cat([energy, still_norm, slot_present], dim=-1)
 
@@ -113,11 +114,23 @@ class RecurrentOmiCore(nn.Module):
         gate_lp = gate_dist.log_prob(torch.clamp(g_t, 1e-4, 1.0 - 1e-4)).sum(-1)
         gate_ent = gate_dist.entropy().sum(-1)
 
+        # Exact straight-through gating: each wave slot is modulated strictly by its own channel!
         g_st = gate_dist.mean + (g_t - gate_dist.mean).detach()
-        gated_waves = (msg_slots * g_st[:, : self.peer_slots].unsqueeze(-1)).reshape(B, self.msg_dim)
-        # Dampen external radial sensory ring [6..22] by g_field while preserving proprioception [0..6] & walls [22..26]
-        g_field = 0.20 + 0.80 * g_st[:, self.peer_slots : self.peer_slots + 1]
-        gated_obs = torch.cat([obs[:, :6], obs[:, 6:22] * g_field, obs[:, 22:26], obs[:, 26:28] * g_st[:, 0:1]], dim=-1)
+        gated_waves = (msg_slots * g_st.unsqueeze(-1)).reshape(B, self.msg_dim)
+        g_peer_mean = g_st[:, : self.peer_slots].mean(dim=-1, keepdim=True)
+        g_field_rad = 0.25 + 0.75 * g_st[:, self.peer_slots : self.peer_slots + 1]
+        g_field_wave = g_st[:, self.peer_slots : self.peer_slots + 1]
+        # obs layout (36d): [0..4] proprio | [4..28] radial matter/well/peer | [28..32] walls | [32..34] peer_dir | [34..36] field_dir
+        gated_obs = torch.cat(
+            [
+                obs[:, :4],
+                obs[:, 4:28] * g_field_rad,
+                obs[:, 28:32],
+                obs[:, 32:34] * g_peer_mean,
+                obs[:, 34:36] * g_field_wave,
+            ],
+            dim=-1,
+        )
 
         # 2. Recurrent state update
         core_in = self.input_proj(torch.cat([gated_obs, gated_waves, scalars], dim=-1))
@@ -144,7 +157,7 @@ class RecurrentOmiCore(nn.Module):
         emit_ent = emit_dist.entropy()
         emitted_mask = (e_act == 1).float()
 
-        # 5. Unlabeled wave intensity & 4D harmonic signature (credited strictly when emitting!)
+        # 5. Unlabeled wave intensity & 4D harmonic signature (credited strictly when emitting)
         a_raw = self.amp_head(h_next)
         amp_dist = Beta(1.3 + F.softplus(a_raw[..., 0]), 1.3 + F.softplus(a_raw[..., 1]))
         a_act = (amp_dist.mean if deterministic else amp_dist.sample()) if amp_action is None else torch.clamp(amp_action, 1e-4, 1.0 - 1e-4)
@@ -193,7 +206,7 @@ class EnsembleWorldPredictor(nn.Module):
     def __init__(self, hidden_dim: int, wave_dim: int, target_dim: int, ensemble_size: int = 3) -> None:
         super().__init__()
         self.target_dim = target_dim
-        in_dim = hidden_dim + 2 + 1 + 1 + wave_dim  # h + force(2) + emit(1) + amp(1) + wave(4)
+        in_dim = hidden_dim + 2 + 1 + 1 + wave_dim
         self.heads = nn.ModuleList(
             [
                 nn.Sequential(nn.Linear(in_dim, hidden_dim), nn.ReLU(), nn.Linear(hidden_dim, target_dim))

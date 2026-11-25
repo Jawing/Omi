@@ -105,6 +105,11 @@ def create_app(
         seat = b.get("human_seat")
         return jsonify(room.set_human_seat(None if not seat else str(seat).upper()))
 
+    @app.post("/api/version")
+    def post_version() -> Any:
+        b = request.get_json(silent=True) or {}
+        return jsonify(room.set_seat_version(str(b.get("seat", "B")), str(b.get("version", "from-0"))))
+
     @app.post("/api/tension")
     def post_tension() -> Any:
         b = request.get_json(silent=True) or {}

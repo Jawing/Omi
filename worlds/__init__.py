@@ -8,7 +8,7 @@ import gymnasium as gym
 import numpy as np
 
 from config import WorldConfig
-from worlds.field import LivingFieldWorld, sense_radial_28d
+from worlds.field import LivingFieldWorld, sense_radial_28d, sense_radial_36d
 from worlds.mujoco import MuJoCoFieldWorld
 from worlds.users import FieldPartner, ScriptedPartner
 
@@ -64,4 +64,5 @@ __all__ = [
     "SingleAgentGymWrapper",
     "make_world",
     "sense_radial_28d",
+    "sense_radial_36d",
 ]

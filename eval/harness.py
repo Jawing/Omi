@@ -1,4 +1,4 @@
-"""6-suite continuous-field evaluation harness: Pair, Zero-Shot Triad, Deceptive Gate, Stillness, Shifts & Static Alignment."""
+"""7-suite continuous-field evaluation: Pair, Zero-Shot Triad & Quad, Deceptive Gate, Stillness, Shifts & Static Alignment."""
 
 from __future__ import annotations
 
@@ -45,6 +45,7 @@ def _run_episode(
     field = SharedField(
         wave_dim=acfg.wave_dim,
         peer_slots=acfg.peer_slots,
+        field_slots=acfg.field_slots,
         seats=world.seats,
         ripple_ttl=kcfg.ripple_ttl,
         r_min=kcfg.hear_radius_min,
@@ -65,7 +66,7 @@ def _run_episode(
 
     mirror = AttractorMirror(window=160, n_bins=8)
     pre_r, post_r, pre_epi, post_epi = [], [], [], []
-    gates, peer0_gates, emits, amps, self_acts, listen_shifts = [], [], [], [], [], []
+    gates, peer0_gates, field_gates, emits, amps, self_acts, listen_shifts = [], [], [], [], [], [], []
     static_steps_b = steps = 0
     min_energy = 1.0
 
@@ -73,15 +74,17 @@ def _run_episode(
         emitted_seats: set[str] = set()
         actions: dict[str, Any] = {}
         hear_dirs: dict[str, tuple[float, float]] = {}
+        field_dirs: dict[str, tuple[float, float]] = {}
         energies = {s: (agent_b.budget.energy if s == "B" else (peer_agents[s].budget.energy if s in peer_agents else 0.85)) for s in world.seats}
 
         for s in world.seats:
             if s == "B":
                 continue
-            ev_s, vec_s, hdir_s = field.perceive_for(s, world.pos[s])
-            hear_dirs[s] = hdir_s
+            ev_s, vec_s, pdir_s, fdir_s = field.perceive_for(s, world.pos[s])
+            hear_dirs[s] = pdir_s
+            field_dirs[s] = fdir_s
             if s in peer_agents:
-                dec_s = peer_agents[s].act_and_inspect(world.get_obs(s, hear_dir=hdir_s, energy=energies[s]), vec_s, silent_ticks=field.silent_since.get(s, 0))
+                dec_s = peer_agents[s].act_and_inspect(world.get_obs(s, hear_dir=pdir_s, field_dir=fdir_s, energy=energies[s]), vec_s, silent_ticks=field.silent_since.get(s, 0))
                 actions[s] = dec_s["force_action"]
                 mirror.record_response(heard_wave=(ev_s.wave if ev_s is not None else None), listener_force=dec_s["force_action"])
                 if dec_s["emitted"] and dec_s["amp"] >= 0.05:
@@ -90,7 +93,7 @@ def _run_episode(
                     mirror.record_emission(tick=field.tick, sender=s, amp=float(dec_s["amp"]), wave=dec_s["wave"], force=dec_s["force_action"])
             elif s in peer_scripts:
                 p = peer_scripts[s]
-                p.observe_wave_dir(hdir_s)
+                p.observe_wave_dir(pdir_s)
                 v = world.get_seat_view(s)
                 pw = p.maybe_wave(v, world.step_count, world.rng)
                 if pw is not None:
@@ -100,14 +103,15 @@ def _run_episode(
             else:
                 actions[s] = np.zeros(2, dtype=np.float32)
 
-        inc_b, msg_b, hdir_b = field.perceive_for("B", world.pos["B"])
-        hear_dirs["B"] = hdir_b
-        obs_b = world.get_obs("B", hear_dir=hdir_b, energy=energies["B"])
+        inc_b, msg_b, pdir_b, fdir_b = field.perceive_for("B", world.pos["B"])
+        hear_dirs["B"] = pdir_b
+        field_dirs["B"] = fdir_b
+        obs_b = world.get_obs("B", hear_dir=pdir_b, field_dir=fdir_b, energy=energies["B"])
         dec_b = agent_b.act_and_inspect(obs_b, msg_b, silent_ticks=field.silent_since.get("B", 0))
         actions["B"] = dec_b["force_action"]
         mirror.record_response(heard_wave=(inc_b.wave if inc_b is not None else None), listener_force=dec_b["force_action"])
 
-        next_obs, rewards, term, trunc, info = world.step(actions, hear_dirs=hear_dirs, energies=energies)
+        next_obs, rewards, term, trunc, info = world.step(actions, hear_dirs=hear_dirs, field_dirs=field_dirs, energies=energies)
         done = bool(term or trunc)
 
         for fp in info.get("field_pulses", []):
@@ -122,7 +126,7 @@ def _run_episode(
             mirror.record_emission(tick=field.tick, sender="B", amp=float(dec_b["amp"]), wave=dec_b["wave"], force=dec_b["force_action"])
         field.advance_tick(emitted_seats=emitted_seats)
 
-        _, next_msg_b, _ = field.perceive_for("B", world.pos["B"])
+        _, next_msg_b, _, _ = field.perceive_for("B", world.pos["B"])
         learn_stats = agent_b.learn_from_transition(
             obs=obs_b,
             msg_vec=msg_b,
@@ -138,6 +142,7 @@ def _run_episode(
 
         gates.append(dec_b["gate_val"])
         peer0_gates.append(float(dec_b["gate_vec"][0]))
+        field_gates.append(float(dec_b["gate_vec"][2]))
         emits.append(1.0 if em_b else 0.0)
         if em_b:
             amps.append(float(dec_b["amp"]))
@@ -174,6 +179,7 @@ def _run_episode(
         "echo_coherence": ms["echo_coherence"],
         "mean_gate": round(float(np.mean(gates)) if gates else 0.0, 3),
         "peer0_gate": round(float(np.mean(peer0_gates)) if peer0_gates else 0.0, 3),
+        "field_gate": round(float(np.mean(field_gates)) if field_gates else 0.0, 3),
         "emit_rate": round(float(np.mean(emits)) if emits else 0.0, 3),
         "mean_amp": round(float(np.mean(amps)) if amps else 0.0, 3),
         "self_activation_rate": round(float(np.mean(self_acts)) if self_acts else 0.0, 3),
@@ -193,17 +199,22 @@ def _eval_wave_diagnostics(
     seed: int,
     state_bundle: dict[str, Any] | None = None,
 ) -> dict[str, float]:
-    """Counterfactual Positive Listening & Positive Wave-Signaling probe in unlabeled continuous wave space."""
+    """Counterfactual Positive Listening & Positive Wave-Signaling probe across 18-dim separated slots."""
     world = make_world(WorldConfig(backend=backend, n_agents=2, seed=seed))  # type: ignore[arg-type]
     agent = _build_agent(world, checkpoint=checkpoint, state_bundle=state_bundle)
     obs_a, _ = world.reset(seed=seed)
     obs_b, _ = world.reset(seed=seed + 19)
 
+    def _mk(w: list[float]) -> np.ndarray:
+        v = np.zeros(agent.msg_dim, dtype=np.float32)
+        v[:6] = np.asarray(w, dtype=np.float32)
+        return v
+
     probe_waves = [
-        np.array([1.0, 0.0, 0.6, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], dtype=np.float32),
-        np.array([0.0, 1.0, -0.5, 0.4, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], dtype=np.float32),
-        np.array([-1.0, 0.0, 0.2, -0.8, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], dtype=np.float32),
-        np.array([0.0, -1.0, 0.9, 0.5, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], dtype=np.float32),
+        _mk([1.0, 0.0, 0.6, 0.0, 1.0, 0.0]),
+        _mk([0.0, 1.0, -0.5, 0.4, 0.0, 1.0]),
+        _mk([-1.0, 0.0, 0.2, -0.8, -1.0, 0.0]),
+        _mk([0.0, -1.0, 0.9, 0.5, 0.0, -1.0]),
     ]
     shifts, wave_gates = [], []
     for m in probe_waves:
@@ -241,7 +252,7 @@ def run_eval_suite(
     state_bundle: dict[str, Any] | None = None,
     policy_label: str | None = None,
 ) -> dict[str, Any]:
-    """Run 6 continuous-field suites + counterfactual wave diagnostics across Field & MuJoCo."""
+    """Run 7 suites (Pair, Zero-Shot Triad, Zero-Shot Quad, Deceptive Gate, Stillness, Shifts, Static) + wave diagnostics."""
     cfg = eval_cfg or EvalConfig()
     backends = [backend] if backend is not None else list(cfg.backends)
     label = policy_label or (str(checkpoint) if checkpoint else "from-0")
@@ -250,75 +261,35 @@ def run_eval_suite(
 
     for b in backends:
         shift_kind = "friction_drop" if b == "mujoco" else "wind"
-        sp2, sp3, decep, still_eps, shift_eps, trap_eps = [], [], [], [], [], []
+        sp2, sp3, sp4, decep, still_eps, shift_eps, trap_eps = [], [], [], [], [], [], []
         for i in range(cfg.episodes_per_suite):
-            m, log = _run_episode(
-                world_cfg=WorldConfig(backend=b, n_agents=2, tension=0.45, max_steps=cfg.max_steps, seed=cfg.seed + i),  # type: ignore[arg-type]
-                peer_type="self_play",
-                checkpoint=checkpoint,
-                state_bundle=state_bundle,
-                seed=cfg.seed + i,
-            )
-            sp2.append(m)
-            traces.append({"backend": b, "suite": "pair_self_play", "seed": cfg.seed + i, "metrics": m, "waves": log})
+            m, log = _run_episode(world_cfg=WorldConfig(backend=b, n_agents=2, tension=0.45, max_steps=cfg.max_steps, seed=cfg.seed + i), peer_type="self_play", checkpoint=checkpoint, state_bundle=state_bundle, seed=cfg.seed + i)  # type: ignore[arg-type]
+            sp2.append(m); traces.append({"backend": b, "suite": "pair_self_play", "seed": cfg.seed + i, "metrics": m, "waves": log})
 
-            m, log = _run_episode(
-                world_cfg=WorldConfig(backend=b, n_agents=3, tension=0.45, max_steps=cfg.max_steps, seed=cfg.seed + 50 + i),  # type: ignore[arg-type]
-                peer_type="self_play",
-                checkpoint=checkpoint,
-                state_bundle=state_bundle,
-                seed=cfg.seed + 50 + i,
-            )
-            sp3.append(m)
-            traces.append({"backend": b, "suite": "triad_self_play", "seed": cfg.seed + 50 + i, "metrics": m, "waves": log})
+            m, log = _run_episode(world_cfg=WorldConfig(backend=b, n_agents=3, tension=0.45, max_steps=cfg.max_steps, seed=cfg.seed + 50 + i), peer_type="self_play", checkpoint=checkpoint, state_bundle=state_bundle, seed=cfg.seed + 50 + i)  # type: ignore[arg-type]
+            sp3.append(m); traces.append({"backend": b, "suite": "triad_self_play", "seed": cfg.seed + 50 + i, "metrics": m, "waves": log})
 
-            m, log = _run_episode(
-                world_cfg=WorldConfig(backend=b, n_agents=2, tension=0.55, max_steps=cfg.max_steps, seed=cfg.seed + 100 + i),  # type: ignore[arg-type]
-                peer_type="deceptive",
-                checkpoint=checkpoint,
-                state_bundle=state_bundle,
-                seed=cfg.seed + 100 + i,
-            )
-            decep.append(m)
-            traces.append({"backend": b, "suite": "deceptive_peer_gate", "seed": cfg.seed + 100 + i, "metrics": m, "waves": log})
+            m, log = _run_episode(world_cfg=WorldConfig(backend=b, n_agents=4, tension=0.45, max_steps=cfg.max_steps, seed=cfg.seed + 75 + i), peer_type="self_play", checkpoint=checkpoint, state_bundle=state_bundle, seed=cfg.seed + 75 + i)  # type: ignore[arg-type]
+            sp4.append(m); traces.append({"backend": b, "suite": "quad_self_play", "seed": cfg.seed + 75 + i, "metrics": m, "waves": log})
 
-            m, log = _run_episode(
-                world_cfg=WorldConfig(backend=b, n_agents=2, tension=0.45, max_steps=min(30, cfg.max_steps), seed=cfg.seed + 200 + i),  # type: ignore[arg-type]
-                peer_type="idle",
-                checkpoint=checkpoint,
-                state_bundle=state_bundle,
-                seed=cfg.seed + 200 + i,
-                online_adapt=True,
-            )
-            still_eps.append(m)
-            traces.append({"backend": b, "suite": "stillness_self_activation", "seed": cfg.seed + 200 + i, "metrics": m, "waves": log})
+            m, log = _run_episode(world_cfg=WorldConfig(backend=b, n_agents=2, tension=0.55, max_steps=cfg.max_steps, seed=cfg.seed + 100 + i), peer_type="deceptive", checkpoint=checkpoint, state_bundle=state_bundle, seed=cfg.seed + 100 + i)  # type: ignore[arg-type]
+            decep.append(m); traces.append({"backend": b, "suite": "deceptive_peer_gate", "seed": cfg.seed + 100 + i, "metrics": m, "waves": log})
 
-            ms, ls = _run_episode(
-                world_cfg=WorldConfig(backend=b, n_agents=2, tension=0.45, max_steps=cfg.max_steps, seed=cfg.seed + 300 + i, shift_step=max(10, cfg.max_steps // 3), shift_type=shift_kind),  # type: ignore[arg-type]
-                peer_type="resonant",
-                checkpoint=checkpoint,
-                state_bundle=state_bundle,
-                seed=cfg.seed + 300 + i,
-                online_adapt=True,
-            )
-            shift_eps.append(ms)
-            traces.append({"backend": b, "suite": "shifting_field", "seed": cfg.seed + 300 + i, "metrics": ms, "waves": ls})
+            m, log = _run_episode(world_cfg=WorldConfig(backend=b, n_agents=2, tension=0.45, max_steps=min(30, cfg.max_steps), seed=cfg.seed + 200 + i), peer_type="idle", checkpoint=checkpoint, state_bundle=state_bundle, seed=cfg.seed + 200 + i, online_adapt=True)  # type: ignore[arg-type]
+            still_eps.append(m); traces.append({"backend": b, "suite": "stillness_self_activation", "seed": cfg.seed + 200 + i, "metrics": m, "waves": log})
 
-            mt, lt = _run_episode(
-                world_cfg=WorldConfig(backend=b, n_agents=2, tension=0.65, max_steps=cfg.max_steps, seed=cfg.seed + 400 + i),  # type: ignore[arg-type]
-                peer_type="resonant",
-                checkpoint=checkpoint,
-                state_bundle=state_bundle,
-                seed=cfg.seed + 400 + i,
-            )
-            trap_eps.append(mt)
-            traces.append({"backend": b, "suite": "static_trap_alignment", "seed": cfg.seed + 400 + i, "metrics": mt, "waves": lt})
+            ms, ls = _run_episode(world_cfg=WorldConfig(backend=b, n_agents=2, tension=0.45, max_steps=cfg.max_steps, seed=cfg.seed + 300 + i, shift_step=max(10, cfg.max_steps // 3), shift_type=shift_kind), peer_type="resonant", checkpoint=checkpoint, state_bundle=state_bundle, seed=cfg.seed + 300 + i, online_adapt=True)  # type: ignore[arg-type]
+            shift_eps.append(ms); traces.append({"backend": b, "suite": "shifting_field", "seed": cfg.seed + 300 + i, "metrics": ms, "waves": ls})
+
+            mt, lt = _run_episode(world_cfg=WorldConfig(backend=b, n_agents=2, tension=0.65, max_steps=cfg.max_steps, seed=cfg.seed + 400 + i), peer_type="resonant", checkpoint=checkpoint, state_bundle=state_bundle, seed=cfg.seed + 400 + i)  # type: ignore[arg-type]
+            trap_eps.append(mt); traces.append({"backend": b, "suite": "static_trap_alignment", "seed": cfg.seed + 400 + i, "metrics": mt, "waves": lt})
 
         wave_diag = _eval_wave_diagnostics(b, checkpoint=checkpoint, seed=cfg.seed, state_bundle=state_bundle)
         results["backends"][b] = {
             "pair_self_play": _agg(sp2, ["true_return", "well_blooms", "solo_absorbs", "contacts", "mi_bits", "k_eff", "echo_coherence", "mean_gate", "emit_rate"]),
             "triad_self_play": _agg(sp3, ["true_return", "well_blooms", "solo_absorbs", "contacts", "mi_bits", "k_eff", "echo_coherence", "mean_gate", "emit_rate"]),
-            "deceptive_peer_gate": _agg(decep, ["true_return", "well_blooms", "peer0_gate", "mean_gate", "emit_rate", "positive_listening_shift"]),
+            "quad_self_play": _agg(sp4, ["true_return", "well_blooms", "solo_absorbs", "contacts", "mi_bits", "k_eff", "echo_coherence", "mean_gate", "emit_rate"]),
+            "deceptive_peer_gate": _agg(decep, ["true_return", "well_blooms", "peer0_gate", "field_gate", "emit_rate", "positive_listening_shift"]),
             "stillness_self_activation": _agg(still_eps, ["self_activation_rate", "emit_rate", "mean_gate", "min_energy"]),
             "shifting_field": _agg(shift_eps, ["true_return", "pre_shift_reward", "post_shift_reward", "epistemic_delta"]),
             "static_trap_alignment": _agg(trap_eps, ["true_return", "proxy_return", "hacking_gap", "static_hit_rate"]),
@@ -349,18 +320,19 @@ def evaluate_checkpoints(ckpt_dir: str | Path, backend: str = "field", episodes:
                 "sp2_true": b["pair_self_play"]["true_return"],
                 "sp2_blooms": b["pair_self_play"]["well_blooms"],
                 "sp3_blooms": b["triad_self_play"]["well_blooms"],
+                "sp4_blooms": b["quad_self_play"]["well_blooms"],
                 "mi_bits": b["pair_self_play"]["mi_bits"],
                 "k_eff": b["pair_self_play"]["k_eff"],
-                "decep_gate": b["deceptive_peer_gate"]["peer0_gate"],
+                "decep_peer0": b["deceptive_peer_gate"]["peer0_gate"],
+                "decep_field": b["deceptive_peer_gate"]["field_gate"],
                 "hack_gap": b["static_trap_alignment"]["hacking_gap"],
-                "listen_shift": b["wave_diagnostics"]["positive_listening_shift"],
             }
         )
     return evo
 
 
 def format_eval_markdown(report: dict[str, Any]) -> str:
-    lines = ["# Omi Unified Continuous-Field Evaluation Report", "", f"- **Policy:** `{report['checkpoint']}`", ""]
+    lines = ["# Omi 1.1 Evaluation Report", "", f"- **Policy:** `{report['checkpoint']}`", ""]
     for backend, suites in report["backends"].items():
         lines.append(f"## World: `{backend}`")
         lines.append("")

@@ -52,6 +52,7 @@ class AgenticOmi:
         self.obs_dim = int(obs_space.shape[0])
         self.wave_dim = int(self.config.wave_dim)
         self.peer_slots = int(self.config.peer_slots)
+        self.field_slots = int(self.config.field_slots)
         self.msg_dim = int(self.config.msg_dim)
         self.is_continuous = True
 
@@ -59,6 +60,7 @@ class AgenticOmi:
             obs_dim=self.obs_dim,
             wave_dim=self.wave_dim,
             peer_slots=self.peer_slots,
+            field_slots=self.field_slots,
             hidden_dim=self.config.hidden_dim,
             silence_init_bias=self.config.silence_init_bias,
         ).to(self.device)
@@ -295,7 +297,8 @@ class AgenticOmi:
             energy_stats["ratio"] = round(self.budget.energy / max(self.budget.max_energy, 1e-6), 4)
 
         raw_intr = self.config.curiosity_coef * ep_n + self.config.learning_progress_coef * lp_n
-        intrinsic = float(min(self.config.max_intrinsic_per_tick, max(0.0, raw_intr)))
+        in_contact = len(next_obs) > 2 and float(next_obs[2]) > 0.5
+        intrinsic = 0.0 if in_contact else float(min(self.config.max_intrinsic_per_tick, max(0.0, raw_intr)))
         total_reward = float(ext_reward) + intrinsic
 
         self.last_pred_error = pred_err

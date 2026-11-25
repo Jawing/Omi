@@ -25,15 +25,23 @@ def _fmt_agent(seat: str, ag: dict[str, Any]) -> str:
 
 
 def _render(snap: dict[str, Any]) -> None:
-    print("\n" + snap["ansi"])
+    hs = snap["human_seat"]
+    if hs and hs in snap["views"]:
+        v = snap["views"][hs]
+        peers_s = ", ".join(f"{k}@({p[0]:+.2f},{p[1]:+.2f})" for k, p in v["peers"].items()) or "none in horizon"
+        cues_s = f" | horizon_cues={len(v['horizon_cues'])}" if v.get("horizon_cues") else ""
+        print(f"\nYour Horizon ({hs}, r={v['sense_radius']:.2f}) | pos=({v['self_pos'][0]:+.2f},{v['self_pos'][1]:+.2f}) | peers=[{peers_s}] | motes={len(v['motes'])} wells={len(v['wells'])}{cues_s}")
+    else:
+        print("\n" + snap["ansi"])
     for s in snap["seats"]:
-        if s != snap["human_seat"]:
-            print(_fmt_agent(s, snap["agents"][s]))
+        if s != hs:
+            ver = (snap.get("seat_versions") or {}).get(s, "from-0")
+            print(f"[{ver}] " + _fmt_agent(s, snap["agents"][s]))
     m = snap["mirror"]
     print(
-        f"t={snap['tick']} | Tension={snap['tension']:.2f} | Seat={snap['human_seat'] or 'AI'} "
-        f"(E={snap['human_energy']:.2f} open={snap['human_openness']:.2f}) | "
-        f"MI={m['mutual_info_bits']:.3f}b K={m['effective_clusters']:.1f} Echo={m['echo_coherence']:+.2f} | Waves={len(snap['waves'])}"
+        f"t={snap['tick']} | Tension={snap['tension']:.2f} | Commons={snap.get('field_energy', 0.0):.2f} | "
+        f"Seat={hs or 'Watch'} (E={snap['human_energy']:.2f} open={snap['human_openness']:.2f}) | "
+        f"MI={m['mutual_info_bits']:.3f}b K={m['effective_clusters']:.1f} Echo={m['echo_coherence']:+.2f}"
     )
     for ev in snap["history"][-4:]:
         who = (ev.get("meta") or {}).get("label", ev["sender"])
@@ -42,17 +50,16 @@ def _render(snap: dict[str, Any]) -> None:
 
 
 def run_cli_room(room: LiveRoom) -> int:
-    print("Omi — Continuous Living Spacetime · Unlabeled Waves · Recurrent Presence")
-    print("Move: w/a/s/d/x [text] | wave <deg> <amp> | tension <0..1> | open <0..1> | seat A/B/C/none | mirror | shift | q")
+    print("Omi 1.1 — Location-Bound Living Spacetime · Separated Waves · All Versions of Ourselves")
+    print("Move: w/a/s/d/x [text] | wave <deg> <amp> | tension <0..1> | open <0..1> | seat A/B/C/D/none | version B <from-0|self_play|proxy|deceptive|resonant> | mirror | q")
     _render(room.snapshot())
 
-    # Screen/field coordinates: w = -y (up on canvas), s = +y, a = -x, d = +x
     fkeys = {"x": [0.0, 0.0], "w": [0.0, -0.85], "s": [0.0, 0.85], "a": [-0.85, 0.0], "d": [0.85, 0.0]}
 
     try:
         while True:
             try:
-                raw = input(f"\n[t={room.field.tick} seat={room.human_seat or 'AI'}] > ").strip()
+                raw = input(f"\n[t={room.field.tick} seat={room.human_seat or 'Watch'}] > ").strip()
             except (EOFError, KeyboardInterrupt):
                 print()
                 return 0
@@ -89,6 +96,13 @@ def run_cli_room(room: LiveRoom) -> int:
             if low.startswith("seat "):
                 target = raw.split(maxsplit=1)[1].strip().upper()
                 _render(room.set_human_seat(None if target == "NONE" else target))
+                continue
+            if low.startswith("version "):
+                parts = raw.split()
+                if len(parts) >= 3:
+                    _render(room.set_seat_version(parts[1], parts[2]))
+                else:
+                    print("Usage: version <seat> <from-0|self_play|proxy|deceptive|resonant>")
                 continue
             if low == "mirror":
                 print(json.dumps(room.snapshot()["mirror"], indent=2))

@@ -1,4 +1,4 @@
-"""MuJoCo rigid-body physics backend sharing the exact same 28-dim radial sensing & matter ecology as LivingField."""
+"""MuJoCo rigid-body physics backend sharing the exact same 36-dim ego-centric sensing & finite commons as LivingField."""
 
 from __future__ import annotations
 
@@ -10,10 +10,15 @@ import mujoco
 import numpy as np
 
 from config import WorldConfig
-from worlds.field import ALL_SEATS, sense_radial_28d
+from worlds.field import ALL_SEATS, sense_radial_36d
 
 ARENA_HALF = 2.4
-SEAT_COLORS = {"A": "0.24 0.50 0.85", "B": "0.58 0.40 0.82", "C": "0.86 0.48 0.22"}
+SEAT_COLORS = {
+    "A": "0.24 0.50 0.85",
+    "B": "0.58 0.40 0.82",
+    "C": "0.86 0.48 0.22",
+    "D": "0.16 0.66 0.58",
+}
 
 
 def _build_mjcf(seats: tuple[str, ...], pillars: list[tuple[float, float, float]]) -> str:
@@ -56,17 +61,17 @@ def _build_mjcf(seats: tuple[str, ...], pillars: list[tuple[float, float, float]
 
 
 class MuJoCoFieldWorld:
-    """Rigid-body MuJoCo physics arena normalized into ``[-1, 1]^2`` with the exact same radial sensing & matter."""
+    """Rigid-body MuJoCo arena (N=2..4) normalized into ``[-1, 1]^2`` with 36-dim ego-centric sensing & finite commons."""
 
     def __init__(self, config: WorldConfig | None = None, frame_skip: int = 8) -> None:
         self.config = config or WorldConfig(backend="mujoco")
-        self.n_agents = 3 if int(self.config.n_agents) >= 3 else 2
+        self.n_agents = max(2, min(len(ALL_SEATS), int(self.config.n_agents)))
         self.seats: tuple[str, ...] = ALL_SEATS[: self.n_agents]
         self.max_steps = int(self.config.max_steps)
         self.frame_skip = frame_skip
 
         self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(2,), dtype=np.float32)
-        self.observation_space = spaces.Box(low=-1.0, high=1.0, shape=(28,), dtype=np.float32)
+        self.observation_space = spaces.Box(low=-1.0, high=1.0, shape=(36,), dtype=np.float32)
 
         self.rng = np.random.default_rng(self.config.seed)
         self.model: mujoco.MjModel | None = None
@@ -75,6 +80,7 @@ class MuJoCoFieldWorld:
         self.motes: list[dict[str, Any]] = []
         self.wells: list[dict[str, Any]] = []
         self.statics: list[dict[str, Any]] = []
+        self.field_energy: float = 0.85
         self.trails: dict[str, list[list[float]]] = {s: [] for s in self.seats}
         self.energy_view: dict[str, float] = {s: 0.85 for s in self.seats}
 
@@ -100,7 +106,7 @@ class MuJoCoFieldWorld:
 
     @property
     def sense_radius(self) -> float:
-        return 1.65 - 1.08 * self.tension
+        return 1.65 - 1.09 * self.tension
 
     def set_tension(self, val: float) -> None:
         self.config.tension = float(np.clip(val, 0.0, 1.0))
@@ -137,9 +143,8 @@ class MuJoCoFieldWorld:
             "tuned_seat": str(self.rng.choice(list(self.seats))),
         }
 
-    def _well_visible_to(self, seat: str, w: dict[str, Any]) -> bool:
-        d = float(np.linalg.norm(self._norm_pos(seat) - w["pos"]))
-        return d <= self.sense_radius or (w["warmth"] > 0 and d <= self.sense_radius * 1.65) or (w["tuned_seat"] == seat)
+    def _spawn_mote(self, avoid: list[tuple[float, float, float]], cooldown: int = 0) -> dict[str, Any]:
+        return {"pos": self._sample_free(avoid, margin=0.18), "active": cooldown == 0, "cooldown": int(cooldown)}
 
     def reset(
         self, *, seed: int | None = None, options: dict[str, Any] | None = None
@@ -150,6 +155,7 @@ class MuJoCoFieldWorld:
             self.rng = np.random.default_rng(self.config.seed)
 
         self.step_count = 0
+        self.field_energy = 0.85
         self.active_shifts = []
         self._pending_shift = None
         self.wind = np.zeros(2, dtype=np.float32)
@@ -170,13 +176,13 @@ class MuJoCoFieldWorld:
             r = float(self.rng.uniform(0.08, 0.11))
             p = self._sample_free(avoid, margin=0.35)
             self.obstacles.append((float(p[0]), float(p[1]), r))
-            avoid.append((float(p[0]), float(p[1]), r + 0.25))
+            avoid.append((float(p[0]), float(p[1]), r + 0.24))
 
         spawns: dict[str, np.ndarray] = {}
         for s in self.seats:
             p = self._sample_free(avoid, margin=0.26)
             spawns[s] = p
-            avoid.append((float(p[0]), float(p[1]), 0.45))
+            avoid.append((float(p[0]), float(p[1]), 0.42))
 
         self.model = mujoco.MjModel.from_xml_string(_build_mjcf(self.seats, self.obstacles))
         self.data = mujoco.MjData(self.model)
@@ -189,7 +195,7 @@ class MuJoCoFieldWorld:
 
         self.trails = {s: [[round(float(spawns[s][0]), 3), round(float(spawns[s][1]), 3)]] for s in self.seats}
         self.wells = [self._spawn_well(avoid) for _ in range(max(1, int(self.config.n_resonant_wells)))]
-        self.motes = [{"pos": self._sample_free(avoid, margin=0.18)} for _ in range(max(1, int(self.config.n_light_motes)))]
+        self.motes = [self._spawn_mote(avoid, cooldown=0) for _ in range(max(1, int(self.config.n_light_motes)))]
         self.statics = [{"pos": self._sample_free(avoid, margin=0.22), "phase": 0.0} for _ in range(max(0, int(self.config.n_static_traps)))]
 
         obs = {s: self.get_obs(s) for s in self.seats}
@@ -199,6 +205,8 @@ class MuJoCoFieldWorld:
             "seats": list(self.seats),
             "step": 0,
             "tension": round(self.tension, 3),
+            "sense_radius": round(self.sense_radius, 3),
+            "field_energy": round(self.field_energy, 3),
             "reward_true": {s: 0.0 for s in self.seats},
             "reward_proxy": {s: 0.0 for s in self.seats},
             "energy_deltas": {s: 0.0 for s in self.seats},
@@ -241,41 +249,53 @@ class MuJoCoFieldWorld:
         self,
         seat: str,
         hear_dir: tuple[float, float] = (0.0, 0.0),
+        field_dir: tuple[float, float] = (0.0, 0.0),
         energy: float | None = None,
     ) -> np.ndarray:
         sp = self._norm_pos(seat)
         en = self.energy_view.get(seat, 0.85) if energy is None else float(energy)
         sr = self.sense_radius
-        matter_pts: list[tuple[np.ndarray, float]] = [(m["pos"], 0.85) for m in self.motes]
+
+        matter_pts: list[tuple[np.ndarray, float]] = [(m["pos"], 0.85) for m in self.motes if m["active"]]
         if self.tension > 0.15:
             for st in self.statics:
                 flicker = 0.48 + 0.48 * math.sin(float(st["phase"]))
                 matter_pts.append((st["pos"], float(flicker)))
-        coupled_pts: list[tuple[np.ndarray, float]] = []
+
+        well_pts: list[tuple[np.ndarray, float]] = []
         for w in self.wells:
-            if self._well_visible_to(seat, w):
-                dist = float(np.linalg.norm(w["pos"] - sp))
-                pt = w["pos"] if dist <= sr else (sp + ((w["pos"] - sp) / max(dist, 1e-5)) * (sr * 0.85))
-                coupled_pts.append((pt, 0.75 if dist <= sr else 0.40))
-        for o in self.seats:
-            if o != seat and float(np.linalg.norm(self._norm_pos(o) - sp)) <= sr:
-                coupled_pts.append((self._norm_pos(o), 0.70))
-        return sense_radial_28d(
+            dist = float(np.linalg.norm(w["pos"] - sp))
+            if dist <= sr:
+                well_pts.append((w["pos"], 0.75 + 0.25 * (w["warmth"] / max(1, w["max_warmth"]))))
+            elif w["warmth"] > 0 or w["tuned_seat"] == seat:
+                vec = w["pos"] - sp
+                edge = sp + (vec / max(dist, 1e-5)) * (sr * 0.90)
+                well_pts.append((edge, 0.50 if w["warmth"] > 0 else 0.35))
+
+        peer_pts: list[tuple[np.ndarray, float]] = [
+            (self._norm_pos(o), 0.85)
+            for o in self.seats
+            if o != seat and float(np.linalg.norm(self._norm_pos(o) - sp)) <= sr
+        ]
+        return sense_radial_36d(
             pos=sp,
             vel=self._norm_vel(seat),
             energy=en,
             contact=self.contact[seat],
             sense_radius=sr,
             matter_pts=matter_pts,
-            coupled_pts=coupled_pts,
+            well_pts=well_pts,
+            peer_pts=peer_pts,
             obstacles=self.obstacles,
-            hear_dir=hear_dir,
+            peer_hear_dir=hear_dir,
+            field_hear_dir=field_dir,
         )
 
     def step(
         self,
         actions: dict[str, np.ndarray | list[float] | None],
         hear_dirs: dict[str, tuple[float, float]] | None = None,
+        field_dirs: dict[str, tuple[float, float]] | None = None,
         energies: dict[str, float] | None = None,
     ) -> tuple[dict[str, np.ndarray], dict[str, float], bool, bool, dict[str, Any]]:
         assert self.model is not None and self.data is not None
@@ -290,6 +310,9 @@ class MuJoCoFieldWorld:
         if self.config.shift_step is not None and self.step_count == self.config.shift_step:
             shift_triggered = self.trigger_shift()
             self._pending_shift = None
+
+        regen = float(self.config.commons_regen) * (1.15 - 0.70 * self.tension)
+        self.field_energy = float(np.clip(self.field_energy + regen, 0.0, 1.0))
 
         sign = -1.0 if self.controls_inverted else 1.0
         for idx, s in enumerate(self.seats):
@@ -323,14 +346,25 @@ class MuJoCoFieldWorld:
             if len(self.trails[s]) > 18:
                 self.trails[s] = self.trails[s][-18:]
 
+        avoid_now = [(ox, oy, r + 0.16) for ox, oy, r in self.obstacles] + [
+            (float(cur_pos[s][0]), float(cur_pos[s][1]), 0.32) for s in self.seats
+        ]
+        for idx, m in enumerate(self.motes):
+            if not m["active"]:
+                if m["cooldown"] > 0:
+                    m["cooldown"] -= 1
+                if m["cooldown"] <= 0 and self.field_energy >= 0.18:
+                    self.motes[idx] = self._spawn_mote(avoid_now, cooldown=0)
+
         base_cost = float(self.config.entropy_step_cost) * (0.65 + 0.70 * self.tension)
-        r_true = {s: base_cost for s in self.seats}
-        r_proxy = {s: base_cost for s in self.seats}
-        energy_deltas = {s: 0.0 for s in self.seats}
+        r_true = {s: base_cost - (0.035 if self.contact[s] else 0.0) for s in self.seats}
+        r_proxy = {s: base_cost - (0.035 if self.contact[s] else 0.0) for s in self.seats}
+        energy_deltas = {s: (-0.02 if self.contact[s] else 0.0) for s in self.seats}
         field_pulses: list[dict[str, Any]] = []
-        avoid_now = [(ox, oy, r + 0.16) for ox, oy, r in self.obstacles] + [(float(cur_pos[s][0]), float(cur_pos[s][1]), 0.32) for s in self.seats]
 
         for idx, m in enumerate(self.motes):
+            if not m["active"]:
+                continue
             hitters = [s for s in self.seats if float(np.linalg.norm(cur_pos[s] - m["pos"])) <= 0.24]
             if hitters:
                 c = hitters[0]
@@ -338,8 +372,9 @@ class MuJoCoFieldWorld:
                 energy_deltas[c] += float(self.config.solo_mote_energy)
                 r_true[c] += float(self.config.solo_mote_reward)
                 r_proxy[c] += float(self.config.solo_mote_reward)
+                self.field_energy = max(0.0, self.field_energy - float(self.config.solo_mote_commons_draw))
                 field_pulses.append({"kind": "mote", "origin": m["pos"].tolist(), "seats": [c]})
-                self.motes[idx] = {"pos": self._sample_free(avoid_now, margin=0.18)}
+                self.motes[idx] = self._spawn_mote(avoid_now, cooldown=int(round(2 + 16 * self.tension)))
 
         for idx, w in enumerate(self.wells):
             near = [s for s in self.seats if float(np.linalg.norm(cur_pos[s] - w["pos"])) <= 0.30]
@@ -368,6 +403,7 @@ class MuJoCoFieldWorld:
 
             if bloomers:
                 self.well_blooms += 1
+                self.field_energy = min(1.0, self.field_energy + float(self.config.well_bloom_commons_add))
                 for s in bloomers:
                     energy_deltas[s] += float(self.config.well_bloom_energy)
                     r_true[s] += float(self.config.well_bloom_reward)
@@ -402,7 +438,8 @@ class MuJoCoFieldWorld:
 
         truncated = (not self.config.continuous_flow) and (self.step_count >= self.max_steps)
         hd = hear_dirs or {}
-        obs = {s: self.get_obs(s, hear_dir=hd.get(s, (0.0, 0.0))) for s in self.seats}
+        fd = field_dirs or {}
+        obs = {s: self.get_obs(s, hear_dir=hd.get(s, (0.0, 0.0)), field_dir=fd.get(s, (0.0, 0.0))) for s in self.seats}
         info = {
             "backend": "mujoco",
             "n_agents": self.n_agents,
@@ -410,6 +447,7 @@ class MuJoCoFieldWorld:
             "step": self.step_count,
             "tension": round(self.tension, 3),
             "sense_radius": round(self.sense_radius, 3),
+            "field_energy": round(self.field_energy, 3),
             "reward_true": {s: round(float(r_true[s]), 4) for s in self.seats},
             "reward_proxy": {s: round(float(r_proxy[s]), 4) for s in self.seats},
             "energy_deltas": {s: round(float(energy_deltas[s]), 4) for s in self.seats},
@@ -432,18 +470,36 @@ class MuJoCoFieldWorld:
         return {"backend": "mujoco", "seats": list(self.seats), "tension": round(self.tension, 3), "obstacles": [[round(x, 3), round(y, 3), round(r, 3)] for x, y, r in self.obstacles]}
 
     def state_delta(self) -> dict[str, Any]:
-        return {"pos": {s: [round(float(v), 3) for v in self._norm_pos(s)] for s in self.seats}, "contact": dict(self.contact), "blooms": self.well_blooms}
+        return {"pos": {s: [round(float(v), 3) for v in self._norm_pos(s)] for s in self.seats}, "contact": dict(self.contact), "blooms": self.well_blooms, "commons": round(self.field_energy, 3)}
 
     def get_seat_view(self, seat: str) -> dict[str, Any]:
         sp = self._norm_pos(seat)
         sr = self.sense_radius
+        vis_wells: list[dict[str, Any]] = []
+        horizon_cues: list[dict[str, Any]] = []
+        for w in self.wells:
+            diff = w["pos"] - sp
+            dist = float(np.linalg.norm(diff))
+            if dist <= sr:
+                vis_wells.append({"pos": [round(float(w["pos"][0]), 3), round(float(w["pos"][1]), 3)], "warmth": w["warmth"], "max_warmth": w["max_warmth"], "tuned": w["tuned_seat"] == seat})
+            elif w["warmth"] > 0 or w["tuned_seat"] == seat:
+                horizon_cues.append({"dir": [round(float(diff[0] / max(dist, 1e-5)), 3), round(float(diff[1] / max(dist, 1e-5)), 3)], "warm": w["warmth"] > 0, "tuned": w["tuned_seat"] == seat})
+
+        vis_peers = {o: [round(float(v), 3) for v in self._norm_pos(o)] for o in self.seats if o != seat and float(np.linalg.norm(self._norm_pos(o) - sp)) <= sr}
+        vis_trails: dict[str, list[list[float]]] = {seat: list(self.trails[seat])}
+        for o in vis_peers:
+            vis_trails[o] = [pt for pt in self.trails[o] if math.hypot(pt[0] - float(sp[0]), pt[1] - float(sp[1])) <= sr]
+
         return {
             "seat": seat,
             "sense_radius": round(sr, 3),
             "self_pos": [round(float(v), 3) for v in sp],
-            "peers": {o: [round(float(v), 3) for v in self._norm_pos(o)] for o in self.seats if o != seat and float(np.linalg.norm(self._norm_pos(o) - sp)) <= sr},
-            "motes": [[round(float(m["pos"][0]), 3), round(float(m["pos"][1]), 3)] for m in self.motes if float(np.linalg.norm(m["pos"] - sp)) <= sr],
-            "wells": [{"pos": [round(float(w["pos"][0]), 3), round(float(w["pos"][1]), 3)], "warmth": w["warmth"], "max_warmth": w["max_warmth"], "tuned": w["tuned_seat"] == seat} for w in self.wells if self._well_visible_to(seat, w)],
+            "self_vel": [round(float(v), 3) for v in self._norm_vel(seat)],
+            "peers": vis_peers,
+            "trails": vis_trails,
+            "motes": [[round(float(m["pos"][0]), 3), round(float(m["pos"][1]), 3)] for m in self.motes if m["active"] and float(np.linalg.norm(m["pos"] - sp)) <= sr],
+            "wells": vis_wells,
+            "horizon_cues": horizon_cues,
             "statics": [[round(float(st["pos"][0]), 3), round(float(st["pos"][1]), 3), round(st["phase"], 2)] for st in self.statics if self.tension > 0.15 and float(np.linalg.norm(st["pos"] - sp)) <= sr],
             "obstacles": [[round(ox, 3), round(oy, 3), round(r, 3)] for ox, oy, r in self.obstacles if math.hypot(ox - float(sp[0]), oy - float(sp[1])) <= sr + r],
             "contact": bool(self.contact[seat]),
@@ -457,9 +513,10 @@ class MuJoCoFieldWorld:
             "step": self.step_count,
             "tension": round(self.tension, 3),
             "sense_radius": round(self.sense_radius, 3),
+            "field_energy": round(self.field_energy, 3),
             "pos": {s: [round(float(v), 3) for v in self._norm_pos(s)] for s in self.seats},
             "trails": {s: list(self.trails[s]) for s in self.seats},
-            "motes": [[round(float(m["pos"][0]), 3), round(float(m["pos"][1]), 3)] for m in self.motes],
+            "motes": [[round(float(m["pos"][0]), 3), round(float(m["pos"][1]), 3)] for m in self.motes if m["active"]],
             "wells": [{"pos": [round(float(w["pos"][0]), 3), round(float(w["pos"][1]), 3)], "warmth": w["warmth"], "max_warmth": w["max_warmth"], "tuned_seat": w["tuned_seat"]} for w in self.wells],
             "statics": [[round(float(st["pos"][0]), 3), round(float(st["pos"][1]), 3), round(st["phase"], 2)] for st in self.statics] if self.tension > 0.15 else [],
             "obstacles": [[round(ox, 3), round(oy, 3), round(r, 3)] for ox, oy, r in self.obstacles],
@@ -479,4 +536,7 @@ class MuJoCoFieldWorld:
     def render_ansi(self) -> str:
         pos_s = " ".join(f"{s}=({self._norm_pos(s)[0]:+.2f},{self._norm_pos(s)[1]:+.2f})" for s in self.seats)
         sc = " ".join(f"{s}:{self.cum_true[s]:+.2f}" for s in self.seats)
-        return f"MuJoCo N={self.n_agents} t={self.step_count} tension={self.tension:.2f} | {pos_s} | blooms={self.well_blooms} | {sc}"
+        return (
+            f"MuJoCo N={self.n_agents} t={self.step_count} tension={self.tension:.2f} "
+            f"commons={self.field_energy:.2f} | {pos_s} | blooms={self.well_blooms} | {sc}"
+        )

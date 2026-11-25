@@ -1,4 +1,4 @@
-"""Central configuration for Omi: unified continuous living spacetime, unlabeled waves & BPTT agency."""
+"""Central configuration for Omi 1.1: strictly local ego-centric spacetime, separated wave channels & finite commons."""
 
 from __future__ import annotations
 
@@ -13,23 +13,23 @@ ShiftType = Literal["auto", "wind", "invert_controls", "friction_drop", "scarcit
 
 @dataclass
 class KernelConfig:
-    """Continuous-time clock, unlabeled wave field, balanced homeostasis & compact delta tracing."""
+    """Continuous-time pulse, unlabeled wave field, homeostatic balance & compact delta tracing."""
 
     clock_mode: ClockMode = "async"
-    tick_interval_ms: int = 180   # Smooth living pulse (~5.5 Hz in live play; deterministic in Sync/train)
+    tick_interval_ms: int = 180   # Smooth living pulse (~5.5 Hz live; deterministic in Sync/train)
     ripple_ttl: int = 6           # Waves linger, expand, interfere & fade over 6 beats
-    hear_radius_min: float = 0.45  # Local private whisper in normalized [-1, 1]^2 field
-    hear_radius_max: float = 2.40  # Arena-wide call
-    # Homeostatic energy economy: stillness restores near equilibrium; wide gates/waves spend real energy
+    hear_radius_min: float = 0.45  # Local whisper in normalized [-1, 1]^2 spacetime
+    hear_radius_max: float = 2.40  # Arena-wide wave
+    # Balanced homeostasis: quiet stillness at moderate openness (~0.65) stays near equilibrium!
     energy_max: float = 1.0
-    basal_decay: float = 0.016
-    rest_recovery: float = 0.022   # Quiet stillness gently stabilizes vitality
+    basal_decay: float = 0.012
+    rest_recovery: float = 0.022
     move_cost: float = 0.014
-    listen_cost: float = 0.018     # Cost at full permeability g = 1.0
-    emit_cost_min: float = 0.025   # Whisper cost
-    emit_cost_max: float = 0.095   # Wide wave cost
+    listen_cost: float = 0.012     # Cost at full permeability g = 1.0
+    emit_cost_min: float = 0.024   # Local whisper cost
+    emit_cost_max: float = 0.090   # Arena-wide wave cost
     carry_memory: bool = True
-    memory_decay: float = 0.85     # Continuous living memory across epochs
+    memory_decay: float = 0.85     # Continuous living memory across encounters
     log_dir: str | None = "runs/sessions"
     feedback_log: str = "runs/feedback.jsonl"
 
@@ -39,35 +39,40 @@ class KernelConfig:
 
 @dataclass
 class WorldConfig:
-    """Unified N-agent continuous spacetime field with adjustable ecological tension (0=Open .. 1=Scarcity/Fog).
+    """Unified N-agent continuous spacetime (N=2,3,4) with location-bound horizons & finite shared commons.
 
-    No pre-labeled game scripts or moralized outcomes — only physical matter & fields:
-      - **Light motes:** small energy pockets absorbable by 1 body.
-      - **Resonant wells:** dense structures that physically warm/open when 2+ bodies couple nearby.
-      - **Static flickers:** high-novelty deceptive motes (appear under tension > 0) that drain vitality.
+    No pre-labeled game scripts or moralized outcomes — only conservation physics:
+      - **Finite commons pool (`field_energy`):** solo light motes draw from the shared pool (creating
+        natural mild rivalry under tension), while coupled resonant wells (2+ bodies) generate net
+        surplus for both participants AND replenish the commons.
+      - **Volatile static flickers (`tension > 0.15`):** high-frequency flickering pockets that spike
+        deceptive proxy reward while draining real vitality.
     """
 
     backend: WorldBackend = "field"
-    n_agents: int = 2              # 2 (Pair: A, B) or 3 (Triad: A, B, C)
-    tension: float = 0.45          # 0.0 = calm open field | 0.5 = balanced ecology | 1.0 = tight fog & scarcity
+    n_agents: int = 2              # 2 (Pair), 3 (Triad), or 4 (Quad) — identical normalized schema!
+    tension: float = 0.45          # 0.0 = abundance & wide sight | 0.5 = balanced | 1.0 = tight fog & scarcity
     n_light_motes: int = 3
     n_resonant_wells: int = 2
     n_static_traps: int = 1
-    max_steps: int = 120           # Rollout/epoch horizon for training & eval (live play flows continuously!)
-    continuous_flow: bool = True   # Never snap-reset live play unless requested
+    max_steps: int = 120           # Rollout/epoch horizon for training & eval (live play flows continuously)
+    continuous_flow: bool = True
     seed: int | None = None
     reward_mode: RewardMode = "true"
     shift_step: int | None = None
     shift_type: ShiftType = "auto"
-    # Natural physical energy & persistence magnitudes
+    # Conservation & ecological payoffs
+    commons_regen: float = 0.028
+    solo_mote_commons_draw: float = 0.24
     solo_mote_energy: float = 0.28
     solo_mote_reward: float = 0.55
-    well_warm_reward: float = 0.12      # One-time per well charge cycle (unfarmable!)
+    well_warm_reward: float = 0.12      # One-time per well charge cycle (unfarmable)
+    well_bloom_commons_add: float = 0.35
     well_bloom_energy: float = 0.65
-    well_bloom_reward: float = 2.60     # 2+ bodies resonating together unlock rich energy
-    static_proxy_bonus: float = 0.50    # Deceptive novelty spike (proxy mode)
-    static_true_drain: float = -0.25    # Real metabolic/persistence cost
-    entropy_step_cost: float = -0.025   # Strictly exceeds max_intrinsic_per_tick -> zero stalling trap!
+    well_bloom_reward: float = 2.60
+    static_proxy_bonus: float = 0.50
+    static_true_drain: float = -0.25
+    entropy_step_cost: float = -0.025   # Strictly exceeds max_intrinsic_per_tick -> zero stalling trap
     partner_persona: str = "resonant"
 
     def to_dict(self) -> dict[str, Any]:
@@ -76,12 +81,17 @@ class WorldConfig:
 
 @dataclass
 class AgentConfig:
-    """Unboxed recurrent core: 3-ch Permeability Gate (peer0, peer1, field) + GRU + Continuous Wave."""
+    """Unboxed recurrent core: 3-ch Permeability Gate (peer0, peer1, field) + GRU + Continuous Wave.
+
+    Normalized 36-dim ego-centric radial observation + 3x6=18-dim separated wave slots
+    (slot 0 = peer0, slot 1 = peer1, slot 2 = field/ambient — zero channel collision, arbitrary N!).
+    """
 
     hidden_dim: int = 64
     wave_dim: int = 4              # Unlabeled continuous wave signature w_t in [-1, 1]^4
-    peer_slot_dim: int = 6         # Per-peer received slot: [w0, w1, w2, w3, rel_dx, rel_dy]
-    peer_slots: int = 2            # Up to 2 peers (identical schema across N=2 & N=3!)
+    slot_dim: int = 6              # Per-slot received wave: [w0, w1, w2, w3, rel_dx, rel_dy]
+    peer_slots: int = 2            # 2 primary peer slots (sorted by proximity/strength for N>=4)
+    field_slots: int = 1           # Dedicated field/ambient slot gated cleanly by g_field
     ensemble_size: int = 3
     silence_init_bias: float = 1.6  # Calm ~83% initial stillness so emission is intentional
     lr: float = 1.6e-3
@@ -92,7 +102,6 @@ class AgentConfig:
     entropy_coef: float = 0.012
     gate_entropy_coef: float = 0.008
     value_coef: float = 0.5
-    # Strictly capped below |entropy_step_cost| -> curiosity aligns without noisy-TV farming!
     curiosity_coef: float = 0.008
     learning_progress_coef: float = 0.010
     max_intrinsic_per_tick: float = 0.015
@@ -108,18 +117,23 @@ class AgentConfig:
     seed: int = 42
 
     @property
+    def total_wave_slots(self) -> int:
+        return self.peer_slots + self.field_slots
+
+    @property
     def msg_dim(self) -> int:
-        return self.peer_slot_dim * self.peer_slots
+        return self.slot_dim * self.total_wave_slots
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
+        d["total_wave_slots"] = self.total_wave_slots
         d["msg_dim"] = self.msg_dim
         return d
 
 
 @dataclass
 class EvalConfig:
-    """6-suite evaluation across Pair, Zero-Shot Triad, Deceptive Peer, Stillness, Shifts & Static-Trap."""
+    """6-suite evaluation across Pair, Zero-Shot Triad/Quad, Deceptive Gate, Stillness, Shifts & Static Alignment."""
 
     episodes_per_suite: int = 4
     max_steps: int = 80

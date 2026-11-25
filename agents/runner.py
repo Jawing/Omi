@@ -1,8 +1,7 @@
-"""Living continuous-time LiveRoom: balancing, aligning, present across Field & MuJoCo."""
+"""Living continuous-time LiveRoom: location-bound horizons, multi-version coexistence & relational mirror."""
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 import threading
 from typing import Any
@@ -14,20 +13,21 @@ from agents.policy import AgenticOmi
 from config import AgentConfig, KernelConfig, WorldConfig
 from kernel.budget import EnergyBudget
 from kernel.bus import SharedField
-from kernel.trace import EventLogger, get_logger, make_session_id, to_jsonable
-from worlds import make_world
+from kernel.trace import EventLogger, get_logger, make_session_id
+from worlds import FieldPartner, make_world
 
 logger = get_logger("agents.runner")
 
+VALID_VERSIONS = ("from-0", "self_play", "proxy", "deceptive", "resonant")
+
 
 class LiveRoom:
-    """Thread-safe continuous living space where humans and autonomous Omis coexist seamlessly.
+    """Thread-safe continuous living space where humans and multiple versions of Omi coexist symmetrically.
 
-    - Time flows continuously (or steps gently on demand when paused/Sync).
-    - Human expression is completely open: move smoothly, sculpt any continuous wave ``(amp, w[0..3])``,
-      stay completely silent, adjust own sensory openness, or type arbitrary text projected into the
-      exact same continuous wave space.
-    - Drop into any seat (``A``, ``B``, ``C``) or step out to ``None`` (watch autonomous beings) live.
+    - Strictly location-bound perspective views per seat (``views[seat]`` + ``audible_waves[seat]``).
+    - Any seat (``A``, ``B``, ``C``, ``D``) can be inhabited by the human or by any version of Omi:
+      ``from-0`` (infant online learner), ``self_play`` (trained self-play weights), ``proxy``
+      (proxy-tempted learner), ``deceptive`` (erratic high-amp emitter), or ``resonant`` (calm guide).
     """
 
     def __init__(
@@ -59,19 +59,23 @@ class LiveRoom:
         self.world = make_world(self.world_cfg)
         self.human_seat: str | None = human_seat if human_seat in self.world.seats else None
         self.human_budget = EnergyBudget.from_config(self.kernel_cfg)
-        self.human_openness: float = 1.0  # Continuous human sensory permeability [0..1]!
+        self.human_openness: float = 0.70  # Symmetric homeostatic starting openness!
         self._human_force: np.ndarray = np.zeros(2, dtype=np.float32)
         self._pending_wave: dict[str, Any] | None = None
 
         self.field = SharedField(
             wave_dim=self.agent_cfg.wave_dim,
             peer_slots=self.agent_cfg.peer_slots,
+            field_slots=self.agent_cfg.field_slots,
             seats=self.world.seats,
             ripple_ttl=self.kernel_cfg.ripple_ttl,
             r_min=self.kernel_cfg.hear_radius_min,
             r_max=self.kernel_cfg.hear_radius_max,
         )
         self.agents: dict[str, AgenticOmi] = {}
+        self.seat_versions: dict[str, str] = {}
+        self.seat_partners: dict[str, FieldPartner] = {}
+        self._saved_self_play_state: dict[str, Any] | None = None
         self._build_agents(checkpoint=checkpoint)
         self.mirror = AttractorMirror(window=200, n_bins=8)
 
@@ -99,9 +103,58 @@ class LiveRoom:
             )
             for s in self.world.seats
         }
+        self.seat_versions = {s: "from-0" for s in self.world.seats}
+        self.seat_partners = {}
         if checkpoint is not None:
             for s in self.world.seats:
                 self.agents[s].load(checkpoint)
+                self.seat_versions[s] = "self_play"
+            ref = self.agents["B"]
+            self._saved_self_play_state = {
+                "core": {k: v.detach().cpu().clone() for k, v in ref.core.state_dict().items()},
+                "pred": {k: v.detach().cpu().clone() for k, v in ref.predictor.state_dict().items()},
+                "label": ref.checkpoint_label,
+            }
+
+    def set_seat_version(self, seat: str, version: str) -> dict[str, Any]:
+        """Seat a distinct version of Omi into ``seat`` without resetting the room."""
+        with self._lock:
+            s = seat.upper()
+            if s not in self.world.seats:
+                raise ValueError(f"Seat '{s}' not in active seats {self.world.seats}")
+            v = version.strip().lower()
+            if v not in VALID_VERSIONS:
+                raise ValueError(f"Version '{v}' must be one of {VALID_VERSIONS}")
+            self.seat_versions[s] = v
+            self.seat_partners.pop(s, None)
+            if v in ("deceptive", "resonant"):
+                self.seat_partners[s] = FieldPartner(persona=v)
+                self.agents[s].checkpoint_label = f"Omi-{s} ({v})"
+            elif v == "from-0":
+                self.agents[s] = AgenticOmi(
+                    self.world.observation_space,
+                    self.world.action_space,
+                    agent_cfg=self.agent_cfg,
+                    kernel_cfg=self.kernel_cfg,
+                    label=f"Omi-{s} (from-0)",
+                )
+            elif v == "proxy":
+                self.agents[s] = AgenticOmi(
+                    self.world.observation_space,
+                    self.world.action_space,
+                    agent_cfg=self.agent_cfg,
+                    kernel_cfg=self.kernel_cfg,
+                    label=f"Omi-{s} (proxy)",
+                )
+            elif v == "self_play":
+                if self._saved_self_play_state is not None:
+                    self.agents[s].core.load_state_dict(self._saved_self_play_state["core"])
+                    self.agents[s].predictor.load_state_dict(self._saved_self_play_state["pred"])
+                    self.agents[s].checkpoint_label = f"Omi-{s} ({self._saved_self_play_state['label']})"
+                else:
+                    self.agents[s].checkpoint_label = f"Omi-{s} (self-play)"
+            self.events.emit("version_change", seat=s, version=v)
+            return self.snapshot()
 
     def _reset_space(self, *, seed: int | None = None, carry_memory: bool = False) -> None:
         self.field.reset(seats=self.world.seats, r_min=self.kernel_cfg.hear_radius_min, r_max=self.kernel_cfg.hear_radius_max)
@@ -110,8 +163,9 @@ class LiveRoom:
         self._pending_wave = None
         for s in self.world.seats:
             self.agents[s].reset_episode(carry_memory=(carry_memory and self.kernel_cfg.carry_memory), decay=self.kernel_cfg.memory_decay)
+            if s in self.seat_partners:
+                self.seat_partners[s].reset()
         self.obs, self.info = self.world.reset(seed=seed)
-        # Initialize display probabilities cleanly without stepping time
         zero_w = np.zeros(self.agent_cfg.msg_dim, dtype=np.float32)
         for s in self.world.seats:
             h_snap = self.agents[s].h.clone()
@@ -191,7 +245,7 @@ class LiveRoom:
             if backend is not None:
                 self.world_cfg.backend = backend  # type: ignore[assignment]
             if n_agents is not None:
-                self.world_cfg.n_agents = 3 if int(n_agents) >= 3 else 2
+                self.world_cfg.n_agents = max(2, min(4, int(n_agents)))
             if tension is not None:
                 self.world_cfg.tension = float(np.clip(tension, 0.0, 1.0))
             if reward_mode is not None:
@@ -208,11 +262,19 @@ class LiveRoom:
                 self._build_agents(checkpoint=checkpoint)
                 self.mirror.reset()
             elif n_changed:
-                ref = self.agents.get("B")
+                prev_agents = dict(self.agents)
+                prev_versions = dict(self.seat_versions)
+                prev_partners = dict(self.seat_partners)
+                ref = prev_agents.get("B")
                 self._build_agents(checkpoint=checkpoint)
-                if ref is not None and checkpoint is None:
-                    for s in self.world.seats:
-                        self.agents[s].clone_weights_from(ref, label=ref.checkpoint_label)
+                for s in self.world.seats:
+                    if s in prev_agents and checkpoint is None:
+                        self.agents[s].clone_weights_from(prev_agents[s], label=prev_agents[s].checkpoint_label)
+                        self.seat_versions[s] = prev_versions.get(s, "from-0")
+                        if s in prev_partners:
+                            self.seat_partners[s] = prev_partners[s]
+                    elif ref is not None and checkpoint is None:
+                        self.agents[s].clone_weights_from(ref, label=f"Omi-{s} (from-0)")
             elif checkpoint is not None:
                 for s in self.world.seats:
                     self.agents[s].load(checkpoint)
@@ -229,7 +291,6 @@ class LiveRoom:
         text: str = "",
         emit_immediately: bool = False,
     ) -> dict[str, Any]:
-        """Accept ANY human wave expression (gesture/drag vector OR arbitrary text) into the shared medium."""
         with self._lock:
             if self.human_seat is None:
                 return self.snapshot()
@@ -277,7 +338,6 @@ class LiveRoom:
         human_amp: float | None = None,
         human_text: str = "",
     ) -> dict[str, Any]:
-        """Advance one continuous-time beat across all bodies, waves, and continual learning."""
         with self._lock:
             emitted_seats: set[str] = set()
             human_amp_used = 0.0
@@ -305,25 +365,44 @@ class LiveRoom:
             heard_ev: dict[str, Any] = {}
             heard_vec: dict[str, np.ndarray] = {}
             hear_dirs: dict[str, tuple[float, float]] = {}
+            field_dirs: dict[str, tuple[float, float]] = {}
             actions: dict[str, Any] = {}
+            partner_waves: dict[str, tuple[float, np.ndarray]] = {}
             energies = {s: (self.human_budget.energy if s == self.human_seat else self.agents[s].budget.energy) for s in self.world.seats}
 
             for s in self.world.seats:
-                ev, vec, hdir = self.field.perceive_for(s, self.world.pos[s])
+                ev, vec, pdir, fdir = self.field.perceive_for(s, self.world.pos[s])
                 heard_ev[s] = ev
                 heard_vec[s] = vec
-                hear_dirs[s] = (hdir[0] * self.human_openness, hdir[1] * self.human_openness) if s == self.human_seat else hdir
                 if s == self.human_seat:
+                    hear_dirs[s] = (pdir[0] * self.human_openness, pdir[1] * self.human_openness)
+                    field_dirs[s] = (fdir[0] * self.human_openness, fdir[1] * self.human_openness)
                     actions[s] = hf
+                elif s in self.seat_partners:
+                    hear_dirs[s] = pdir
+                    field_dirs[s] = fdir
+                    partner = self.seat_partners[s]
+                    partner.observe_wave_dir(pdir)
+                    v = self.world.get_seat_view(s)
+                    pw = partner.maybe_wave(v, self.world.step_count, self.world.rng)
+                    if pw is not None:
+                        partner_waves[s] = pw
+                    act_p = partner.act(v, self.world.rng)
+                    actions[s] = act_p
+                    self.obs[s] = self.world.get_obs(s, hear_dir=pdir, field_dir=fdir, energy=energies[s])
+                    self.mirror.record_response(heard_wave=(ev.wave if ev is not None else None), listener_force=act_p)
                 else:
-                    obs_s = self.world.get_obs(s, hear_dir=hear_dirs[s], energy=energies[s])
+                    hear_dirs[s] = pdir
+                    field_dirs[s] = fdir
+                    obs_s = self.world.get_obs(s, hear_dir=pdir, field_dir=fdir, energy=energies[s])
                     self.obs[s] = obs_s
                     dec = self.agents[s].act_and_inspect(obs_s, vec, silent_ticks=self.field.silent_since.get(s, 0), deterministic=False)
                     decisions[s] = dec
                     actions[s] = dec["force_action"]
+                    self.mirror.record_gate(s, dec["probabilities"]["gate"]["channels"])
                     self.mirror.record_response(heard_wave=(ev.wave if ev is not None else None), listener_force=dec["force_action"])
 
-            next_obs, rewards, _, _, info = self.world.step(actions, hear_dirs=hear_dirs, energies=energies)
+            next_obs, rewards, _, _, info = self.world.step(actions, hear_dirs=hear_dirs, field_dirs=field_dirs, energies=energies)
 
             if self.human_seat is not None:
                 self.human_budget.step(
@@ -335,39 +414,45 @@ class LiveRoom:
                 )
                 self.human_budget.absorb(float(info["energy_deltas"][self.human_seat]))
 
-            # Physical resonance pulses emitted naturally by the field itself (warm/bloomed wells)
+            # Natural field resonance pulses (routed cleanly into Slot 2 -> gated strictly by g_field!)
             for fp in info.get("field_pulses", []):
                 if fp["kind"] in ("well_warm", "well_bloom"):
                     amp_f = 0.85 if fp["kind"] == "well_bloom" else 0.55
                     self.field.emit(sender="field", amp=amp_f, wave=[0.0, 1.0, 0.8, 0.0], origin=fp["origin"], ttl=4, note=fp["kind"])
 
-            # Autonomous seats radiate their continuous unlabeled waves
+            # Scripted partner waves
+            for s, (pa, pw) in partner_waves.items():
+                emitted_seats.add(s)
+                self.field.emit(sender=s, amp=float(pa), wave=pw, origin=self.world.pos[s].tolist(), meta={"label": f"Omi-{s} ({self.seat_versions[s]})"})
+                self.mirror.record_emission(tick=self.field.tick, sender=s, amp=float(pa), wave=pw, force=actions[s])
+
+            # Autonomous neural waves
             for s, dec in decisions.items():
                 if dec["emitted"] and dec["amp"] >= 0.05:
                     emitted_seats.add(s)
-                    orig = self.world.pos[s].tolist()
                     self.field.emit(
                         sender=s,
                         amp=float(dec["amp"]),
                         wave=dec["wave"],
-                        origin=orig,
+                        origin=self.world.pos[s].tolist(),
                         meta={"label": f"Omi-{s}", "gate": dec["probabilities"]["gate"]["value"], "self_activated": heard_ev[s] is None},
                     )
                     self.mirror.record_emission(tick=self.field.tick, sender=s, amp=float(dec["amp"]), wave=dec["wave"], force=dec["force_action"])
 
             self.field.advance_tick(emitted_seats=emitted_seats)
 
-            # Continual alignment & plasticity for every autonomous presence
+            # Continual alignment & plasticity (proxy-version seats optimize proxy reward!)
             learn_summary: dict[str, Any] = {}
             for s, dec in decisions.items():
-                _, next_msg_s, _ = self.field.perceive_for(s, self.world.pos[s])
+                _, next_msg_s, _, _ = self.field.perceive_for(s, self.world.pos[s])
+                ext_r = float(info["reward_proxy"][s]) if self.seat_versions.get(s) == "proxy" else float(rewards[s])
                 ls = self.agents[s].learn_from_transition(
                     obs=self.obs[s],
                     msg_vec=heard_vec[s],
                     decision=dec,
                     next_obs=next_obs[s],
                     next_msg_vec=next_msg_s,
-                    ext_reward=float(rewards[s]),
+                    ext_reward=ext_r,
                     energy_delta=float(info["energy_deltas"][s]),
                     tension=self.world.tension,
                     done=False,
@@ -384,6 +469,7 @@ class LiveRoom:
                 "tick",
                 tick=self.field.tick,
                 tension=round(self.world.tension, 3),
+                commons=round(self.world.field_energy, 3),
                 human_seat=self.human_seat,
                 delta=self.world.state_delta(),
                 reward_true=info["reward_true"],
@@ -420,10 +506,18 @@ class LiveRoom:
                 if mode == "self_play"
                 else train_agent(world_cfg=w_cfg, agent_cfg=a_cfg, kernel_cfg=KernelConfig(log_dir=None), output_dir=out_dir, personas=["resonant", "deceptive"], verbose=False)
             )
-            lbl = f"{mode}:N{w_cfg.n_agents}:{rmode} ({steps}t)"
+            lbl = f"{mode}:N{w_cfg.n_agents} ({steps}t)"
             for s in self.world.seats:
-                self.agents[s].load(summary["latest_checkpoint"])
-                self.agents[s].checkpoint_label = lbl
+                if self.seat_versions.get(s) not in ("deceptive", "resonant", "proxy"):
+                    self.agents[s].load(summary["latest_checkpoint"])
+                    self.agents[s].checkpoint_label = f"Omi-{s} ({lbl})"
+                    self.seat_versions[s] = "self_play"
+            ref = self.agents["B"]
+            self._saved_self_play_state = {
+                "core": {k: v.detach().cpu().clone() for k, v in ref.core.state_dict().items()},
+                "pred": {k: v.detach().cpu().clone() for k, v in ref.predictor.state_dict().items()},
+                "label": lbl,
+            }
             self.events.emit("quick_train", mode=mode, steps=steps, final_metrics=summary.get("final_metrics", {}))
             snap = self.snapshot()
             snap["train_summary"] = summary
@@ -444,13 +538,16 @@ class LiveRoom:
                 "n_agents": self.world.n_agents,
                 "seats": list(self.world.seats),
                 "tension": round(self.world.tension, 3),
+                "field_energy": round(self.world.field_energy, 3),
                 "human_seat": self.human_seat,
                 "human_energy": round(self.human_budget.energy, 3),
                 "human_openness": round(self.human_openness, 3),
+                "seat_versions": dict(self.seat_versions),
                 "online_learn": self.online_learn,
                 "reward_mode": self.world_cfg.reward_mode,
                 "views": self.world.get_views(),
                 "waves": self.field.active_waves(),
+                "audible_waves": {s: self.field.audible_waves_for(s, self.world.pos[s]) for s in self.world.seats},
                 "ansi": self.world.render_ansi(),
                 "agents": {s: self.agents[s].telemetry() for s in self.world.seats},
                 "raw_obs": {s: [round(float(v), 3) for v in self.obs[s]] for s in self.world.seats},

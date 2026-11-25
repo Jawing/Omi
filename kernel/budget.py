@@ -11,18 +11,18 @@ from config import KernelConfig
 class EnergyBudget:
     """Continuous metabolic reserve per presence.
 
-    Existence gently dissipates energy; moving, holding sensory permeability wide open,
-    and radiating wide waves consume more. Calm stillness gently stabilizes vitality,
-    while absorbing matter or co-resonating at dense wells replenishes it richly.
+    Quiet stillness with moderate sensory openness (~0.65) rests cleanly at equilibrium (ΔE ≈ 0).
+    Moving rapidly, holding sensory permeability wide open under tension, or radiating wide waves
+    spends real vitality; absorbing matter or co-resonating at dense wells replenishes it richly.
     """
 
     max_energy: float = 1.0
-    basal_decay: float = 0.016
+    basal_decay: float = 0.012
     rest_recovery: float = 0.022
     move_cost: float = 0.014
-    listen_cost: float = 0.018
-    emit_cost_min: float = 0.025
-    emit_cost_max: float = 0.095
+    listen_cost: float = 0.012
+    emit_cost_min: float = 0.024
+    emit_cost_max: float = 0.090
     energy: float = 0.85
 
     @classmethod
@@ -71,10 +71,10 @@ class EnergyBudget:
         before = self.energy
         spd = max(0.0, min(1.0, float(speed)))
         g = max(0.0, min(1.0, float(gate_mean)))
-        # Stillness gently restores; higher ecological tension increases metabolic urgency
+        # Stillness with calm listening (~0.65) stays homeostatic; high tension raises urgency
         stillness = max(0.0, 1.0 - spd) * (0.0 if emitted else 1.0)
-        gain = self.rest_recovery * stillness * (1.15 - 0.55 * tension)
-        decay = self.basal_decay * (0.65 + 0.85 * tension)
+        gain = self.rest_recovery * stillness * (1.10 - 0.35 * tension)
+        decay = self.basal_decay * (0.70 + 0.65 * tension)
         spent = (
             decay
             + (self.cost_for_amp(amp) if emitted else 0.0)

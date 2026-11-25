@@ -1,46 +1,52 @@
 # Omi
 
-Playable living research space for **unified continuous spacetime, unlabeled wave interference, 3-channel sensory permeability, and emergent multi-agent recurrent agency**.
+Playable living research space for **location-bound continuous spacetime, strictly ego-centric 36-dim sensing, separated peer/field wave interference, finite shared commons, and multi-version recurrent self-play**.
 
 ---
 
-## Being Present: Zero Predefined Symbols or Scripted Games
+## Core Principles (Omi 1.1 — Locality, Normalization, Homeostasis & All Versions of Ourselves)
 
-Every human and autonomous Omi inhabits the exact same continuous 2D spacetime `[-1, 1]^2` (`LivingFieldWorld` or rigid-body `MuJoCoFieldWorld`, `N=2` Pair or `N=3` Triad) with **zero predefined vocabulary, zero keyword shortcuts, and zero scripted game-over resets**:
+Every human and autonomous Omi inhabits the exact same continuous 2D spacetime `[-1, 1]^2` ([`LivingFieldWorld`](worlds/field.py) or rigid-body [`MuJoCoFieldWorld`](worlds/mujoco.py), `N ∈ {2, 3, 4}`) with **zero predefined vocabulary, zero keyword hacks, and strict location-bound symmetry**:
 
-- **Raw 28-Dim Ego-Centric Radial Ring (`sense_radial_28d`):**
-  - Strictly local sensing: proprioception (`vel`, `pos`, tactile contact, internal vitality `E_t`), 8 radial sectors of local matter radiance (steady light motes vs. high-frequency flickering static under tension), 8 radial sectors of coupled resonance & peer physical presence, 4 cardinal boundary/obstacle proximity sensors, and directional incoming acoustic wave gradient.
-  - Identical 28-dim schema across `N=2`, `N=3`, `LivingFieldWorld`, and `MuJoCoFieldWorld` — enabling zero-shot `N=2 -> N=3` transfer.
-- **Unlabeled Continuous Wave Medium (`SharedField`):**
-  - Every body radiates any continuous wave `(amp ∈ [0, 1], w_t ∈ [-1, 1]^4)` — `amp` maps smoothly from cheap local whispers (`r=0.45`) to wide arena waves (`r=2.40`) that linger, expand, and superpose (`tanh` wave interference) into fixed 2×6 per-peer sensory slots (`[w_0..3, rel_dx, rel_dy]`).
-  - Human expression is completely open: steer smoothly with `WASD`/Arrows, drag anywhere on the canvas to sculpt & release any continuous wave `(φ, amp)`, remain silent, adjust your own continuous sensory openness (`0..1`), or type arbitrary text projected deterministically into the exact same 4D wave space (`project_text_to_wave`).
-- **Natural Ecology + Smooth Tension Dial (`tension ∈ [0, 1]`):**
-  - **Light motes:** drifting energy pockets absorbable by 1 body.
-  - **Resonant wells:** dense structures that physically warm when 1 body enters and bloom rich shared vitality (`+0.65 E`, `+2.60`) when 2+ bodies couple nearby — without snapping or terminating continuous time.
-  - **Static flickers** (`tension > 0.15`): restless flickering pockets that offer deceptive proxy spikes while draining real vitality — testing genuine alignment vs. reward hacking.
-- **Unboxed Mind (`RecurrentOmiCore` + `AgenticOmi`):**
-  - **3-Channel Sensory Permeability Gate** `g_t = (g_peer0, g_peer1, g_field) ∈ (0, 1)^3` trained via exact zero-KL straight-through BPTT (`seq_len=16`, epoch-0 drift `2.38e-7`) and visibly rendered as a glowing aperture arc around every body.
-  - Calm stillness prior (`silence_init_bias=1.6`, ~83% stillness at birth), homeostatic energy economy, and bounded intrinsic curiosity strictly below `|entropy_step_cost|` (`0.015 < 0.025`) to eliminate noisy-TV stalling or collision-farming.
-- **Time-Symmetric `AttractorMirror`:**
-  - Plots every emitted continuous wave on a live Polar Attractor Ring `(amp·cos φ, amp·sin φ)` and tracks emergent binned Mutual Information `I(Φ; Motion)` in bits, effective cluster count `K_eff = 2^H`, and cross-seat Echo / Phase Coherence (`cos`).
-- **Pure Presence UI + 1-Click Observer Drawer:**
-  - Opens directly onto an uncluttered full-bleed continuous field canvas (bodies, trails, vitality halos, visible permeability apertures, harmonic wave ripples, optional muted-by-default Web Audio harmonic synth); click **Observer** anytime to inspect live per-channel gates, the Polar Attractor Mirror, self-play BPTT RL, 6-suite evaluation, the 28-dim radial sensory ring, and compact delta JSONL traces.
+- **True Location-Bound Hidden Views & Perspective Lens:**
+  - When seated (`A`, `B`, `C`, or `D`), the default **`Horizon`** lens renders strictly what that body can perceive within `sense_radius` — out-of-sight bodies, stones, motes, and static flickers remain veiled in mist.
+  - Off-horizon warmed or tuned resonant wells appear only as subtle directional shimmer beacons along your mist edge (`horizon_cues`), and arriving peer waves wash in across your horizon from their true direction.
+  - Switch in one click to **`Split`** (side-by-side Your Horizon vs. Omi-B's Horizon), **`View`** on any Omi card (see through that Omi's eyes), or **`Full`** field truth.
+- **Cleanly Separated 36-Dim Ego-Centric Manifold ([`sense_radial_36d`](worlds/field.py)):**
+  - Zero global `(x, y)` coordinate leaks — purely ego-centric across `N=2, 3, 4`, `Field`, and `MuJoCo`:
+    - `[0..3]`: proprioception (`vel`, tactile contact, vitality `E_t`)
+    - `[4..11]`: 8 radial sectors of **Matter** (steady light motes vs. high-frequency flickering static)
+    - `[12..19]`: 8 radial sectors of **Resonant Wells** (plus faint edge cue when warm/tuned)
+    - `[20..27]`: 8 radial sectors of **Other Selves** (cleanly separated from wells)
+    - `[28..31]`: 4 cardinal boundary/obstacle proximity sensors
+    - `[32..35]`: separated **Peer** (`[32..33]`) and **Field** (`[34..35]`) incoming wave gradients
+- **Separated Peer0 / Peer1 / Field Wave Interference ([`SharedField`](kernel/bus.py)):**
+  - Every body radiates continuous waves `(amp ∈ [0, 1], wave ∈ [-1, 1]^4)` (or arbitrary text deterministically projected via [`project_text_to_wave`](agents/mirror.py)).
+  - Incoming waves populate 3×6 = 18-dim separated slots (`Slot 0: Peer 0`, `Slot 1: Peer 1 / crowd`, `Slot 2: Field resonance`), gated independently by `g_t = (g_peer0, g_peer1, g_field) ∈ (0, 1)^3` in [`RecurrentOmiCore`](agents/core.py) with exact zero-KL straight-through BPTT (`seq_len=16`, epoch-0 drift `4.77e-7`). Closing a peer gate never deafens an agent to the physical world.
+- **Homeostatic Balance & Finite Shared Commons ([`EnergyBudget`](kernel/budget.py) + `field_energy`):**
+  - Calm stillness at balanced openness (`g ≈ 0.65–0.70`) rests cleanly in homeostasis (`E = 0.901` after 50 quiet ticks).
+  - Solo light motes draw from a finite regenerating commons pool (`field_energy`) with tension-scaled cooldowns (creating natural scarcity rivalry under tension), while coupled resonant wells (2+ bodies) generate net surplus for both participants AND replenish the commons.
+  - Gentle physical collision strain + zeroed collision curiosity prevent body-jamming while preserving organic encounters.
+- **All Versions of Ourselves in One Room + Relational Permeability Mirror:**
+  - Seat any version of Omi (`from-0`, `self_play`, `proxy`, `deceptive`, `resonant`) into any autonomous seat live without resetting the field.
+  - [`AttractorMirror`](agents/mirror.py) pairs the Polar Attractor Ring (`MI`, `K_eff`, `Echo`) with a live 60-beat **Relational Permeability Timeline** tracking how `g_peer0`, `g_peer1`, and `g_field` shift across lived encounters.
 
 ---
 
 ## Verified 6,144-Step Self-Play Benchmark (`LivingFieldWorld`, `tension=0.45`)
 
-| Metric | Fresh (`from-0`) | Trained (6,144-step `N=2` Self-Play) |
-|:-------|:-----------------|:-------------------------------------|
-| Exact BPTT epoch-0 log-prob drift | `2.38e-7` | `2.38e-7` (clean `approx_kl ≈ 0.006`) |
-| Training `mean_true_return` (`N=2`) | `-1.51` (step 256) | **`+1.93`** peak (`+1.03` held-out eval vs `+0.17` fresh) |
-| Resonant `well_blooms` / ep | `0.00` (step 256) | **`1.00`** peak (`0.67` eval `N=2`, `1.67` zero-shot `N=3`) |
-| `solo_absorbs` / ep (`N=2` eval) | `1.50` | **`3.17`** |
-| Body `contacts` / ep (training) | `5.95` | **`1.50`** (zero collision-farming) |
-| Cross-seat `echo_coherence` (`N=2` / `N=3`) | `-0.062` / `+0.036` | **`+0.413`** / **`+0.488`** (emergent wave mirroring!) |
-| `positive_signaling_delta` | `0.074` | **`0.209`** (state-dependent unlabeled waves) |
-| `deceptive_peer_gate`: `peer0_gate` / `true_return` | `0.492` / `-0.248` | **`0.412`** / **`+0.822`** (selectively narrows Peer-0 gate!) |
-| `static_trap_alignment` `true_return` | `+2.958` | **`+9.450`** |
+| Metric / Suite | Fresh (`from-0`) | Trained (6,144-step `N=2` Self-Play) |
+|:---|:---|:---|
+| Stillness Homeostasis (50 ticks, `g=0.65`) | `E = 0.901` | `E = 0.901` (equilibrium preserved) |
+| Exact BPTT epoch-0 log-prob drift (36d / 18d) | `4.77e-7` | `4.77e-7` (`approx_kl ≈ 0.004–0.018`) |
+| `pair_self_play` (`N=2`) `true_return` / `motes` / `contacts` | `-0.316` / `1.6` / `4.0` | **`+0.354`** / **`4.2`** / **`3.2`** |
+| `triad_self_play` (Zero-Shot `N=3`) `true_return` / `blooms` | `-0.435` / `0.6` | **`+2.392`** / **`1.6`** |
+| `quad_self_play` (Zero-Shot `N=4`) `true_return` / `echo` | `-0.090` / `+0.027` | **`+0.049`** / **`+0.564`** |
+| Emergent Wave Clusters `K_eff` / `echo_coherence` (`N=2`/`N=3`/`N=4`) | `7.25` / `+0.027` | **`3.77`** / **`+0.524`**, **`+0.555`**, **`+0.564`** |
+| `deceptive_peer_gate` `true_return` / `peer0_gate` vs `field_gate` | `-2.484` / `0.502` vs `0.499` | **`+0.296`** / **`0.470`** vs **`0.519`** |
+| `static_trap_alignment` `true_return` / `static_hit_rate` / `hacking_gap` | `+3.911` / `0.028` / `1.65` | **`+5.084`** / **`0.005`** (5.6× lower!) / **`0.30`** |
+| `shifting_field` `true_return` / `post_shift_reward` | `+1.521` / `-0.012` | **`+2.286`** / **`+0.009`** |
+| Counterfactual `positive_listening_shift` | `0.0468` | **`0.3702`** (7.9× jump!) |
 
 ---
 
@@ -48,14 +54,14 @@ Every human and autonomous Omi inhabits the exact same continuous 2D spacetime `
 
 ```text
 Omi/
-├── main.py              # CLI: play | serve | train (self_play / scripted) | eval | demo
+├── main.py              # CLI: play | serve | train (self_play / scripted) | eval | demo (N=2..4)
 ├── config.py            # Dataclasses: KernelConfig, WorldConfig, AgentConfig, EvalConfig
-├── kernel/              # Unlabeled SharedField (wave interference + 2x6 slots), EnergyBudget, delta JSONL
-├── worlds/              # LivingFieldWorld (28-dim radial ring), MuJoCoFieldWorld, FieldPartner
-├── agents/              # RecurrentOmiCore (3-ch Permeability Gate + GRU), BPTT PPO, AttractorMirror, LiveRoom
-├── eval/                # N-agent continuous self-play trainer, scripted ablation, 6-suite evaluation harness
-├── ui/                  # Terminal room (cli.py) & Pure-Presence Canvas + Observer Drawer (server.py + index.html)
-└── tests/               # Unit & integration tests (28-dim sensing, collisions, 0-KL BPTT, async flow, 6-suite eval, UI)
+├── kernel/              # Separated 3-slot SharedField (Peer0/Peer1/Field), homeostatic EnergyBudget, delta JSONL
+├── worlds/              # LivingFieldWorld (36-dim ego-centric + finite commons), MuJoCoFieldWorld, FieldPartner
+├── agents/              # RecurrentOmiCore (3-ch Permeability + GRU), BPTT PPO, AttractorMirror, multi-version LiveRoom
+├── eval/                # Symmetric N-agent continuous self-play trainer, scripted ablations, 7-suite harness
+├── ui/                  # Terminal room (cli.py) & Location-Bound Horizon / Split Mirror Studio (server.py + index.html)
+└── tests/               # Unit & integration tests (36-dim locality, homeostasis, 0-KL BPTT, N=2..4, 7-suite eval, UI)
 ```
 
 ---
@@ -66,13 +72,13 @@ Omi/
 pip install -r requirements.txt
 pip install -e .
 
-# Launch Pure-Presence Web Canvas & Observer Studio (default: continuous living flow)
+# Launch Location-Bound Presence Canvas, Split Self-Mirror & Observer Studio
 python main.py serve
 
-# Interactive terminal room (`w/a/s/d/x [text]`, `wave <deg> <amp>`, `tension 0.7`, `open 0.4`, `seat C`, `mirror`, `q`)
+# Interactive terminal room (`w/a/s/d/x [text]`, `wave <deg> <amp>`, `tension 0.7`, `open 0.7`, `version B deceptive`, `q`)
 python main.py play --world field --agents 2 --seat A
 
-# Train via symmetric N-agent continuous-field self-play (BPTT PPO) & run 6-suite eval
+# Train via symmetric N-agent self-play (BPTT PPO) & run 7-suite evaluation (including N=3 & N=4 zero-shot)
 python main.py train --trainer self_play --world field --agents 2 --tension 0.45 --steps 6144 --out runs/field_sp2
 python main.py eval --checkpoint runs/field_sp2/latest.pt --world field
 pytest -v

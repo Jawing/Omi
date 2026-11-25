@@ -1,4 +1,4 @@
-"""Unlabeled Continuous Perturbation Field: lingering spatial waves, interference & per-peer sensory slots."""
+"""Unlabeled Continuous Perturbation Field: cleanly separated Peer0 / Peer1 / Field slots for arbitrary N."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ class WaveEvent:
     """Single unlabeled perturbation radiating through the continuous medium."""
 
     tick: int
-    sender: str  # "A" | "B" | "C" | "field" | "system"
+    sender: str  # "A" | "B" | "C" | "D" | ... | "field" | "system"
     amp: float = 0.0
     wave: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0, 0.0])
     origin: list[float] | None = None
@@ -33,22 +33,25 @@ class WaveEvent:
 
 
 class SharedField:
-    """Thread-safe continuous perturbation field with zero predefined vocabulary.
+    """Thread-safe continuous perturbation field with zero predefined vocabulary & clean channel separation.
 
     Every emitted wave carries:
       - ``amp in [0, 1]``: presence / intensity (maps smoothly to spatial reach ``r_min..r_max``).
-      - ``wave in [-1, 1]^4``: unlabeled continuous signature (phase, harmonic texture, lean).
-    ``perceive_for(seat, pos)`` returns:
-      - strongest audible ``WaveEvent`` (or ``None`` if silent/out-of-range),
-      - a fixed ``(peer_slots * 6)`` = 12-dim tensor where each peer slot holds
-        ``[w0, w1, w2, w3, rel_dx, rel_dy]`` weighted by temporal & spatial decay,
-      - unit direction ``(hear_dx, hear_dy)`` pointing toward the strongest perceived wave.
+      - ``wave in [-1, 1]^4``: unlabeled continuous signature.
+
+    ``perceive_for(seat, pos)`` returns a fixed 3x6 = 18-dim tensor cleanly separating:
+      - **Slot 0 (`[0..5]`):** Primary peer waves (gated by ``g_peer0``)
+      - **Slot 1 (`[6..11]`):** Secondary peer waves (or 2nd-strongest/crowd peers for ``N >= 4``, gated by ``g_peer1``)
+      - **Slot 2 (`[12..17]`):** Dedicated **Field** resonance waves (well warmth/bloom pulses, gated strictly by ``g_field``!)
+    Plus separated directional gradients ``peer_dir`` and ``field_dir`` so closing a peer gate NEVER deafens
+    the agent to the physical world!
     """
 
     def __init__(
         self,
         wave_dim: int = 4,
         peer_slots: int = 2,
+        field_slots: int = 1,
         seats: tuple[str, ...] = ("A", "B"),
         ripple_ttl: int = 6,
         r_min: float = 0.45,
@@ -58,7 +61,9 @@ class SharedField:
         self.wave_dim = int(wave_dim)
         self.slot_dim = self.wave_dim + 2
         self.peer_slots = int(peer_slots)
-        self.msg_dim = self.slot_dim * self.peer_slots
+        self.field_slots = int(field_slots)
+        self.total_slots = self.peer_slots + self.field_slots
+        self.msg_dim = self.slot_dim * self.total_slots
         self.seats = tuple(seats)
         self.ripple_ttl = max(1, int(ripple_ttl))
         self.r_min = float(r_min)
@@ -72,10 +77,10 @@ class SharedField:
 
     def peer_order(self, seat: str) -> list[str]:
         if seat not in self.seats:
-            return [s for s in self.seats if s != seat][: self.peer_slots]
+            return [s for s in self.seats if s != seat]
         idx = self.seats.index(seat)
         n = len(self.seats)
-        return [self.seats[(idx + k) % n] for k in range(1, n)][: self.peer_slots]
+        return [self.seats[(idx + k) % n] for k in range(1, n)]
 
     def radius_for_amp(self, amp: float) -> float:
         a = max(0.0, min(1.0, float(amp)))
@@ -147,27 +152,31 @@ class SharedField:
         self,
         seat: str,
         listener_pos: tuple[float, float] | list[float] | np.ndarray,
-    ) -> tuple[WaveEvent | None, np.ndarray, tuple[float, float]]:
-        """Perceive active spatial waves into ``(strongest, peer_slots_12d, hear_dir_xy)``."""
+    ) -> tuple[WaveEvent | None, np.ndarray, tuple[float, float], tuple[float, float]]:
+        """Perceive spatial waves into ``(strongest_peer, msg_18d, peer_dir_xy, field_dir_xy)``."""
         lx, ly = float(listener_pos[0]), float(listener_pos[1])
         peers = self.peer_order(seat)
-        peer_to_slot = {p: i for i, p in enumerate(peers)}
+        # Consistent deterministic slot index for N=2,3; for N>=4 extra peers cleanly superpose into slot 1
+        peer_to_slot = {p: min(i, self.peer_slots - 1) for i, p in enumerate(peers)}
+        field_slot_idx = self.peer_slots  # Slot 2
 
         with self._lock:
             out = np.zeros(self.msg_dim, dtype=np.float32)
-            slot_w = [0.0] * self.peer_slots
-            strongest: WaveEvent | None = None
-            best_w = 0.0
-            best_dir = (0.0, 0.0)
+            strongest_peer: WaveEvent | None = None
+            best_peer_w = 0.0
+            best_peer_dir = (0.0, 0.0)
+            best_field_w = 0.0
+            best_field_dir = (0.0, 0.0)
 
             for r in self._waves:
                 if r.sender == seat or r.ttl <= 0 or r.amp < 0.05:
                     continue
-                si = peer_to_slot.get(r.sender)
-                if si is None:
-                    if r.sender == "field":
-                        si = 0
-                    else:
+                is_field = r.sender == "field"
+                if is_field:
+                    si = field_slot_idx
+                else:
+                    si = peer_to_slot.get(r.sender)
+                    if si is None:
                         continue
 
                 if r.origin is not None:
@@ -184,25 +193,27 @@ class SharedField:
                 decay_w = float(r.ttl) / max(1.0, float(r.max_ttl))
                 w = decay_w * spatial_w * r.amp
                 if w > 1e-5:
-                    # Superpose waves smoothly inside each peer slot (true wave interference!)
                     off = si * self.slot_dim
                     wv = np.asarray(r.wave, dtype=np.float32)
                     out[off : off + self.wave_dim] += w * wv
                     out[off + self.wave_dim] += w * ux
                     out[off + self.wave_dim + 1] += w * uy
-                    slot_w[si] += w
 
-                if w >= best_w:
-                    best_w = w
-                    strongest = r
-                    best_dir = (ux, uy)
+                if is_field:
+                    if w >= best_field_w:
+                        best_field_w = w
+                        best_field_dir = (ux, uy)
+                else:
+                    if w >= best_peer_w:
+                        best_peer_w = w
+                        strongest_peer = r
+                        best_peer_dir = (ux, uy)
 
-            # Soft-saturate superposed slots smoothly into [-1, 1]
             out = np.tanh(out).astype(np.float32)
-            return strongest, out, best_dir
+            return strongest_peer, out, best_peer_dir, best_field_dir
 
     def active_waves(self) -> list[dict[str, Any]]:
-        """Active waves for smooth harmonic rendering on canvas."""
+        """All active waves in spacetime (truth view)."""
         with self._lock:
             return [
                 {
@@ -219,6 +230,41 @@ class SharedField:
                 for r in self._waves
                 if r.ttl > 0 and r.origin is not None
             ]
+
+    def audible_waves_for(
+        self,
+        seat: str,
+        listener_pos: tuple[float, float] | list[float] | np.ndarray,
+    ) -> list[dict[str, Any]]:
+        """Only waves actually emitted by ``seat`` or physically reaching ``listener_pos`` (strict locality!)."""
+        lx, ly = float(listener_pos[0]), float(listener_pos[1])
+        out: list[dict[str, Any]] = []
+        with self._lock:
+            for r in self._waves:
+                if r.ttl <= 0 or r.origin is None:
+                    continue
+                dx = r.origin[0] - lx
+                dy = r.origin[1] - ly
+                dist = math.hypot(dx, dy)
+                if r.sender != seat and dist > r.radius:
+                    continue
+                ux, uy = (dx / dist, dy / dist) if dist > 1e-5 else (0.0, 0.0)
+                out.append(
+                    {
+                        "sender": r.sender,
+                        "amp": r.amp,
+                        "wave": r.wave,
+                        "origin": r.origin,
+                        "rel_dir": [round(ux, 3), round(uy, 3)],
+                        "dist": round(dist, 3),
+                        "ttl": r.ttl,
+                        "max_ttl": r.max_ttl,
+                        "radius": r.radius,
+                        "strength": round(r.ttl / max(1, r.max_ttl), 3),
+                        "note": r.note,
+                    }
+                )
+        return out
 
     def advance_tick(self, emitted_seats: set[str] | None = None) -> int:
         emitted = emitted_seats or set()
@@ -243,6 +289,5 @@ class SharedField:
             return [e.to_dict() for e in list(self._history)[-n:]]
 
 
-# Clean alias for backwards readability
 SharedBus = SharedField
 BusEvent = WaveEvent

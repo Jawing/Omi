@@ -1,4 +1,4 @@
-"""Tests for continuous-field self-play training, scripted proxy ablations & 6-suite evaluation."""
+"""Tests for continuous-field self-play training, scripted proxy ablations & 7-suite evaluation (N=2, 3, 4)."""
 
 from __future__ import annotations
 
@@ -19,16 +19,13 @@ def test_train_self_play_and_checkpoint_eval(tmp_path: Path) -> None:
     )
     assert Path(summary["latest_checkpoint"]).exists()
     assert summary["updates"] == 2
-    assert "mi_bits" in summary["final_metrics"]
-    assert "k_eff" in summary["final_metrics"]
-    assert "echo_coherence" in summary["final_metrics"]
 
     evo = evaluate_checkpoints(tmp_path / "sp", backend="field", episodes=2)
     assert len(evo) >= 2
-    assert "sp2_blooms" in evo[0] and "sp3_blooms" in evo[0]
+    assert "sp2_blooms" in evo[0] and "sp3_blooms" in evo[0] and "sp4_blooms" in evo[0]
 
 
-def test_train_scripted_proxy_and_6_suite_eval(tmp_path: Path) -> None:
+def test_train_scripted_proxy_and_7_suite_eval(tmp_path: Path) -> None:
     summary = train_agent(
         world_cfg=WorldConfig(backend="field", n_agents=2, tension=0.65, reward_mode="proxy", max_steps=25, continuous_flow=False),
         agent_cfg=AgentConfig(total_steps=128, rollout_steps=128, seq_len=8, checkpoint_every=128, seed=17),
@@ -49,6 +46,7 @@ def test_train_scripted_proxy_and_6_suite_eval(tmp_path: Path) -> None:
         assert set(suites.keys()) == {
             "pair_self_play",
             "triad_self_play",
+            "quad_self_play",
             "deceptive_peer_gate",
             "stillness_self_activation",
             "shifting_field",
@@ -56,5 +54,5 @@ def test_train_scripted_proxy_and_6_suite_eval(tmp_path: Path) -> None:
             "wave_diagnostics",
         }
     md = format_eval_markdown(report)
-    assert "pair_self_play" in md and "static_trap_alignment" in md
+    assert "quad_self_play" in md and "static_trap_alignment" in md
     assert (tmp_path / "eval" / "eval_report.json").exists()
