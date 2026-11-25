@@ -1,4 +1,4 @@
-"""Minimal continuous-field terminal room for Omi (move, radiate wave/text, adjust tension & openness)."""
+"""Minimal conserved-spacetime terminal room for Omi 2.0 (move, wave, stillness, birth/death & conservation)."""
 
 from __future__ import annotations
 
@@ -10,27 +10,37 @@ from agents.runner import LiveRoom
 
 
 def _fmt_agent(seat: str, ag: dict[str, Any]) -> str:
+    if not ag.get("alive", True):
+        return f"Omi-{seat}: [dissolved · potential in field]"
     p = ag.get("probabilities") or {}
+    gen = ag.get("generation", 0)
     if not p or "force" not in p:
-        return f"Omi-{seat}: E={ag.get('energy', 1.0):.2f} (present)"
+        return f"Omi-{seat} (g{gen}): E={ag.get('energy', 0.0):.2f} (present)"
     f, w, g = p["force"], p["wave"], p["gate"]
     g_ch = "/".join(f"{v:.2f}" for v in g.get("channels", [g["value"]]))
     sig = w.get("signature", [0.0, 0.0, 0.0, 0.0])
     phi = math.degrees(math.atan2(sig[1], sig[0])) if (abs(sig[0]) + abs(sig[1]) > 1e-4) else 0.0
     wave_s = f"EMIT amp={w.get('amp', 0.0):.2f} phi={phi:+.0f}deg" if w.get("emitted") else f"STILL ({w.get('still_prob', 0.0)*100:.0f}%)"
     return (
-        f"Omi-{seat} Force mu=({f['mean'][0]:+.2f},{f['mean'][1]:+.2f}) | Wave [{wave_s}] | "
+        f"Omi-{seat}(g{gen}) Force mu=({f['mean'][0]:+.2f},{f['mean'][1]:+.2f}) | Wave [{wave_s}] | "
         f"Gate [{g_ch}] | ListenΔ={p['counterfactual_listening_shift']:.3f} | E={ag['energy']:.2f}"
     )
 
 
 def _render(snap: dict[str, Any]) -> None:
     hs = snap["human_seat"]
+    led = snap.get("energy_ledger", {})
     if hs and hs in snap["views"]:
         v = snap["views"][hs]
-        peers_s = ", ".join(f"{k}@({p[0]:+.2f},{p[1]:+.2f})" for k, p in v["peers"].items()) or "none in horizon"
-        cues_s = f" | horizon_cues={len(v['horizon_cues'])}" if v.get("horizon_cues") else ""
-        print(f"\nYour Horizon ({hs}, r={v['sense_radius']:.2f}) | pos=({v['self_pos'][0]:+.2f},{v['self_pos'][1]:+.2f}) | peers=[{peers_s}] | motes={len(v['motes'])} wells={len(v['wells'])}{cues_s}")
+        if not v.get("alive", True):
+            print(f"\nDissolved ({hs}) · ambient E={snap.get('ambient_energy', 0.0):.2f} (type 'embody' when ready)")
+        else:
+            peers_s = ", ".join(f"{k}@({p['pos'][0]:+.2f},{p['pos'][1]:+.2f})" for k, p in v["peers"].items()) or "none in horizon"
+            cues_s = f" | excited_rim={len(v['horizon_cues'])}" if v.get("horizon_cues") else ""
+            print(
+                f"\nYour Horizon ({hs}, r={v['sense_radius']:.2f}) | pos=({v['self_pos'][0]:+.2f},{v['self_pos'][1]:+.2f}) | "
+                f"peers=[{peers_s}] | forms={len(v['forms'])}{cues_s}"
+            )
     else:
         print("\n" + snap["ansi"])
     for s in snap["seats"]:
@@ -39,19 +49,21 @@ def _render(snap: dict[str, Any]) -> None:
             print(f"[{ver}] " + _fmt_agent(s, snap["agents"][s]))
     m = snap["mirror"]
     print(
-        f"t={snap['tick']} | Tension={snap['tension']:.2f} | Commons={snap.get('field_energy', 0.0):.2f} | "
+        f"t={snap['tick']} [{snap['clock_mode']}{'/paused' if snap.get('is_paused') else ''}] | "
+        f"E_tot={led.get('total', 0.0):.2f} (beings={led.get('beings', 0.0):.2f} forms={led.get('forms', 0.0):.2f} "
+        f"waves={led.get('waves', 0.0):.2f} amb={led.get('ambient', 0.0):.2f}) | "
         f"Seat={hs or 'Watch'} (E={snap['human_energy']:.2f} open={snap['human_openness']:.2f}) | "
-        f"MI={m['mutual_info_bits']:.3f}b K={m['effective_clusters']:.1f} Echo={m['echo_coherence']:+.2f}"
+        f"MI={m['mutual_info_bits']:.3f}b Echo={m['echo_coherence']:+.2f}"
     )
     for ev in snap["history"][-4:]:
         who = (ev.get("meta") or {}).get("label", ev["sender"])
         note = f' "{ev["note"]}"' if ev.get("note") else ""
-        print(f"  t={ev['tick']:03d} {who} amp={ev['amp']:.2f} w={[round(v, 2) for v in ev['wave']]}{note}")
+        print(f"  t={ev['tick']:03d} {who} amp={ev['amp']:.2f} E={ev.get('energy', 0.0):.3f} w={[round(v, 2) for v in ev['wave']]}{note}")
 
 
 def run_cli_room(room: LiveRoom) -> int:
-    print("Omi 1.1 — Location-Bound Living Spacetime · Separated Waves · All Versions of Ourselves")
-    print("Move: w/a/s/d/x [text] | wave <deg> <amp> | tension <0..1> | open <0..1> | seat A/B/C/D/none | version B <from-0|self_play|proxy|deceptive|resonant> | mirror | q")
+    print("Omi 2.0 — Conserved Energy-Wave Universe · Presence-Bound Time · Birth & Death")
+    print("Move: w/a/s/d/x [text] | wave <deg> <amp> | embody | tension <0..1> | open <0..1> | seat A/B/C/D/none | version B <...> | mirror | q")
     _render(room.snapshot())
 
     fkeys = {"x": [0.0, 0.0], "w": [0.0, -0.85], "s": [0.0, 0.85], "a": [-0.85, 0.0], "d": [0.85, 0.0]}
@@ -72,13 +84,11 @@ def run_cli_room(room: LiveRoom) -> int:
             if low == "reset0":
                 _render(room.reset(reset_agent=True))
                 continue
-            if low == "async":
-                room.start_async()
-                print(f"Living pulse ON ({room.kernel_cfg.tick_interval_ms}ms).")
+            if low == "embody":
+                _render(room.embody_human())
                 continue
-            if low == "sync":
-                room.stop_async()
-                print("Step-by-step Sync mode ON.")
+            if low in ("presence", "live", "step", "async", "sync"):
+                _render(room.set_clock_mode(low))
                 continue
             if low.startswith("tension "):
                 try:
@@ -136,4 +146,4 @@ def run_cli_room(room: LiveRoom) -> int:
 
             _render(room.emit_human_wave(text=raw, emit_immediately=True))
     finally:
-        room.stop_async()
+        room.close()

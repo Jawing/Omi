@@ -1,4 +1,4 @@
-"""Unified continuous spacetime worlds (LivingFieldWorld & MuJoCoFieldWorld) + Gymnasium wrapper."""
+"""Unified conserved spacetime worlds (LivingFieldWorld & MuJoCoFieldWorld), conserved step helper & Gym wrapper."""
 
 from __future__ import annotations
 
@@ -7,23 +7,77 @@ from typing import Any
 import gymnasium as gym
 import numpy as np
 
-from config import WorldConfig
-from worlds.field import LivingFieldWorld, sense_radial_28d, sense_radial_36d
+from config import KernelConfig, WorldConfig
+from kernel.bus import SharedField
+from worlds.field import LivingFieldWorld, form_kind_hint, form_radius, sense_radial_36d
 from worlds.mujoco import MuJoCoFieldWorld
 from worlds.users import FieldPartner, ScriptedPartner
 
 EmbodiedWorld = LivingFieldWorld | MuJoCoFieldWorld
 
 
-def make_world(cfg: WorldConfig | None = None) -> EmbodiedWorld:
+def make_world(cfg: WorldConfig | None = None, kernel_cfg: KernelConfig | None = None) -> EmbodiedWorld:
     cfg = cfg or WorldConfig()
     if cfg.backend == "mujoco":
-        return MuJoCoFieldWorld(cfg)
-    return LivingFieldWorld(cfg)
+        return MuJoCoFieldWorld(cfg, kernel_cfg=kernel_cfg)
+    return LivingFieldWorld(cfg, kernel_cfg=kernel_cfg)
+
+
+def step_conserved_universe(
+    world: EmbodiedWorld,
+    field: SharedField,
+    *,
+    actions: dict[str, np.ndarray | list[float] | None],
+    emitted_waves: list[dict[str, Any]],
+    gate_means: dict[str, float],
+    peer_openness: dict[str, float] | None = None,
+    hear_dirs: dict[str, tuple[float, float]] | None = None,
+    field_dirs: dict[str, tuple[float, float]] | None = None,
+) -> tuple[dict[str, np.ndarray], dict[str, float], bool, bool, dict[str, Any]]:
+    """Execute one strictly energy-conserved spacetime beat across ``world`` and ``field``.
+
+    Guarantees ``abs(world.total_energy(field.total_wave_energy()) - world.total_energy_target) < 1e-6``
+    after every tick across motion, metabolism, wave transfer, echoes, resonance, birth & dissolution.
+    """
+    # 1. Attentive living beings absorb small conserved resonance fraction from active peer waves
+    transfers: dict[str, float] = {}
+    for s in world.alive_seats:
+        g_p = float((peer_openness or gate_means).get(s, 0.60))
+        gained = field.absorb_wave_energy_for(s, world.pos[s], openness=g_p)
+        if gained > 0.0:
+            transfers[s] = gained
+
+    # 2. Step world physics, metabolic dissipation, wave-form interactions, condensation, birth & death
+    obs, rewards, term, trunc, info = world.step(
+        actions,
+        emitted_waves=emitted_waves,
+        gate_means=gate_means,
+        wave_transfers=transfers,
+        wave_dissipated=0.0,
+        wave_energy=field.total_wave_energy(),
+        hear_dirs=hear_dirs,
+        field_dirs=field_dirs,
+    )
+
+    # 3. Publish newly emitted peer waves & split conserved energy cleanly into field echoes/resonance
+    emitted_seats, overflow = field.apply_step_waves(emitted_waves, info.get("field_echoes", []))
+    if overflow > 0.0:
+        world.ambient_energy += overflow
+
+    # 4. Advance wave clock & return 100% of faded wave energy immediately into ambient pool
+    _, wave_dissipated = field.advance_tick(emitted_seats=emitted_seats)
+    if wave_dissipated > 0.0:
+        world.ambient_energy += wave_dissipated
+
+    # Refresh exact conservation ledger after wave publication + dissipation
+    info["ambient_energy"] = round(float(world.ambient_energy), 4)
+    info["field_energy"] = round(world.field_energy, 3)
+    info["energy_ledger"] = world.energy_ledger(wave_energy=field.total_wave_energy())
+    return obs, rewards, term, trunc, info
 
 
 class SingleAgentGymWrapper(gym.Env):
-    """Gymnasium-compliant Seat-B wrapper around any N-agent continuous spacetime world."""
+    """Gymnasium-compliant Seat-B wrapper around any conserved spacetime world."""
 
     metadata = {"render_modes": ["ansi"]}
 
@@ -47,7 +101,8 @@ class SingleAgentGymWrapper(gym.Env):
     def step(self, action: Any) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
         acts: dict[str, Any] = {"B": action}
         for s, p in self.partners.items():
-            acts[s] = p.act(self.world.get_seat_view(s), self.world.rng)
+            if self.world.alive.get(s, False):
+                acts[s] = p.act(self.world.get_seat_view(s), self.world.rng)
         obs_dict, rewards, term, trunc, info = self.world.step(acts)
         return obs_dict["B"], float(rewards["B"]), term, trunc, info
 
@@ -62,7 +117,9 @@ __all__ = [
     "MuJoCoFieldWorld",
     "ScriptedPartner",
     "SingleAgentGymWrapper",
+    "form_kind_hint",
+    "form_radius",
     "make_world",
-    "sense_radial_28d",
     "sense_radial_36d",
+    "step_conserved_universe",
 ]

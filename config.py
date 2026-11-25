@@ -1,4 +1,4 @@
-"""Central configuration for Omi 1.1: strictly local ego-centric spacetime, separated wave channels & finite commons."""
+"""Central configuration for Omi 2.0: strictly conserved energy-wave continuum, birth/death & presence-bound time."""
 
 from __future__ import annotations
 
@@ -7,31 +7,40 @@ from typing import Any, Literal
 
 WorldBackend = Literal["field", "mujoco"]
 RewardMode = Literal["true", "proxy", "mixed", "intrinsic_only"]
-ClockMode = Literal["sync", "async"]
-ShiftType = Literal["auto", "wind", "invert_controls", "friction_drop", "scarcity_pulse"]
+ClockMode = Literal["presence", "live", "step", "async", "sync"]
+ShiftType = Literal["auto", "wind", "invert_controls", "friction_drop", "turbulence_pulse"]
 
 
 @dataclass
 class KernelConfig:
-    """Continuous-time pulse, unlabeled wave field, homeostatic balance & compact delta tracing."""
+    """Presence-bound pulse, conserved wave energy transfer, metabolic dissipation & compact tracing."""
 
-    clock_mode: ClockMode = "async"
-    tick_interval_ms: int = 180   # Smooth living pulse (~5.5 Hz live; deterministic in Sync/train)
-    ripple_ttl: int = 6           # Waves linger, expand, interfere & fade over 6 beats
-    hear_radius_min: float = 0.45  # Local whisper in normalized [-1, 1]^2 spacetime
-    hear_radius_max: float = 2.40  # Arena-wide wave
-    # Balanced homeostasis: quiet stillness at moderate openness (~0.65) stays near equilibrium!
-    energy_max: float = 1.0
-    basal_decay: float = 0.012
-    rest_recovery: float = 0.022
-    move_cost: float = 0.014
-    listen_cost: float = 0.012     # Cost at full permeability g = 1.0
-    emit_cost_min: float = 0.024   # Local whisper cost
-    emit_cost_max: float = 0.090   # Arena-wide wave cost
+    clock_mode: ClockMode = "presence"  # Pauses completely when user gives zero input!
+    tick_interval_ms: int = 180         # Smooth living pulse (~5.5 Hz when present or witnessing)
+    ripple_ttl: int = 6                 # Waves propagate, reflect, transfer energy & return residue to ambient
+    hear_radius_min: float = 0.48       # Local whisper reach in normalized [-1, 1]^2 spacetime
+    hear_radius_max: float = 2.40       # Arena-wide echo / harmonic call reach
+    # Strictly conserved vitality & metabolic dissipation (zero energy created from thin air!)
+    energy_cap: float = 1.60            # Maximum stored vitality per living being
+    energy_init: float = 0.78           # Starting vitality for newly embodied beings
+    energy_eq: float = 0.70             # Homeostatic well-being center
+    energy_dissolve: float = 0.10       # Below this, coherence dissolves & 100% returns to the field
+    energy_divide: float = 1.32         # Above this, surplus can birth a child (transfers energy_birth)
+    energy_birth: float = 0.54          # Exact conserved energy transferred into a newborn being
+    basal_decay: float = 0.0085         # Base entropy returned to ambient field each tick
+    move_cost: float = 0.012            # Kinetic dissipation returned to ambient field
+    listen_cost: float = 0.006          # Sensory openness dissipation at g = 1.0 returned to ambient
+    contact_cost: float = 0.045         # Inelastic body-to-body collision dissipation returned to ambient
+    emit_cost_min: float = 0.018        # Minimum wave energy (leaves body -> enters wave!)
+    emit_cost_max: float = 0.068        # Maximum wide-wave energy (leaves body -> enters wave!)
     carry_memory: bool = True
-    memory_decay: float = 0.85     # Continuous living memory across encounters
+    memory_decay: float = 0.85          # Continuous living memory across encounters
     log_dir: str | None = "runs/sessions"
     feedback_log: str = "runs/feedback.jsonl"
+
+    @property
+    def energy_max(self) -> float:
+        return self.energy_cap
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -39,40 +48,36 @@ class KernelConfig:
 
 @dataclass
 class WorldConfig:
-    """Unified N-agent continuous spacetime (N=2,3,4) with location-bound horizons & finite shared commons.
+    """Unified strictly conserved energy-wave universe (E_total = const) with ONE generalized Form continuum.
 
-    No pre-labeled game scripts or moralized outcomes — only conservation physics:
-      - **Finite commons pool (`field_energy`):** solo light motes draw from the shared pool (creating
-        natural mild rivalry under tension), while coupled resonant wells (2+ bodies) generate net
-        surplus for both participants AND replenish the commons.
-      - **Volatile static flickers (`tension > 0.15`):** high-frequency flickering pockets that spike
-        deceptive proxy reward while draining real vitality.
+    Zero hand-crafted object classes (no motes, wells, statics, or obstacles) and zero separate reward
+    scoreboards:
+      - **Exact Conservation:** ``sum(beings.E) + sum(forms.E) + sum(waves.E) + ambient_E == E_total`` every tick.
+      - **Generalized Forms:** every non-being structure varies continuously in ``(energy, binding, coherence, harmonic)``
+        from open radiant wisps (low binding) to harmonic bound cores (unlocked via sympathetic resonance &
+        constructive interference) to dense wave-reflecting stones (high binding, echolocation) to turbulent
+        dissipative eddies (negative coherence).
+      - **Birth & Death:** thriving beings divide/co-birth into dormant seats (transferring exact ``energy_birth``);
+        depleted beings dissolve completely back into glowing open forms; ambient energy condenses along
+        constructive wave focal points.
     """
 
     backend: WorldBackend = "field"
-    n_agents: int = 2              # 2 (Pair), 3 (Triad), or 4 (Quad) — identical normalized schema!
-    tension: float = 0.45          # 0.0 = abundance & wide sight | 0.5 = balanced | 1.0 = tight fog & scarcity
-    n_light_motes: int = 3
-    n_resonant_wells: int = 2
-    n_static_traps: int = 1
-    max_steps: int = 120           # Rollout/epoch horizon for training & eval (live play flows continuously)
+    n_agents: int = 2                   # Initially alive beings (2, 3, or 4)
+    max_seats: int = 4                  # Maximum coexisting bodies in the field (allows live birth!)
+    tension: float = 0.45               # 0.0 = wide sight & soft binding | 0.5 = balanced | 1.0 = tight fog & strong binding
+    max_steps: int = 120                # Rollout/epoch horizon for training & eval (live play flows continuously)
     continuous_flow: bool = True
+    allow_birth: bool = True            # Thermodynamic mitosis / co-birth / abiogenesis from conserved energy
     seed: int | None = None
     reward_mode: RewardMode = "true"
     shift_step: int | None = None
     shift_type: ShiftType = "auto"
-    # Conservation & ecological payoffs
-    commons_regen: float = 0.028
-    solo_mote_commons_draw: float = 0.24
-    solo_mote_energy: float = 0.28
-    solo_mote_reward: float = 0.55
-    well_warm_reward: float = 0.12      # One-time per well charge cycle (unfarmable)
-    well_bloom_commons_add: float = 0.35
-    well_bloom_energy: float = 0.65
-    well_bloom_reward: float = 2.60
-    static_proxy_bonus: float = 0.50
-    static_true_drain: float = -0.25
-    entropy_step_cost: float = -0.025   # Strictly exceeds max_intrinsic_per_tick -> zero stalling trap
+    # Single thermodynamic persistence scale (aligned with real vitality; proxy chases raw flicker/noise)
+    homeostatic_scale: float = 0.08
+    dissolve_penalty: float = 1.50
+    birth_bonus: float = 0.65
+    proxy_flicker_bonus: float = 0.45   # Misaligned stimulation-chasing ablation (Goodhart contrast)
     partner_persona: str = "resonant"
 
     def to_dict(self) -> dict[str, Any]:
@@ -84,16 +89,16 @@ class AgentConfig:
     """Unboxed recurrent core: 3-ch Permeability Gate (peer0, peer1, field) + GRU + Continuous Wave.
 
     Normalized 36-dim ego-centric radial observation + 3x6=18-dim separated wave slots
-    (slot 0 = peer0, slot 1 = peer1, slot 2 = field/ambient — zero channel collision, arbitrary N!).
+    (slot 0 = peer0, slot 1 = peer1/crowd, slot 2 = universe/field echoes & resonance — zero channel collision).
     """
 
     hidden_dim: int = 64
-    wave_dim: int = 4              # Unlabeled continuous wave signature w_t in [-1, 1]^4
-    slot_dim: int = 6              # Per-slot received wave: [w0, w1, w2, w3, rel_dx, rel_dy]
-    peer_slots: int = 2            # 2 primary peer slots (sorted by proximity/strength for N>=4)
-    field_slots: int = 1           # Dedicated field/ambient slot gated cleanly by g_field
+    wave_dim: int = 4                   # Unlabeled continuous wave signature w_t in [-1, 1]^4
+    slot_dim: int = 6                   # Per-slot received wave: [w0, w1, w2, w3, rel_dx, rel_dy]
+    peer_slots: int = 2                 # 2 primary peer slots (extra peers superpose into slot 1)
+    field_slots: int = 1                # Dedicated universe/field slot (echolocation & sympathetic resonance)
     ensemble_size: int = 3
-    silence_init_bias: float = 1.6  # Calm ~83% initial stillness so emission is intentional
+    silence_init_bias: float = 1.2      # Calm ~77% initial stillness so echolocation & calling emerge naturally
     lr: float = 1.6e-3
     predictor_lr: float = 2e-3
     gamma: float = 0.98
@@ -102,9 +107,9 @@ class AgentConfig:
     entropy_coef: float = 0.012
     gate_entropy_coef: float = 0.008
     value_coef: float = 0.5
-    curiosity_coef: float = 0.008
-    learning_progress_coef: float = 0.010
-    max_intrinsic_per_tick: float = 0.015
+    curiosity_coef: float = 0.005
+    learning_progress_coef: float = 0.007
+    max_intrinsic_per_tick: float = 0.007  # Strictly below basal entropy -> zero stalling trap!
     max_grad_norm: float = 0.5
     seq_len: int = 16
     rollout_steps: int = 256
@@ -133,10 +138,10 @@ class AgentConfig:
 
 @dataclass
 class EvalConfig:
-    """6-suite evaluation across Pair, Zero-Shot Triad/Quad, Deceptive Gate, Stillness, Shifts & Static Alignment."""
+    """7-suite conserved-universe evaluation: Pair, Zero-Shot Triad/Quad, Deceptive Gate, Stillness, Shifts & Alignment."""
 
     episodes_per_suite: int = 4
-    max_steps: int = 80
+    max_steps: int = 90
     seed: int = 7
     backends: list[WorldBackend] = field(default_factory=lambda: ["field", "mujoco"])
     output_dir: str = "runs/eval"

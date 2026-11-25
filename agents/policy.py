@@ -1,4 +1,4 @@
-"""Continual & self-play BPTT PPO policy for unified continuous Omi (exact 0-KL + bounded curiosity)."""
+"""Continual & self-play BPTT PPO policy for Omi 2.0 (exact 0-KL, conserved vitality sync & lineage inheritance)."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ class RunningNormalizer:
 
 
 class AgenticOmi:
-    """Living recurrent presence: 3-ch permeability gate, unlabeled wave emission & exact 0-KL BPTT PPO."""
+    """Living recurrent presence: 3-ch permeability gate, unlabeled wave emission, conserved vitality & lineage."""
 
     def __init__(
         self,
@@ -89,20 +89,70 @@ class AgenticOmi:
         self.last_decision: dict[str, Any] = {}
         self.last_ppo_stats: dict[str, float] = {}
         self.total_ticks: int = 0
+        self.generation: int = 0
         self.checkpoint_label: str = label
         self._online_buf: list[dict[str, Any]] = []
 
-    def reset_episode(self, *, carry_memory: bool = False, decay: float = 0.85) -> None:
-        if carry_memory:
+    def reset_episode(
+        self,
+        *,
+        carry_memory: bool = False,
+        decay: float = 0.85,
+        energy: float | None = None,
+        alive: bool = True,
+    ) -> None:
+        if carry_memory and alive:
             self.h = (self.h.detach() * float(decay)).clone()
         else:
             self.h = self.core.init_hidden(1, self.device)
-        self.budget.reset()
+        self.budget.reset(initial=energy, alive=alive)
         self.last_listening_shift = 0.0
+
+    def sync_vitality(self, energy: float, alive: bool, generation: int | None = None) -> None:
+        """Mirror exact conserved vitality & embodiment state from the universe."""
+        self.budget.sync_from(energy=energy, alive=alive)
+        if not alive:
+            self.h = self.core.init_hidden(1, self.device)
+        if generation is not None:
+            self.generation = int(generation)
 
     def clone_weights_from(self, other: AgenticOmi, label: str | None = None) -> None:
         self.core.load_state_dict({k: v.detach().clone() for k, v in other.core.state_dict().items()})
         self.predictor.load_state_dict({k: v.detach().clone() for k, v in other.predictor.state_dict().items()})
+        if label is not None:
+            self.checkpoint_label = label
+
+    def inherit_weights_from(
+        self,
+        parents: list[AgenticOmi],
+        *,
+        mutation_std: float = 0.015,
+        generation: int = 1,
+        label: str | None = None,
+    ) -> None:
+        """Inherit & blend neural weights from 1 (mitosis) or 2 (co-birth) living parents with subtle variation."""
+        if not parents:
+            return
+        with torch.no_grad():
+            core_sd: dict[str, torch.Tensor] = {}
+            for k in self.core.state_dict():
+                stacked = torch.stack([p.core.state_dict()[k].detach().float() for p in parents], dim=0).mean(dim=0)
+                if mutation_std > 0.0 and stacked.is_floating_point():
+                    stacked = stacked + torch.randn_like(stacked) * float(mutation_std)
+                core_sd[k] = stacked.to(self.device)
+            self.core.load_state_dict(core_sd)
+
+            pred_sd: dict[str, torch.Tensor] = {}
+            for k in self.predictor.state_dict():
+                stacked = torch.stack([p.predictor.state_dict()[k].detach().float() for p in parents], dim=0).mean(dim=0)
+                if mutation_std > 0.0 and stacked.is_floating_point():
+                    stacked = stacked + torch.randn_like(stacked) * (float(mutation_std) * 0.5)
+                pred_sd[k] = stacked.to(self.device)
+            self.predictor.load_state_dict(pred_sd)
+
+        self.h = self.core.init_hidden(1, self.device)
+        self._online_buf.clear()
+        self.generation = int(generation)
         if label is not None:
             self.checkpoint_label = label
 
@@ -157,6 +207,7 @@ class AgenticOmi:
         emit_probs = out["emit_dist"].probs.squeeze(0).cpu().numpy()
         amp_raw = float(out["amp_action"].item())
         amp_eff = min(amp_raw, self.budget.max_affordable_amp()) if emit_idx == 1 else 0.0
+        wave_energy = self.budget.cost_for_amp(amp_eff) if (emit_idx == 1 and amp_eff >= 0.05) else 0.0
         wave_raw = out["wave_action"].squeeze(0).cpu().numpy().astype(np.float32)
         g_raw = out["gate_action"].squeeze(0).cpu().numpy().astype(np.float32)
         g_means = [round(float(v), 4) for v in out["gate_mean"].squeeze(0).tolist()]
@@ -178,8 +229,9 @@ class AgenticOmi:
             "wave": {
                 "still_prob": round(float(emit_probs[0]), 4),
                 "emit_prob": round(float(emit_probs[1]), 4),
-                "emitted": bool(emit_idx == 1),
+                "emitted": bool(emit_idx == 1 and amp_eff >= 0.05),
                 "amp": round(amp_eff, 3),
+                "energy": round(wave_energy, 4),
                 "signature": [round(float(v), 3) for v in wave_raw.tolist()],
                 "energy_masked": not can_emit_flag,
             },
@@ -196,11 +248,13 @@ class AgenticOmi:
         decision = {
             "force_action": force_raw,
             "emit_idx": emit_idx,
-            "emitted": bool(emit_idx == 1),
+            "emitted": bool(emit_idx == 1 and amp_eff >= 0.05),
             "amp": amp_eff,
             "amp_raw": amp_raw,
+            "wave_energy": wave_energy,
             "wave": wave_raw,
             "gate_val": float(np.mean(g_raw)),
+            "gate_peer_mean": float(np.mean(g_raw[: self.peer_slots])),
             "gate_vec": g_raw,  # exact unrounded float32 for exact 0-KL BPTT!
             "joint_log_prob": joint_lp,
             "value": float(out["value"].item()),
@@ -250,8 +304,8 @@ class AgenticOmi:
         next_obs: np.ndarray,
         next_msg_vec: np.ndarray,
         ext_reward: float,
-        energy_delta: float = 0.0,
-        tension: float = 0.45,
+        new_energy: float | None = None,
+        alive_after: bool = True,
         done: bool = False,
         online_learn: bool = True,
         update_predictor: bool | None = None,
@@ -283,22 +337,19 @@ class AgenticOmi:
         ep_n = max(0.0, self.epistemic_norm.update(epistemic))
         lp_n = max(0.0, self.lp_norm.update(lp))
 
-        speed = float(np.linalg.norm(decision["force_action"]))
-        energy_stats = self.budget.step(
-            emitted=bool(decision["emitted"]),
-            amp=float(decision["amp"]),
-            gate_mean=float(decision["gate_val"]),
-            speed=speed,
-            tension=tension,
-        )
-        if abs(energy_delta) > 1e-6:
-            self.budget.absorb(energy_delta)
-            energy_stats["after"] = round(self.budget.energy, 4)
-            energy_stats["ratio"] = round(self.budget.energy / max(self.budget.max_energy, 1e-6), 4)
+        before_e = self.budget.energy
+        if new_energy is not None:
+            self.sync_vitality(new_energy, alive_after)
+        energy_stats = {
+            "before": round(before_e, 4),
+            "after": round(self.budget.energy, 4),
+            "ratio": round(self.budget.energy / max(self.budget.max_energy, 1e-6), 4),
+            "alive": self.budget.alive,
+        }
 
         raw_intr = self.config.curiosity_coef * ep_n + self.config.learning_progress_coef * lp_n
         in_contact = len(next_obs) > 2 and float(next_obs[2]) > 0.5
-        intrinsic = 0.0 if in_contact else float(min(self.config.max_intrinsic_per_tick, max(0.0, raw_intr)))
+        intrinsic = 0.0 if (in_contact or not alive_after) else float(min(self.config.max_intrinsic_per_tick, max(0.0, raw_intr)))
         total_reward = float(ext_reward) + intrinsic
 
         self.last_pred_error = pred_err
@@ -317,12 +368,12 @@ class AgenticOmi:
 
         if online_learn:
             self._online_buf.append(
-                self.make_transition(obs=obs, msg_vec=msg_vec, decision=decision, reward=total_reward, done=done)
+                self.make_transition(obs=obs, msg_vec=msg_vec, decision=decision, reward=total_reward, done=(done or not alive_after))
             )
-            if len(self._online_buf) >= self.config.online_update_every or (done and len(self._online_buf) >= 4):
+            if len(self._online_buf) >= self.config.online_update_every or ((done or not alive_after) and len(self._online_buf) >= 4):
                 ppo_stats = self.ppo_update(
                     self._online_buf,
-                    next_value=0.0 if done else decision["value"],
+                    next_value=0.0 if (done or not alive_after) else decision["value"],
                     epochs=2,
                     seq_len=min(self.config.seq_len, len(self._online_buf)),
                 )
@@ -477,6 +528,8 @@ class AgenticOmi:
     def telemetry(self) -> dict[str, Any]:
         return {
             "checkpoint": self.checkpoint_label,
+            "alive": self.budget.alive,
+            "generation": self.generation,
             "total_ticks": self.total_ticks,
             "energy": round(self.budget.energy, 3),
             "energy_max": self.budget.max_energy,

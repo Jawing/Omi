@@ -1,4 +1,4 @@
-"""Tests for Flask Location-Bound Presence Studio API endpoints (including /api/version & N=4 Quad) and CLI formatting."""
+"""Tests for Omi 2.0 Flask Presence Studio API (/api/force, /api/embody, /api/clock, /api/version) & CLI formatting."""
 
 from __future__ import annotations
 
@@ -12,36 +12,41 @@ from ui.server import create_app
 def test_flask_api_end_to_end(tmp_path: Path) -> None:
     app = create_app(
         world_cfg=WorldConfig(backend="field", n_agents=2, tension=0.45, seed=5),
-        kernel_cfg=KernelConfig(clock_mode="sync", log_dir=str(tmp_path)),
+        kernel_cfg=KernelConfig(clock_mode="presence", log_dir=str(tmp_path)),
         human_seat="A",
     )
     client = app.test_client()
 
     r_home = client.get("/")
     assert r_home.status_code == 200
-    assert b"fieldCanvas" in r_home.data and b"gateCanvas" in r_home.data
+    assert b"fieldCanvas" in r_home.data and b"breatheBtn" in r_home.data and b"gateTimelineCanvas" in r_home.data
 
     st = client.get("/api/state").get_json()
     assert st["n_agents"] == 2 and st["human_seat"] == "A"
+    assert st["clock_mode"] == "presence" and st["is_paused"] is True
+    assert st["energy_ledger"]["error"] < 1e-5
     assert len(st["raw_obs"]["B"]) == 36
-    assert "audible_waves" in st and "field_energy" in st
 
-    # Smooth force + wave sculpting + text-to-wave
-    assert client.post("/api/force", json={"force": [0.5, -0.4]}).get_json()["ok"] is True
+    # Presence force + holding_still + wave sculpting + text-to-wave
+    r_f = client.post("/api/force", json={"force": [0.5, -0.4], "holding_still": True}).get_json()
+    assert r_f["ok"] is True and r_f["is_paused"] is False
+    client.post("/api/force", json={"force": [0.0, 0.0], "holding_still": False})
+
     st_w = client.post("/api/wave", json={"amp": 0.72, "wave": [0.8, 0.6, 0.2, 0.0], "emit_immediately": True}).get_json()
-    assert st_w["tick"] >= 1
+    assert st_w["tick"] >= 1 and st_w["energy_ledger"]["error"] < 1e-5
     st_t = client.post("/api/wave", json={"text": "open presence", "emit_immediately": True}).get_json()
     assert st_t["tick"] > st_w["tick"]
 
-    # Tension + settings + shift
+    # Tension + settings + shift + embody endpoint
     st_ten = client.post("/api/tension", json={"tension": 0.8}).get_json()
     assert abs(st_ten["tension"] - 0.8) < 1e-3
     st_set = client.post("/api/settings", json={"human_openness": 0.65, "online_learn": False}).get_json()
     assert abs(st_set["human_openness"] - 0.65) < 1e-3 and st_set["online_learn"] is False
     st_sh = client.post("/api/shift", json={"shift_type": "wind"}).get_json()
     assert st_sh["shift_applied"] == "wind"
+    assert client.post("/api/embody", json={}).status_code == 200
 
-    # Quad N=4 + multi-version coexistence (/api/version) + seat swap to D and Watch + MuJoCo
+    # Quad N=4 + multi-version coexistence (/api/version) + seat swap + MuJoCo
     st_4 = client.post("/api/reset", json={"n_agents": 4, "backend": "field"}).get_json()
     assert st_4["n_agents"] == 4 and "D" in st_4["seats"]
     st_ver = client.post("/api/version", json={"seat": "C", "version": "deceptive"}).get_json()

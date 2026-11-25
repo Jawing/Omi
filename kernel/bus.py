@@ -1,4 +1,4 @@
-"""Unlabeled Continuous Perturbation Field: cleanly separated Peer0 / Peer1 / Field slots for arbitrary N."""
+"""Conserved Unlabeled Continuous Wave Field: Peer0 / Peer1 / Universe Echoes + real wave energy accounting."""
 
 from __future__ import annotations
 
@@ -14,16 +14,17 @@ import numpy as np
 
 @dataclass
 class WaveEvent:
-    """Single unlabeled perturbation radiating through the continuous medium."""
+    """Single unlabeled perturbation carrying real conserved energy through the continuous medium."""
 
     tick: int
-    sender: str  # "A" | "B" | "C" | "D" | ... | "field" | "system"
+    sender: str  # "A" | "B" | "C" | "D" | "field" | "system"
     amp: float = 0.0
     wave: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0, 0.0])
     origin: list[float] | None = None
     ttl: int = 6
     max_ttl: int = 6
     radius: float = 1.2
+    energy: float = 0.0  # Exact conserved energy carried by this wave!
     note: str = ""
     ts: float = field(default_factory=lambda: round(time.time(), 4))
     meta: dict[str, Any] = field(default_factory=dict)
@@ -33,18 +34,17 @@ class WaveEvent:
 
 
 class SharedField:
-    """Thread-safe continuous perturbation field with zero predefined vocabulary & clean channel separation.
+    """Thread-safe conserved wave medium with zero predefined vocabulary & clean 3-channel separation.
 
-    Every emitted wave carries:
-      - ``amp in [0, 1]``: presence / intensity (maps smoothly to spatial reach ``r_min..r_max``).
-      - ``wave in [-1, 1]^4``: unlabeled continuous signature.
-
-    ``perceive_for(seat, pos)`` returns a fixed 3x6 = 18-dim tensor cleanly separating:
+    Every emitted wave carries real conserved energy ``energy >= 0`` drawn from its source:
       - **Slot 0 (`[0..5]`):** Primary peer waves (gated by ``g_peer0``)
-      - **Slot 1 (`[6..11]`):** Secondary peer waves (or 2nd-strongest/crowd peers for ``N >= 4``, gated by ``g_peer1``)
-      - **Slot 2 (`[12..17]`):** Dedicated **Field** resonance waves (well warmth/bloom pulses, gated strictly by ``g_field``!)
-    Plus separated directional gradients ``peer_dir`` and ``field_dir`` so closing a peer gate NEVER deafens
-    the agent to the physical world!
+      - **Slot 1 (`[6..11]`):** Secondary peer / crowd waves (gated by ``g_peer1``)
+      - **Slot 2 (`[12..17]`):** Dedicated **Universe / Field** slot — echolocation reflections off dense
+        matter, sympathetic harmonic replies from bound cores, and turbulent scatter (gated strictly by ``g_field``).
+
+    Waves can transfer small real resonance energy to attentive listeners, split off reflected echoes, and
+    return 100% of their remaining energy to ``ambient_energy`` when they fade (``advance_tick`` returns the
+    exact dissipated joules).
     """
 
     def __init__(
@@ -52,9 +52,9 @@ class SharedField:
         wave_dim: int = 4,
         peer_slots: int = 2,
         field_slots: int = 1,
-        seats: tuple[str, ...] = ("A", "B"),
+        seats: tuple[str, ...] = ("A", "B", "C", "D"),
         ripple_ttl: int = 6,
-        r_min: float = 0.45,
+        r_min: float = 0.48,
         r_max: float = 2.40,
         max_history: int = 120,
     ) -> None:
@@ -74,6 +74,10 @@ class SharedField:
         self.tick: int = 0
         self.silent_ticks: int = 0
         self.silent_since: dict[str, int] = {s: 0 for s in self.seats}
+
+    def total_wave_energy(self) -> float:
+        with self._lock:
+            return float(sum(max(0.0, r.energy) for r in self._waves))
 
     def peer_order(self, seat: str) -> list[str]:
         if seat not in self.seats:
@@ -115,6 +119,7 @@ class SharedField:
         origin: tuple[float, float] | list[float] | np.ndarray | None = None,
         radius: float | None = None,
         ttl: int | None = None,
+        energy: float = 0.0,
         note: str = "",
         meta: dict[str, Any] | None = None,
     ) -> WaveEvent:
@@ -127,6 +132,7 @@ class SharedField:
         orig = [round(float(origin[0]), 3), round(float(origin[1]), 3)] if origin is not None else None
         r_ttl = max(1, int(ttl if ttl is not None else self.ripple_ttl))
         rad = round(float(radius if radius is not None else self.radius_for_amp(a)), 3)
+        en = max(0.0, float(energy))
         with self._lock:
             ev = WaveEvent(
                 tick=self.tick,
@@ -137,6 +143,7 @@ class SharedField:
                 ttl=r_ttl,
                 max_ttl=r_ttl,
                 radius=rad,
+                energy=en,
                 note=note,
                 meta=meta or {},
             )
@@ -148,6 +155,34 @@ class SharedField:
                 self.silent_ticks = 0
             return ev
 
+    def absorb_wave_energy_for(
+        self,
+        seat: str,
+        listener_pos: tuple[float, float] | list[float] | np.ndarray,
+        *,
+        openness: float = 0.65,
+    ) -> float:
+        """Transfer a conserved energetic resonance fraction from active peer waves into attentive listener."""
+        lx, ly = float(listener_pos[0]), float(listener_pos[1])
+        g = max(0.0, min(1.0, float(openness)))
+        if g < 0.05:
+            return 0.0
+        gained = 0.0
+        with self._lock:
+            for r in self._waves:
+                if r.sender in (seat, "field", "system") or r.ttl <= 0 or r.energy <= 1e-6 or r.origin is None:
+                    continue
+                dist = math.hypot(r.origin[0] - lx, r.origin[1] - ly)
+                if dist > r.radius:
+                    continue
+                spatial_w = max(0.18, 1.0 - 0.65 * (dist / max(r.radius, 1e-5)))
+                # Strictly bounded transfer (<= 22% of wave's remaining energy) -> strictly dissipative, zero ping-pong!
+                take = min(r.energy * 0.22, 0.012 * g * spatial_w)
+                if take > 1e-7:
+                    r.energy -= take
+                    gained += take
+        return float(gained)
+
     def perceive_for(
         self,
         seat: str,
@@ -156,7 +191,6 @@ class SharedField:
         """Perceive spatial waves into ``(strongest_peer, msg_18d, peer_dir_xy, field_dir_xy)``."""
         lx, ly = float(listener_pos[0]), float(listener_pos[1])
         peers = self.peer_order(seat)
-        # Consistent deterministic slot index for N=2,3; for N>=4 extra peers cleanly superpose into slot 1
         peer_to_slot = {p: min(i, self.peer_slots - 1) for i, p in enumerate(peers)}
         field_slot_idx = self.peer_slots  # Slot 2
 
@@ -224,6 +258,7 @@ class SharedField:
                     "ttl": r.ttl,
                     "max_ttl": r.max_ttl,
                     "radius": r.radius,
+                    "energy": round(r.energy, 4),
                     "strength": round(r.ttl / max(1, r.max_ttl), 3),
                     "note": r.note,
                 }
@@ -260,14 +295,17 @@ class SharedField:
                         "ttl": r.ttl,
                         "max_ttl": r.max_ttl,
                         "radius": r.radius,
+                        "energy": round(r.energy, 4),
                         "strength": round(r.ttl / max(1, r.max_ttl), 3),
                         "note": r.note,
                     }
                 )
         return out
 
-    def advance_tick(self, emitted_seats: set[str] | None = None) -> int:
+    def advance_tick(self, emitted_seats: set[str] | None = None) -> tuple[int, float]:
+        """Advance wave clock by 1 beat and return ``(tick, dissipated_energy_to_ambient)``."""
         emitted = emitted_seats or set()
+        dissipated = 0.0
         with self._lock:
             self.tick += 1
             for s in self.seats:
@@ -281,8 +319,70 @@ class SharedField:
                 r.ttl -= 1
                 if r.ttl > 0:
                     kept.append(r)
+                else:
+                    dissipated += max(0.0, r.energy)
+                    r.energy = 0.0
             self._waves = kept
-            return self.tick
+            return self.tick, float(dissipated)
+
+    def apply_step_waves(
+        self,
+        emitted_waves: list[dict[str, Any]],
+        field_echoes: list[dict[str, Any]],
+    ) -> tuple[set[str], float]:
+        """Publish emitted peer waves & split conserved energy cleanly into reflected/sympathetic field echoes.
+
+        Returns ``(emitted_seats, overflow_to_ambient)`` so total universe energy remains exact to ``1e-12``.
+        """
+        emitted_seats: set[str] = set()
+        parents: dict[str, WaveEvent] = {}
+        overflow = 0.0
+
+        for w in emitted_waves:
+            snd = str(w["sender"])
+            amp = float(w.get("amp", 0.0))
+            en = max(0.0, float(w.get("energy", 0.0)))
+            if amp < 0.05:
+                overflow += en
+                continue
+            ev = self.emit(
+                sender=snd,
+                amp=amp,
+                wave=w.get("wave"),
+                origin=w.get("origin"),
+                radius=w.get("radius"),
+                ttl=w.get("ttl"),
+                energy=en,
+                note=str(w.get("note", "")),
+                meta=w.get("meta"),
+            )
+            emitted_seats.add(snd)
+            parents[snd] = ev
+
+        for fe in field_echoes:
+            amp = max(0.10, float(fe.get("amp", 0.35)))
+            src = fe.get("source_seat")
+            e_echo = 0.0
+            if src is not None:
+                p_ev = parents.get(str(src))
+                if p_ev is not None and p_ev.energy > 1e-8:
+                    frac = max(0.0, min(0.5, float(fe.get("energy_frac", 0.15))))
+                    e_echo = min(p_ev.energy, p_ev.energy * frac)
+                    p_ev.energy -= e_echo
+            else:
+                e_echo = max(0.0, float(fe.get("energy", 0.0)))
+            self.emit(
+                sender="field",
+                amp=amp,
+                wave=fe.get("wave"),
+                origin=fe.get("origin"),
+                radius=fe.get("radius"),
+                ttl=int(fe.get("ttl", 4)),
+                energy=e_echo,
+                note=str(fe.get("note", "echo")),
+            )
+
+        return emitted_seats, float(overflow)
 
     def recent(self, n: int = 40) -> list[dict[str, Any]]:
         with self._lock:

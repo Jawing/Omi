@@ -1,4 +1,4 @@
-"""Tests for RecurrentOmiCore (36d/18d), exact 0-KL BPTT, homeostatic budget, N=2->N=4 transfer & Relational Mirror."""
+"""Tests for RecurrentOmiCore (36d/18d), exact 0-KL BPTT, conserved EnergyBudget, lineage blending & Mirror."""
 
 from __future__ import annotations
 
@@ -14,11 +14,17 @@ from kernel.budget import EnergyBudget
 from worlds import make_world
 
 
-def test_homeostasis_stillness_equilibrium() -> None:
-    b = EnergyBudget.from_config(KernelConfig())
-    for _ in range(60):
-        b.step(emitted=False, amp=0.0, gate_mean=0.65, speed=0.0, tension=0.45)
-    assert b.energy >= 0.80, f"Calm stillness should stay homeostatic, got {b.energy}"
+def test_conserved_budget_accounting_no_magic_recovery() -> None:
+    kcfg = KernelConfig()
+    b = EnergyBudget.from_config(kcfg)
+    e0 = b.energy
+    total_out = 0.0
+    for _ in range(15):
+        st = b.step(emitted=True, amp=0.5, gate_mean=0.65, speed=0.4, tension=0.45)
+        total_out += st["to_ambient"] + st["to_wave"]
+    # Exact conservation: remaining energy + emitted ambient/wave energy == starting energy!
+    assert abs((b.energy + total_out) - e0) < 1e-6
+    assert b.energy < e0, "Without absorbing conserved forms, vitality must strictly decrease (zero magic recovery)"
 
 
 def test_exact_zero_kl_bptt_and_update() -> None:
@@ -27,13 +33,14 @@ def test_exact_zero_kl_bptt_and_update() -> None:
     ag = AgenticOmi(w.observation_space, w.action_space, AgentConfig(), KernelConfig(log_dir=None))
     assert ag.obs_dim == 36 and ag.msg_dim == 18
     obs, _ = w.reset(seed=7)
-    ag.reset_episode()
+    ag.reset_episode(energy=w.energies["B"], alive=w.alive["B"])
     rng = np.random.default_rng(7)
 
     rollout = []
     for _ in range(16):
         msg = rng.uniform(-0.5, 0.5, size=(ag.msg_dim,)).astype(np.float32)
         cur_obs = obs["B"].copy()
+        ag.sync_vitality(w.energies["B"], w.alive["B"])
         dec = ag.act_and_inspect(cur_obs, msg, silent_ticks=2, deterministic=False)
         assert dec["gate_vec"].shape == (3,)
         assert dec["force_action"].shape == (2,)
@@ -52,26 +59,26 @@ def test_exact_zero_kl_bptt_and_update() -> None:
     assert stats["bptt_seq_len"] == 8.0
 
 
-def test_calm_stillness_energy_mask_and_bounded_curiosity() -> None:
+def test_calm_stillness_energy_mask_bounded_curiosity_and_lineage() -> None:
+    k_cfg = KernelConfig(log_dir=None)
     w_cfg = WorldConfig(backend="field", n_agents=2, tension=0.45, seed=3)
     a_cfg = AgentConfig()
-    assert a_cfg.max_intrinsic_per_tick < abs(w_cfg.entropy_step_cost)
+    assert a_cfg.max_intrinsic_per_tick < k_cfg.basal_decay, "Intrinsic curiosity must stay below basal entropy"
 
-    w = make_world(w_cfg)
-    ag = AgenticOmi(w.observation_space, w.action_space, a_cfg, KernelConfig(log_dir=None))
+    w = make_world(w_cfg, kernel_cfg=k_cfg)
+    ag = AgenticOmi(w.observation_space, w.action_space, a_cfg, k_cfg)
     obs, _ = w.reset(seed=3)
     zero = np.zeros(ag.msg_dim, dtype=np.float32)
 
     dec = ag.act_and_inspect(obs["B"], zero, silent_ticks=0, deterministic=False)
-    assert dec["probabilities"]["wave"]["still_prob"] > 0.72
+    assert dec["probabilities"]["wave"]["still_prob"] > 0.65
 
-    ag.budget.energy = 0.01
+    ag.sync_vitality(0.05, True)
     dec_low = ag.act_and_inspect(obs["B"], zero, silent_ticks=5, deterministic=False)
-    assert dec_low["emit_idx"] == 0
-    assert dec_low["probabilities"]["wave"]["energy_masked"] is True
+    assert dec_low["emit_idx"] == 0 and dec_low["probabilities"]["wave"]["energy_masked"] is True
 
-    ag.budget.energy = 0.85
-    next_obs, rewards, _, _, info = w.step({"A": [0.0, 0.0], "B": dec["force_action"]})
+    ag.sync_vitality(w.energies["B"], True)
+    next_obs, rewards, _, _, _ = w.step({"A": [0.0, 0.0], "B": dec["force_action"]})
     ls = ag.learn_from_transition(
         obs=obs["B"],
         msg_vec=zero,
@@ -79,12 +86,18 @@ def test_calm_stillness_energy_mask_and_bounded_curiosity() -> None:
         next_obs=next_obs["B"],
         next_msg_vec=zero,
         ext_reward=rewards["B"],
-        energy_delta=info["energy_deltas"]["B"],
-        tension=w.tension,
+        new_energy=w.energies["B"],
+        alive_after=w.alive["B"],
         done=False,
         online_learn=False,
     )
     assert 0.0 <= ls["intrinsic_reward"] <= a_cfg.max_intrinsic_per_tick + 1e-6
+
+    # Co-birth lineage blending between 2 parent minds
+    parent2 = AgenticOmi(w.observation_space, w.action_space, a_cfg, k_cfg)
+    child = AgenticOmi(w.observation_space, w.action_space, a_cfg, k_cfg)
+    child.inherit_weights_from([ag, parent2], mutation_std=0.01, generation=1, label="child-g1")
+    assert child.generation == 1 and child.checkpoint_label == "child-g1"
 
 
 def test_save_load_and_n2_to_n4_zero_shot(tmp_path: Path) -> None:

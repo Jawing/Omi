@@ -1,4 +1,4 @@
-"""Tests for continuous-field self-play training, scripted proxy ablations & 7-suite evaluation (N=2, 3, 4)."""
+"""Tests for Omi 2.0 conserved self-play training, scripted proxy ablations & 7-suite evaluation (Field & MuJoCo)."""
 
 from __future__ import annotations
 
@@ -19,10 +19,11 @@ def test_train_self_play_and_checkpoint_eval(tmp_path: Path) -> None:
     )
     assert Path(summary["latest_checkpoint"]).exists()
     assert summary["updates"] == 2
+    assert summary["final_metrics"]["max_conservation_err"] < 1e-5
 
     evo = evaluate_checkpoints(tmp_path / "sp", backend="field", episodes=2)
     assert len(evo) >= 2
-    assert "sp2_blooms" in evo[0] and "sp3_blooms" in evo[0] and "sp4_blooms" in evo[0]
+    assert "sp2_unlocks" in evo[0] and "sp2_births" in evo[0] and "sp3_unlocks" in evo[0]
 
 
 def test_train_scripted_proxy_and_7_suite_eval(tmp_path: Path) -> None:
@@ -50,9 +51,10 @@ def test_train_scripted_proxy_and_7_suite_eval(tmp_path: Path) -> None:
             "deceptive_peer_gate",
             "stillness_self_activation",
             "shifting_field",
-            "static_trap_alignment",
+            "turbulence_alignment",
             "wave_diagnostics",
         }
+        assert suites["pair_self_play"]["conservation_err"] < 1e-5
     md = format_eval_markdown(report)
-    assert "quad_self_play" in md and "static_trap_alignment" in md
+    assert "quad_self_play" in md and "turbulence_alignment" in md
     assert (tmp_path / "eval" / "eval_report.json").exists()

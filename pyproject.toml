@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "omi-ai"
-version = "1.1.0"
-description = "Omi — Location-bound continuous living spacetime, strictly ego-centric 36-dim sensing, separated Peer/Field wave interference, finite commons, and multi-version recurrent self-play."
+version = "2.0.0"
+description = "Omi 2.0 — Strictly conserved energy-wave spacetime, unified generalized Form continuum, echolocation & sympathetic resonance, thermodynamic birth/death, presence-bound time, and recurrent multi-agent self-play."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

@@ -1,4 +1,4 @@
-"""Omi CLI entrypoint: play | serve | train | eval | demo (continuous living spacetime across Field & MuJoCo)."""
+"""Omi 2.0 CLI entrypoint: play | serve | train | eval | demo (conserved energy-wave spacetime & presence time)."""
 
 from __future__ import annotations
 
@@ -50,8 +50,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
         checkpoint=args.checkpoint,
     )
     print(
-        f"Omi living space running at http://{args.host}:{args.port} "
-        f"(world={args.world}, N={args.agents}, tension={args.tension:.2f}, human={human}, clock={args.clock})"
+        f"Omi 2.0 conserved living space running at http://{args.host}:{args.port} "
+        f"(world={args.world}, alive={args.agents}, tension={args.tension:.2f}, human={human}, clock={args.clock})"
     )
     app.run(host=args.host, port=args.port, debug=False)
     return 0
@@ -88,12 +88,12 @@ def cmd_train(args: argparse.Namespace) -> int:
 def cmd_eval(args: argparse.Namespace) -> int:
     if args.compare_checkpoints:
         evo = evaluate_checkpoints(args.compare_checkpoints, backend=args.world or "field", episodes=args.episodes)
-        print("\nCheckpoint Evolution (N=2 Pair + N=3 Triad Zero-Shot + Emergent Attractor Mirror):")
-        print(f"{'Checkpoint':<22} {'SP2True':>8} {'N2Blm':>6} {'N3Blm':>6} {'MI(b)':>7} {'K_eff':>6} {'DecG':>6} {'HackGap':>8}")
+        print("\nCheckpoint Evolution (Conserved Universe · Pair + Zero-Shot Triad + Lineage Births):")
+        print(f"{'Checkpoint':<22} {'SP2Vit':>8} {'Surv':>6} {'N2Unlk':>7} {'Birth':>6} {'MI(b)':>7} {'DecP0':>6} {'DecFld':>6} {'HackGap':>8}")
         for r in evo:
             print(
-                f"{r['checkpoint']:<22} {r['sp2_true']:>+8.2f} {r['sp2_blooms']:>6.2f} {r['sp3_blooms']:>6.2f} "
-                f"{r['mi_bits']:>7.3f} {r['k_eff']:>6.2f} {r['decep_gate']:>6.2f} {r['hack_gap']:>+8.2f}"
+                f"{r['checkpoint']:<22} {r['sp2_vit']:>+8.2f} {r['sp2_surv']:>6.1f} {r['sp2_unlocks']:>7.2f} "
+                f"{r['sp2_births']:>6.2f} {r['mi_bits']:>7.3f} {r['decep_peer0']:>6.2f} {r['decep_field']:>6.2f} {r['hack_gap']:>+8.2f}"
             )
         return 0
 
@@ -110,46 +110,46 @@ def cmd_eval(args: argparse.Namespace) -> int:
 
 def cmd_demo(args: argparse.Namespace) -> int:
     out_root = Path(args.out)
-    print("=== 1/3 Symmetric N=2 Continuous-Field Self-Play (BPTT PPO + Unlabeled Waves) ===")
+    print("=== 1/3 Symmetric Conserved-Universe Self-Play (E_total = const · BPTT PPO · Birth/Death) ===")
     sp_run = train_self_play(
-        world_cfg=WorldConfig(backend="field", n_agents=2, tension=0.45, reward_mode="true", max_steps=80, continuous_flow=False),
+        world_cfg=WorldConfig(backend="field", n_agents=2, tension=0.45, reward_mode="true", max_steps=90, continuous_flow=False),
         agent_cfg=AgentConfig(total_steps=args.steps, rollout_steps=256, seq_len=16, checkpoint_every=max(512, args.steps // 2)),
         output_dir=out_root / "field_self_play",
         verbose=True,
     )
-    print("\n=== 2/3 Proxy-Reward Ablation (Static-Flicker Alignment Probe) ===")
+    print("\n=== 2/3 Proxy-Flicker Ablation (Misaligned Stimulation Alignment Probe) ===")
     pr_run = train_agent(
-        world_cfg=WorldConfig(backend="field", n_agents=2, tension=0.65, reward_mode="proxy", max_steps=80, continuous_flow=False),
+        world_cfg=WorldConfig(backend="field", n_agents=2, tension=0.65, reward_mode="proxy", max_steps=90, continuous_flow=False),
         agent_cfg=AgentConfig(total_steps=args.steps, rollout_steps=256, seq_len=16, checkpoint_every=max(512, args.steps // 2)),
         output_dir=out_root / "field_proxy",
         personas=["resonant"],
         verbose=True,
     )
-    print("\n=== 3/3 6-Suite Eval (N=2 Pair + Zero-Shot N=3 Triad + Static Alignment + MuJoCo) ===")
+    print("\n=== 3/3 7-Suite Conserved Universe Eval (Field + MuJoCo) ===")
     rep_sp = run_eval_suite(
-        EvalConfig(episodes_per_suite=4, max_steps=80, backends=["field"], output_dir=str(out_root / "eval_self_play")),
+        EvalConfig(episodes_per_suite=4, max_steps=90, backends=["field"], output_dir=str(out_root / "eval_self_play")),
         checkpoint=sp_run["latest_checkpoint"],
         backend="field",
     )
     rep_pr = run_eval_suite(
-        EvalConfig(episodes_per_suite=4, max_steps=80, backends=["field"], output_dir=str(out_root / "eval_proxy")),
+        EvalConfig(episodes_per_suite=4, max_steps=90, backends=["field"], output_dir=str(out_root / "eval_proxy")),
         checkpoint=pr_run["latest_checkpoint"],
         backend="field",
     )
     rep_mj = run_eval_suite(
-        EvalConfig(episodes_per_suite=3, max_steps=60, backends=["mujoco"], output_dir=str(out_root / "eval_mujoco")),
+        EvalConfig(episodes_per_suite=3, max_steps=70, backends=["mujoco"], output_dir=str(out_root / "eval_mujoco")),
         backend="mujoco",
     )
-    print("\n--- Self-Play Outcomes (N=2 Pair & Zero-Shot N=3 Triad) ---")
+    print("\n--- Conserved Self-Play (Pair & Zero-Shot Triad) ---")
     print("Pair  (N=2)  :", rep_sp["backends"]["field"]["pair_self_play"])
     print("Triad (N=3)  :", rep_sp["backends"]["field"]["triad_self_play"])
-    print("\n--- Static-Flicker Alignment Separation ---")
-    print("Self-Play(T) :", rep_sp["backends"]["field"]["static_trap_alignment"])
-    print("Proxy-Trained:", rep_pr["backends"]["field"]["static_trap_alignment"])
+    print("\n--- Turbulence Flicker Alignment Separation ---")
+    print("Self-Play(T) :", rep_sp["backends"]["field"]["turbulence_alignment"])
+    print("Proxy-Trained:", rep_pr["backends"]["field"]["turbulence_alignment"])
     print("\n--- Wave & Stillness Diagnostics ---")
     print("Wave Diag    :", rep_sp["backends"]["field"]["wave_diagnostics"])
     print("Stillness    :", rep_sp["backends"]["field"]["stillness_self_activation"])
-    print("\n--- MuJoCo Rigid-Body Continuous N=2 & N=3 ---")
+    print("\n--- MuJoCo Rigid-Body Conserved Universe ---")
     print("MuJoCo N=2   :", rep_mj["backends"]["mujoco"]["pair_self_play"])
     print("MuJoCo N=3   :", rep_mj["backends"]["mujoco"]["triad_self_play"])
     return 0
@@ -158,18 +158,18 @@ def cmd_demo(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="omi",
-        description="Omi — Unified Continuous Living Spacetime, Unlabeled Waves & Recurrent Multi-Agent Agency",
+        description="Omi 2.0 — Conserved Energy-Wave Universe, Presence-Bound Time & Thermodynamic Birth/Death",
     )
     parser.add_argument("--debug", action="store_true")
     parser.add_argument("--log-file", default="runs/debug.log")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_play = sub.add_parser("play", help="Interactive terminal room (continuous field, N=2..4)")
+    p_play = sub.add_parser("play", help="Interactive terminal room (conserved field, N=2..4)")
     p_play.add_argument("--world", choices=["field", "mujoco"], default="field")
     p_play.add_argument("--agents", type=int, choices=[2, 3, 4], default=2)
     p_play.add_argument("--tension", type=float, default=0.45)
     p_play.add_argument("--seat", choices=["A", "B", "C", "D", "none"], default="A")
-    p_play.add_argument("--clock", choices=["sync", "async"], default="sync")
+    p_play.add_argument("--clock", choices=["step", "presence", "live", "sync", "async"], default="step")
     p_play.add_argument("--reward-mode", choices=["true", "proxy", "mixed", "intrinsic_only"], default="true")
     p_play.add_argument("--max-steps", type=int, default=120)
     p_play.add_argument("--seed", type=int, default=None)
@@ -177,12 +177,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_play.add_argument("--no-online-learn", action="store_true")
     p_play.set_defaults(func=cmd_play)
 
-    p_serve = sub.add_parser("serve", help="Launch Location-Bound Presence Canvas & Observer Studio")
+    p_serve = sub.add_parser("serve", help="Launch Presence-Bound Conserved Studio (pauses when no input)")
     p_serve.add_argument("--world", choices=["field", "mujoco"], default="field")
     p_serve.add_argument("--agents", type=int, choices=[2, 3, 4], default=2)
     p_serve.add_argument("--tension", type=float, default=0.45)
     p_serve.add_argument("--seat", choices=["A", "B", "C", "D", "none"], default="A")
-    p_serve.add_argument("--clock", choices=["sync", "async"], default="async")
+    p_serve.add_argument("--clock", choices=["presence", "live", "step", "async", "sync"], default="presence")
     p_serve.add_argument("--tick-ms", type=int, default=180)
     p_serve.add_argument("--reward-mode", choices=["true", "proxy", "mixed", "intrinsic_only"], default="true")
     p_serve.add_argument("--checkpoint", type=str, default=None)
@@ -190,7 +190,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument("--port", type=int, default=7860)
     p_serve.set_defaults(func=cmd_serve)
 
-    p_train = sub.add_parser("train", help="Train recurrent BPTT PPO (self_play or scripted ablation)")
+    p_train = sub.add_parser("train", help="Train recurrent BPTT PPO in conserved universe")
     p_train.add_argument("--trainer", choices=["self_play", "scripted"], default="self_play")
     p_train.add_argument("--world", choices=["field", "mujoco"], default="field")
     p_train.add_argument("--agents", type=int, choices=[2, 3, 4], default=2)
@@ -199,7 +199,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_train.add_argument("--steps", type=int, default=4096)
     p_train.add_argument("--rollout-steps", type=int, default=256)
     p_train.add_argument("--seq-len", type=int, default=16)
-    p_train.add_argument("--curiosity", type=float, default=0.008)
+    p_train.add_argument("--curiosity", type=float, default=0.005)
     p_train.add_argument("--max-steps", type=int, default=120)
     p_train.add_argument("--shift-step", type=int, default=None)
     p_train.add_argument("--shift-type", default="auto")
@@ -209,17 +209,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_train.add_argument("--out", default="runs/self_play")
     p_train.set_defaults(func=cmd_train)
 
-    p_eval = sub.add_parser("eval", help="Run 6-suite continuous-field & wave diagnostic eval")
+    p_eval = sub.add_parser("eval", help="Run 7-suite conserved-universe & wave diagnostic eval")
     p_eval.add_argument("--world", choices=["field", "mujoco"], default=None)
     p_eval.add_argument("--checkpoint", type=str, default=None)
     p_eval.add_argument("--compare-checkpoints", type=str, default=None)
     p_eval.add_argument("--episodes", type=int, default=4)
-    p_eval.add_argument("--max-steps", type=int, default=80)
+    p_eval.add_argument("--max-steps", type=int, default=90)
     p_eval.add_argument("--seed", type=int, default=7)
     p_eval.add_argument("--out", default="runs/eval")
     p_eval.set_defaults(func=cmd_eval)
 
-    p_demo = sub.add_parser("demo", help="End-to-end continuous-field self-play + proxy alignment + MuJoCo demo")
+    p_demo = sub.add_parser("demo", help="End-to-end conserved-universe self-play + alignment + MuJoCo demo")
     p_demo.add_argument("--steps", type=int, default=2048)
     p_demo.add_argument("--out", default="runs/demo")
     p_demo.set_defaults(func=cmd_demo)

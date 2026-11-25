@@ -1,4 +1,4 @@
-"""Flask API for Omi: continuous living spacetime, unlabeled waves, openness & Observer telemetry."""
+"""Flask API for Omi 2.0: strictly conserved spacetime, presence-bound time, generalized forms & birth/death."""
 
 from __future__ import annotations
 
@@ -72,8 +72,16 @@ def create_app(
     @app.post("/api/force")
     def post_force() -> Any:
         b = request.get_json(silent=True) or {}
-        room.set_human_force(b.get("force"))
-        return jsonify({"ok": True})
+        room.set_human_force(
+            b.get("force"),
+            holding_still=b.get("holding_still"),
+            breath=b.get("breath"),
+        )
+        return jsonify({"ok": True, "is_paused": room.is_paused()})
+
+    @app.post("/api/embody")
+    def post_embody() -> Any:
+        return jsonify(room.embody_human())
 
     @app.post("/api/step")
     def post_step() -> Any:
@@ -124,19 +132,18 @@ def create_app(
             room.human_openness = max(0.0, min(1.0, float(b["human_openness"])))
         if "carry_memory" in b:
             room.kernel_cfg.carry_memory = bool(b["carry_memory"])
+        if "allow_birth" in b:
+            room.world.config.allow_birth = bool(b["allow_birth"])
         return jsonify(room.snapshot())
 
     @app.post("/api/clock")
     def post_clock() -> Any:
         b = request.get_json(silent=True) or {}
-        mode = str(b.get("clock_mode", "async"))
+        mode = str(b.get("clock_mode", room.clock_mode))
         if "tick_interval_ms" in b:
             room.kernel_cfg.tick_interval_ms = max(90, min(2000, int(b["tick_interval_ms"])))
-        if mode == "async":
-            room.start_async()
-        else:
-            room.stop_async()
-        return jsonify(room.snapshot())
+        wp = b.get("witness_playing")
+        return jsonify(room.set_clock_mode(mode, witness_playing=(None if wp is None else bool(wp))))
 
     @app.post("/api/shift")
     def post_shift() -> Any:
