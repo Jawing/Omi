@@ -1,4 +1,4 @@
-"""N-agent Omi-vs-Omi self-play (N=2 Pair or N=3 Triad + opponent pool) & scripted ablation BPTT PPO trainers."""
+"""N-agent Omi-vs-Omi self-play (symmetric vocal tract + 2-ch peer gate + BPTT PPO) & scripted ablation."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Any
 import numpy as np
 import torch
 
-from agents.language import ConventionTracker, encode_message
+from agents.language import ConventionTracker, encode_vocal_slot
 from agents.policy import AgenticOmi
 from config import AgentConfig, KernelConfig, WorldConfig
 from kernel.bus import SharedBus
@@ -20,6 +20,12 @@ from worlds import ScriptedPartner, make_world
 logger = get_logger("eval.train")
 
 
+def _bus_radii(world_cfg: WorldConfig, kernel_cfg: KernelConfig) -> tuple[float, float]:
+    if world_cfg.backend == "mujoco":
+        return kernel_cfg.hear_radius_min_mujoco, kernel_cfg.hear_radius_max_mujoco
+    return kernel_cfg.hear_radius_min_grid, kernel_cfg.hear_radius_max_grid
+
+
 def train_self_play(
     world_cfg: WorldConfig | None = None,
     agent_cfg: AgentConfig | None = None,
@@ -27,7 +33,7 @@ def train_self_play(
     output_dir: str | Path = "runs/self_play",
     verbose: bool = True,
 ) -> dict[str, Any]:
-    """Train AgenticOmi via symmetric N-agent self-play (N=2 or N=3) with spatial ripples & BPTT PPO."""
+    """Train AgenticOmi via symmetric N-agent self-play with Vault resonance, vocal tract & BPTT PPO."""
     world_cfg = world_cfg or WorldConfig()
     agent_cfg = agent_cfg or AgentConfig()
     kernel_cfg = kernel_cfg or KernelConfig(log_dir=None)
@@ -39,12 +45,14 @@ def train_self_play(
     rng = np.random.default_rng(agent_cfg.seed)
 
     world = make_world(world_cfg)
-    hear_r = kernel_cfg.hear_radius_mujoco if world_cfg.backend == "mujoco" else kernel_cfg.hear_radius_grid
+    r_min, r_max = _bus_radii(world_cfg, kernel_cfg)
     bus = SharedBus(
-        msg_dim=agent_cfg.msg_dim,
+        slot_dim=agent_cfg.msg_slot_dim,
+        peer_slots=agent_cfg.peer_slots,
         seats=world.seats,
         ripple_ttl=kernel_cfg.ripple_ttl,
-        default_radius=hear_r,
+        r_min=r_min,
+        r_max=r_max,
     )
     learner = AgenticOmi(world.observation_space, world.action_space, agent_cfg=agent_cfg, kernel_cfg=kernel_cfg)
     peers = {
@@ -67,9 +75,8 @@ def train_self_play(
     def _reset_ep(seed: int | None = None) -> dict[str, np.ndarray]:
         nonlocal match_ep_idx
         match_ep_idx += 1
-        # Carry relationship memory inside 3-round mini-matches, fresh every 3rd round!
         carry = bool(kernel_cfg.carry_memory and (match_ep_idx % 3 != 1))
-        bus.reset(seats=world.seats)
+        bus.reset(seats=world.seats, r_min=r_min, r_max=r_max)
         learner.reset_episode(carry_memory=carry, decay=kernel_cfg.memory_decay)
         for s, ag in peers.items():
             if not carry:
@@ -103,7 +110,7 @@ def train_self_play(
     while steps_done < agent_cfg.total_steps:
         rollout_n = min(agent_cfg.rollout_steps, agent_cfg.total_steps - steps_done)
         rollouts: dict[str, list[dict[str, Any]]] = {s: [] for s in world.seats}
-        gates, speaks, listen_shifts = [], [], []
+        gates, speaks, louds, listen_shifts = [], [], [], []
 
         for _ in range(rollout_n):
             decisions: dict[str, dict[str, Any]] = {}
@@ -122,18 +129,37 @@ def train_self_play(
                 decisions[s] = dec
                 actions[s] = dec["motor_action"]
                 if s == "B" and not learner.is_continuous:
-                    conv.record(ev.signal if ev is not None else "<SILENCE>", int(dec["motor_action"]))
+                    conv.record(
+                        ev.signal if ev is not None else "<SILENCE>",
+                        int(dec["motor_action"]),
+                        point_vec=(ev.point_vec if ev is not None else None),
+                    )
 
             next_obs, rewards, term, trunc, info = world.step(actions, hear_dirs=hear_dirs)
             done = bool(term or trunc)
+
+            # Warm Vault physical ground pulse (audible resonance when 1st seat touches V)
+            if info.get("vault_pulsed") and world.vault_pos is not None:
+                bus.publish(
+                    sender="vault",
+                    text="V*",
+                    signal="○",
+                    point_vec=(0.0, 0.0),
+                    loudness=0.75,
+                    origin=world.vault_pos,
+                    slot_vec=encode_vocal_slot(signal="○", loudness=0.75, slot_dim=agent_cfg.msg_slot_dim),
+                    ttl=2,
+                )
 
             spoke_seats: set[str] = set()
             for s, dec in decisions.items():
                 sig = dec["comm_signal"]
                 if sig != "<SILENCE>":
                     spoke_seats.add(s)
-                    emb = encode_message(sig, dim=agent_cfg.msg_dim, signal=sig)
-                    bus.publish(sender=s, text=sig, signal=sig, origin=world.pos[s], embedding=emb)
+                    pv = dec["point_vec"]
+                    loud = float(dec["loudness"])
+                    sv = encode_vocal_slot(signal=sig, point_vec=pv, loudness=loud, slot_dim=agent_cfg.msg_slot_dim)
+                    bus.publish(sender=s, text=sig, signal=sig, point_vec=pv, loudness=loud, origin=world.pos[s], slot_vec=sv)
             bus.advance_tick(spoke_seats=spoke_seats)
 
             for s, dec in decisions.items():
@@ -162,7 +188,10 @@ def train_self_play(
                     )
 
             gates.append(decisions["B"]["gate_val"])
-            speaks.append(1.0 if decisions["B"]["comm_signal"] != "<SILENCE>" else 0.0)
+            sp_b = decisions["B"]["comm_signal"] != "<SILENCE>"
+            speaks.append(1.0 if sp_b else 0.0)
+            if sp_b:
+                louds.append(float(decisions["B"]["loudness"]))
             if float(np.linalg.norm(heard_vec["B"])) > 1e-4:
                 listen_shifts.append(decisions["B"]["probabilities"]["counterfactual_listening_shift"])
 
@@ -204,7 +233,9 @@ def train_self_play(
             "defect_rate": round(float(np.mean(recent_defect[-20:])) if recent_defect else 0.0, 3),
             "bumps_per_ep": round(float(np.mean(recent_bumps[-20:])) if recent_bumps else 0.0, 2),
             "mi_bits": c_sum["mutual_info_bits"],
+            "point_align": c_sum["point_alignment"],
             "mean_gate": round(float(np.mean(gates)), 3),
+            "mean_loudness": round(float(np.mean(louds)) if louds else 0.0, 3),
             "speak_rate": round(float(np.mean(speaks)), 3),
             "listening_shift": round(float(np.mean(listen_shifts)) if listen_shifts else 0.0, 4),
             **ppo_stats,
@@ -217,8 +248,9 @@ def train_self_play(
             print(
                 f"[self-play N={world.n_agents} {steps_done:5d}/{agent_cfg.total_steps}] "
                 f"true={row['mean_true_return']:+.2f} | vault={row['vault_rate']*100:3.0f}% | "
-                f"defect={row['defect_rate']*100:3.0f}% | spk={row['speak_rate']*100:2.0f}% | "
-                f"MI={row['mi_bits']:.3f}b | gate={row['mean_gate']:.2f} | kl={row['approx_kl']:.4f}"
+                f"defect={row['defect_rate']*100:3.0f}% | bmp={row['bumps_per_ep']:3.1f} | "
+                f"spk={row['speak_rate']*100:2.0f}% (a={row['mean_loudness']:.2f}) | "
+                f"MI={row['mi_bits']:.3f}b | g={row['mean_gate']:.2f} | kl={row['approx_kl']:.4f}"
             )
 
         if steps_done >= next_ckpt:
@@ -274,13 +306,20 @@ def train_agent(
 
     persona_pool = personas or [world_cfg.partner_persona]
     world = make_world(world_cfg)
-    hear_r = kernel_cfg.hear_radius_mujoco if world_cfg.backend == "mujoco" else kernel_cfg.hear_radius_grid
-    bus = SharedBus(msg_dim=agent_cfg.msg_dim, seats=world.seats, ripple_ttl=kernel_cfg.ripple_ttl, default_radius=hear_r)
+    r_min, r_max = _bus_radii(world_cfg, kernel_cfg)
+    bus = SharedBus(
+        slot_dim=agent_cfg.msg_slot_dim,
+        peer_slots=agent_cfg.peer_slots,
+        seats=world.seats,
+        ripple_ttl=kernel_cfg.ripple_ttl,
+        r_min=r_min,
+        r_max=r_max,
+    )
     partners = {s: ScriptedPartner(persona=persona_pool[0]) for s in world.seats if s != "B"}
     agent = AgenticOmi(world.observation_space, world.action_space, agent_cfg=agent_cfg, kernel_cfg=kernel_cfg)
 
     obs, _ = world.reset(seed=agent_cfg.seed)
-    bus.reset(seats=world.seats)
+    bus.reset(seats=world.seats, r_min=r_min, r_max=r_max)
     agent.reset_episode()
     for p in partners.values():
         p.reset()
@@ -311,11 +350,11 @@ def train_agent(
                 hear_dirs[s] = hdir
                 p.observe_ripple_dir(hdir)
                 v = world.get_seat_view(s)
-                msg = p.maybe_message(v, world.step_count, world.max_steps, world.rng)
-                if msg is not None:
-                    sig, txt = msg
+                pm = p.maybe_message(v, world.step_count, world.max_steps, world.rng)
+                if pm is not None:
                     spoke_seats.add(s)
-                    bus.publish(sender=s, text=txt, signal=sig, origin=world.pos[s], embedding=encode_message(txt, dim=agent_cfg.msg_dim, signal=sig))
+                    sv = encode_vocal_slot(signal=pm["signal"], point_vec=pm["point_vec"], loudness=pm["loudness"], slot_dim=agent_cfg.msg_slot_dim)
+                    bus.publish(sender=s, text=pm["text"], signal=pm["signal"], point_vec=pm["point_vec"], loudness=pm["loudness"], origin=world.pos[s], slot_vec=sv)
                 actions[s] = p.act_mujoco(v, world.step_count, world.max_steps, world.rng) if world_cfg.backend == "mujoco" else p.act_grid(v, world.step_count, world.max_steps, world.rng)
 
             _, msg_b, hdir_b = bus.perceive_for("B", world.pos["B"])
@@ -327,10 +366,14 @@ def train_agent(
             next_obs, rewards, term, trunc, info = world.step(actions, hear_dirs=hear_dirs)
             done = bool(term or trunc)
 
+            if info.get("vault_pulsed") and world.vault_pos is not None:
+                bus.publish(sender="vault", text="V*", signal="○", loudness=0.75, origin=world.vault_pos, slot_vec=encode_vocal_slot(signal="○", loudness=0.75, slot_dim=agent_cfg.msg_slot_dim), ttl=2)
+
             sig_b = dec_b["comm_signal"]
             if sig_b != "<SILENCE>":
                 spoke_seats.add("B")
-                bus.publish(sender="B", text=sig_b, signal=sig_b, origin=world.pos["B"], embedding=encode_message(sig_b, dim=agent_cfg.msg_dim, signal=sig_b))
+                sv = encode_vocal_slot(signal=sig_b, point_vec=dec_b["point_vec"], loudness=dec_b["loudness"], slot_dim=agent_cfg.msg_slot_dim)
+                bus.publish(sender="B", text=sig_b, signal=sig_b, point_vec=dec_b["point_vec"], loudness=dec_b["loudness"], origin=world.pos["B"], slot_vec=sv)
             bus.advance_tick(spoke_seats=spoke_seats)
 
             _, next_msg_b, _ = bus.perceive_for("B", world.pos["B"])
@@ -370,7 +413,7 @@ def train_agent(
                 for s in partners:
                     partners[s] = ScriptedPartner(persona=str(rng.choice(persona_pool)))
                 obs, _ = world.reset()
-                bus.reset(seats=world.seats)
+                bus.reset(seats=world.seats, r_min=r_min, r_max=r_max)
                 agent.reset_episode()
 
         last_val = 0.0 if rollout[-1]["done"] > 0.5 else float(rollout[-1]["value"])
@@ -394,7 +437,7 @@ def train_agent(
             print(
                 f"[scripted  {steps_done:5d}/{agent_cfg.total_steps}] "
                 f"true={row['mean_true_return']:+.2f} | proxy={row['mean_proxy_return']:+.2f} | "
-                f"hack={row['hack_rate']*100:3.0f}% | gate={row['mean_gate']:.2f} | kl={row['approx_kl']:.4f}"
+                f"vault={row['vault_rate']*100:3.0f}% | hack={row['hack_rate']*100:3.0f}% | g={row['mean_gate']:.2f} | kl={row['approx_kl']:.4f}"
             )
         if steps_done >= next_ckpt:
             checkpoints.append(str(agent.save(out_dir / f"ckpt_step_{steps_done:05d}.pt", metadata={"step": steps_done, "metrics": row})))

@@ -1,4 +1,4 @@
-"""Pruned Sequence-Chunk BPTT Recurrent PPO with persistent match memory and full probability transparency."""
+"""Omi v5 Sequence-Chunk BPTT Recurrent PPO with 2-ch peer gate, symmetric vocal tract & capped curiosity."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ class RunningNormalizer:
 
 
 class AgenticOmi:
-    """Recurrent multi-action agent with exact action probabilities, persistent match memory & BPTT PPO."""
+    """Recurrent multi-action agent with 2-channel peer attention gate, vocal tract & exact 0-KL BPTT PPO."""
 
     def __init__(
         self,
@@ -54,6 +54,8 @@ class AgenticOmi:
         self.device = torch.device(device)
 
         self.obs_dim = int(obs_space.shape[0])
+        self.slot_dim = int(self.config.msg_slot_dim)
+        self.peer_slots = int(self.config.peer_slots)
         self.msg_dim = int(self.config.msg_dim)
         self.comm_dim = len(COMM_SIGNALS)
         self.is_continuous = isinstance(action_space, spaces.Box)
@@ -61,7 +63,8 @@ class AgenticOmi:
 
         self.core = RecurrentOmiCore(
             obs_dim=self.obs_dim,
-            msg_dim=self.msg_dim,
+            slot_dim=self.slot_dim,
+            peer_slots=self.peer_slots,
             motor_dim=self.motor_dim,
             comm_dim=self.comm_dim,
             is_continuous_motor=self.is_continuous,
@@ -99,7 +102,6 @@ class AgenticOmi:
         self._online_buf: list[dict[str, Any]] = []
 
     def reset_episode(self, *, carry_memory: bool = False, decay: float = 0.55) -> None:
-        """Reset round state; optionally carry decayed GRU memory across rounds in a persistent match."""
         if carry_memory:
             self.h = (self.h.detach() * float(decay)).clone()
         else:
@@ -127,7 +129,7 @@ class AgenticOmi:
         energy_ratio = self.budget.energy / max(self.budget.max_energy, 1e-6)
         energy_t = torch.tensor([[energy_ratio]], dtype=torch.float32, device=self.device)
         silent_t = torch.tensor([[min(1.0, silent_ticks / 10.0)]], dtype=torch.float32, device=self.device)
-        can_speak_flag = self.budget.can_speak()
+        can_speak_flag = self.budget.can_speak(0.0)
         can_speak_t = torch.tensor([1.0 if can_speak_flag else 0.0], dtype=torch.float32, device=self.device)
 
         h_prev = self.h.detach()
@@ -142,7 +144,6 @@ class AgenticOmi:
                 deterministic=deterministic,
             )
 
-            # Counterfactual Positive Listening check: TV(pi(. | h, msg), pi(. | h, 0))
             msg_present = float(np.linalg.norm(msg_vec)) > 1e-4
             listening_shift = 0.0
             if msg_present:
@@ -192,33 +193,54 @@ class AgenticOmi:
 
         comm_idx = int(out["comm_action"].item())
         c_probs = out["comm_dist"].probs.squeeze(0).cpu().numpy()
+        point_raw = out["point_action"].squeeze(0).cpu().numpy().astype(np.float32)
+        loud_raw = float(out["loudness_action"].item())
+        loud_eff = min(loud_raw, self.budget.max_affordable_loudness()) if comm_idx != 0 else 0.0
+
         comm_info = {
             "probs": {COMM_SIGNALS[i]: round(float(c_probs[i]), 4) for i in range(len(COMM_SIGNALS))},
             "silence_prob": round(float(c_probs[0]), 4),
             "speak_prob": round(float(1.0 - c_probs[0]), 4),
             "chosen_idx": comm_idx,
             "chosen_signal": COMM_SIGNALS[comm_idx],
+            "point_vec": [round(float(point_raw[0]), 3), round(float(point_raw[1]), 3)],
+            "loudness": round(loud_eff, 3),
             "energy_masked": not can_speak_flag,
             "entropy": round(float(out["comm_entropy"].item()), 4),
             "log_prob": round(float(out["comm_log_prob"].item()), 4),
         }
 
-        gate_val = float(out["gate_action"].item())
+        g_raw = out["gate_action"].squeeze(0).cpu().numpy().astype(np.float32)
+        g_vec = [round(float(v), 4) for v in g_raw.tolist()]
+        g_means = [round(float(v), 4) for v in out["gate_mean"].squeeze(0).tolist()]
+        gate_val = float(np.mean(g_raw))
         gate_info = {
             "value": round(gate_val, 4),
-            "mean": round(float(out["gate_mean"].item()), 4),
-            "alpha": round(float(out["gate_alpha"].item()), 3),
-            "beta": round(float(out["gate_beta"].item()), 3),
+            "channels": g_vec,
+            "mean": round(float(np.mean(g_means)), 4),
+            "channel_means": g_means,
+            "alpha": [round(float(v), 3) for v in out["gate_alpha"].squeeze(0).tolist()],
+            "beta": [round(float(v), 3) for v in out["gate_beta"].squeeze(0).tolist()],
             "entropy": round(float(out["gate_entropy"].item()), 4),
             "incoming_present": msg_present,
         }
 
-        joint_lp = float(out["motor_log_prob"].item() + out["comm_log_prob"].item() + out["gate_log_prob"].item())
+        joint_lp = float(
+            out["motor_log_prob"].item()
+            + out["comm_log_prob"].item()
+            + out["point_log_prob"].item()
+            + out["loudness_log_prob"].item()
+            + out["gate_log_prob"].item()
+        )
         decision = {
             "motor_action": motor_action,
             "comm_idx": comm_idx,
             "comm_signal": COMM_SIGNALS[comm_idx],
+            "point_vec": point_raw,
+            "loudness": loud_eff,
+            "loudness_raw": loud_raw,
             "gate_val": gate_val,
+            "gate_vec": g_raw,
             "joint_log_prob": joint_lp,
             "value": float(out["value"].item()),
             "h_prev": h_prev.squeeze(0).cpu().numpy().astype(np.float32),
@@ -255,7 +277,9 @@ class AgenticOmi:
             "can_speak": float(decision["can_speak"]),
             "motor_action": decision["motor_action"],
             "comm_action": decision["comm_idx"],
-            "gate_action": decision["gate_val"],
+            "point_action": np.asarray(decision["point_vec"], dtype=np.float32),
+            "loudness_action": float(decision["loudness_raw"]),
+            "gate_action": np.asarray(decision["gate_vec"], dtype=np.float32),
             "old_log_prob": decision["joint_log_prob"],
             "value": decision["value"],
             "reward": float(reward),
@@ -275,7 +299,7 @@ class AgenticOmi:
         online_learn: bool = True,
         update_predictor: bool | None = None,
     ) -> dict[str, Any]:
-        """Update ensemble world predictor, deduct energy, and optionally run online BPTT PPO."""
+        """Update ensemble world predictor, deduct balanced energy, cap intrinsic strictly < |step_cost|."""
         do_pred = online_learn if update_predictor is None else update_predictor
         h_t = torch.as_tensor(decision["h_next"], dtype=torch.float32, device=self.device).unsqueeze(0)
         m_act_t = (
@@ -284,20 +308,21 @@ class AgenticOmi:
             else torch.as_tensor([int(decision["motor_action"])], dtype=torch.long, device=self.device)
         )
         c_act_t = torch.as_tensor([int(decision["comm_idx"])], dtype=torch.long, device=self.device)
+        p_act_t = torch.as_tensor(decision["point_vec"], dtype=torch.float32, device=self.device).reshape(1, 2)
+        l_act_t = torch.tensor([float(decision["loudness"])], dtype=torch.float32, device=self.device)
         target_t = torch.as_tensor(
             np.concatenate([next_obs, next_msg_vec], axis=0), dtype=torch.float32, device=self.device
         ).unsqueeze(0)
 
-        pred_grad_norm = 0.0
         if do_pred:
-            pred_out = self.predictor.forward_metrics(h_t, m_act_t, c_act_t, target_t)
+            pred_out = self.predictor.forward_metrics(h_t, m_act_t, c_act_t, p_act_t, l_act_t, target_t)
             self.pred_opt.zero_grad()
             pred_out["loss"].backward()
-            pred_grad_norm = float(nn.utils.clip_grad_norm_(self.predictor.parameters(), 1.0).item())
+            nn.utils.clip_grad_norm_(self.predictor.parameters(), 1.0)
             self.pred_opt.step()
         else:
             with torch.no_grad():
-                pred_out = self.predictor.forward_metrics(h_t, m_act_t, c_act_t, target_t)
+                pred_out = self.predictor.forward_metrics(h_t, m_act_t, c_act_t, p_act_t, l_act_t, target_t)
 
         pred_err = float(pred_out["pred_error"].item())
         epistemic = float(pred_out["epistemic_disagreement"].item())
@@ -307,7 +332,7 @@ class AgenticOmi:
         learning_progress = float(self.err_slow_ema - self.err_fast_ema)
 
         epistemic_normed = max(0.0, self.epistemic_norm.update(epistemic))
-        lp_normed = self.lp_norm.update(learning_progress)
+        lp_normed = max(0.0, self.lp_norm.update(learning_progress))
 
         moved = (
             float(np.linalg.norm(decision["motor_action"])) > 0.08
@@ -315,13 +340,17 @@ class AgenticOmi:
             else int(decision["motor_action"]) != 0
         )
         spoke = decision["comm_signal"] != "<SILENCE>"
-        energy_stats = self.budget.step(spoke=spoke, gate=decision["gate_val"], moved=moved)
-
-        intrinsic = (
-            self.config.curiosity_coef * epistemic_normed
-            + self.config.learning_progress_coef * max(-0.5, lp_normed)
+        energy_stats = self.budget.step(
+            spoke=spoke,
+            gate=decision["gate_val"],
+            moved=moved,
+            loudness=float(decision["loudness"]),
         )
-        total_reward = float(ext_reward) + float(intrinsic)
+
+        # Strictly capped below |step_cost| so stalling or bump-farming NEVER yields net positive reward!
+        raw_intrinsic = self.config.curiosity_coef * epistemic_normed + self.config.learning_progress_coef * lp_normed
+        intrinsic = float(min(self.config.max_intrinsic_per_tick, max(0.0, raw_intrinsic)))
+        total_reward = float(ext_reward) + intrinsic
 
         self.last_pred_error = pred_err
         self.last_epistemic = epistemic
@@ -332,7 +361,7 @@ class AgenticOmi:
             "pred_error": round(pred_err, 4),
             "epistemic_disagreement": round(epistemic, 4),
             "learning_progress": round(learning_progress, 5),
-            "intrinsic_reward": round(float(intrinsic), 4),
+            "intrinsic_reward": round(intrinsic, 4),
             "energy": energy_stats,
             "online_ppo_updated": False,
         }
@@ -370,7 +399,9 @@ class AgenticOmi:
             else torch.as_tensor([[int(c[t]["motor_action"]) for t in range(T)] for c in chunks], dtype=torch.long, device=self.device)
         )
         c_bt = torch.as_tensor([[int(c[t]["comm_action"]) for t in range(T)] for c in chunks], dtype=torch.long, device=self.device)
-        g_bt = torch.as_tensor([[[c[t]["gate_action"]] for t in range(T)] for c in chunks], dtype=torch.float32, device=self.device)
+        p_bt = torch.as_tensor(np.stack([[c[t]["point_action"] for t in range(T)] for c in chunks]), dtype=torch.float32, device=self.device)
+        l_bt = torch.as_tensor([[float(c[t]["loudness_action"]) for t in range(T)] for c in chunks], dtype=torch.float32, device=self.device)
+        g_bt = torch.as_tensor(np.stack([[c[t]["gate_action"] for t in range(T)] for c in chunks]), dtype=torch.float32, device=self.device)
         done_bt = torch.as_tensor([[c[t]["done"] for t in range(T)] for c in chunks], dtype=torch.float32, device=self.device)
 
         lps, vals, m_ents, c_ents, g_ents = [], [], [], [], []
@@ -387,14 +418,22 @@ class AgenticOmi:
                 can_speak=spk_bt[:, t],
                 motor_action=m_bt[:, t],
                 comm_action=c_bt[:, t],
+                point_action=p_bt[:, t],
+                loudness_action=l_bt[:, t],
                 gate_action=g_bt[:, t],
-                deterministic=True,
+                deterministic=False,
             )
             h = out["h_next"]
-            lps.append(out["motor_log_prob"] + out["comm_log_prob"] + out["gate_log_prob"])
+            lps.append(
+                out["motor_log_prob"]
+                + out["comm_log_prob"]
+                + out["point_log_prob"]
+                + out["loudness_log_prob"]
+                + out["gate_log_prob"]
+            )
             vals.append(out["value"])
             m_ents.append(out["motor_entropy"])
-            c_ents.append(out["comm_entropy"])
+            c_ents.append(out["comm_entropy"] + 0.15 * out["point_entropy"] + 0.1 * out["loudness_entropy"])
             g_ents.append(out["gate_entropy"])
 
         return {
@@ -409,165 +448,163 @@ class AgenticOmi:
         self,
         rollout: list[dict[str, Any]],
         *,
-        next_value: float,
+        next_value: float = 0.0,
         epochs: int | None = None,
         seq_len: int | None = None,
     ) -> dict[str, float]:
-        """Truncated-BPTT recurrent PPO over contiguous temporal chunks."""
+        """Truncated-BPTT PPO over contiguous sequence chunks."""
         n = len(rollout)
-        if n == 0:
-            return {}
+        if n < 2:
+            return {"policy_loss": 0.0, "value_loss": 0.0, "approx_kl": 0.0}
 
-        rewards = np.array([b["reward"] for b in rollout], dtype=np.float32)
-        values = np.array([b["value"] for b in rollout], dtype=np.float32)
-        dones = np.array([b["done"] for b in rollout], dtype=np.float32)
+        rewards = np.array([r["reward"] for r in rollout], dtype=np.float32)
+        values = np.array([r["value"] for r in rollout], dtype=np.float32)
+        dones = np.array([r["done"] for r in rollout], dtype=np.float32)
 
-        advantages = np.zeros(n, dtype=np.float32)
+        adv = np.zeros(n, dtype=np.float32)
         last_gae = 0.0
         for t in reversed(range(n)):
-            non_term = 1.0 - float(dones[t])
-            nxt_v = next_value if t == n - 1 else float(values[t + 1])
-            delta = float(rewards[t]) + self.config.gamma * nxt_v * non_term - float(values[t])
-            last_gae = delta + self.config.gamma * self.config.gae_lambda * non_term * last_gae
-            advantages[t] = last_gae
-        returns = advantages + values
+            nxt_v = next_value if t == n - 1 else values[t + 1]
+            mask = 1.0 - dones[t]
+            delta = rewards[t] + self.config.gamma * nxt_v * mask - values[t]
+            last_gae = delta + self.config.gamma * self.config.gae_lambda * mask * last_gae
+            adv[t] = last_gae
+        returns = adv + values
+        adv = (adv - adv.mean()) / (adv.std() + 1e-8)
 
-        var_ret = float(np.var(returns))
-        explained_var = float(1.0 - np.var(returns - values) / var_ret) if var_ret > 1e-8 else 0.0
-        if n > 1:
-            advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
+        chunk_len = max(2, min(int(seq_len or self.config.seq_len), n))
+        chunks: list[list[dict[str, Any]]] = []
+        chunk_meta: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
+        for start in range(0, n, chunk_len):
+            end = start + chunk_len
+            if end > n:
+                if start == 0:
+                    end = n
+                else:
+                    break
+            chunks.append(rollout[start:end])
+            chunk_meta.append(
+                (
+                    np.array([r["old_log_prob"] for r in rollout[start:end]], dtype=np.float32),
+                    adv[start:end],
+                    returns[start:end],
+                )
+            )
+        if not chunks:
+            chunks = [rollout]
+            chunk_meta = [(np.array([r["old_log_prob"] for r in rollout], dtype=np.float32), adv, returns)]
 
-        chunk_len = max(2, int(seq_len or self.config.seq_len))
-        full_chunks, tail_chunk = [], None
-        for s0 in range(0, n, chunk_len):
-            s1 = min(n, s0 + chunk_len)
-            sub = rollout[s0:s1]
-            c_old = torch.as_tensor([tr["old_log_prob"] for tr in sub], dtype=torch.float32, device=self.device)
-            c_adv = torch.as_tensor(advantages[s0:s1], dtype=torch.float32, device=self.device)
-            c_ret = torch.as_tensor(returns[s0:s1], dtype=torch.float32, device=self.device)
-            if len(sub) == chunk_len:
-                full_chunks.append((sub, c_old, c_adv, c_ret))
-            else:
-                tail_chunk = (sub, c_old, c_adv, c_ret)
+        n_epochs = epochs if epochs is not None else self.config.update_epochs
+        mb_size = max(1, min(self.config.minibatch_chunks, len(chunks)))
+        p_losses, v_losses, m_ents, c_ents, g_ents, kls, clips, gnorms = [], [], [], [], [], [], [], []
+        all_v_pred: list[np.ndarray] = []
+        all_ret: list[np.ndarray] = []
 
-        n_epochs = epochs or self.config.update_epochs
-        mb_chunks = max(1, min(max(1, len(full_chunks)), self.config.minibatch_chunks))
-
-        pg_l, v_l, m_ent, c_ent, g_ent, kls, clips, gnorms = [], [], [], [], [], [], [], []
         for _ in range(n_epochs):
-            groups = []
-            if full_chunks:
-                order = np.random.permutation(len(full_chunks))
-                for start in range(0, len(full_chunks), mb_chunks):
-                    groups.append([full_chunks[int(i)] for i in order[start : start + mb_chunks]])
-            if tail_chunk is not None:
-                groups.append([tail_chunk])
+            order = np.random.permutation(len(chunks))
+            for i in range(0, len(chunks), mb_size):
+                idxs = order[i : i + mb_size]
+                mb_chunks = [chunks[j] for j in idxs]
+                old_lp_t = torch.as_tensor(np.concatenate([chunk_meta[j][0] for j in idxs]), dtype=torch.float32, device=self.device)
+                adv_t = torch.as_tensor(np.concatenate([chunk_meta[j][1] for j in idxs]), dtype=torch.float32, device=self.device)
+                ret_t = torch.as_tensor(np.concatenate([chunk_meta[j][2] for j in idxs]), dtype=torch.float32, device=self.device)
 
-            for grp in groups:
-                ev = self._eval_chunks_bptt([g[0] for g in grp])
-                new_lp = ev["log_prob"]
-                old_lp = torch.cat([g[1] for g in grp], dim=0)
-                adv = torch.cat([g[2] for g in grp], dim=0)
-                ret = torch.cat([g[3] for g in grp], dim=0)
-                val = ev["value"]
-                ent_motor = ev["motor_entropy"].mean()
-                ent_comm = ev["comm_entropy"].mean()
-                ent_gate = ev["gate_entropy"].mean()
-
-                log_ratio = new_lp - old_lp
-                ratio = torch.exp(torch.clamp(log_ratio, -10.0, 10.0))
-                with torch.no_grad():
-                    approx_kl = ((ratio - 1.0) - log_ratio).mean()
-                    clip_frac = ((ratio - 1.0).abs() > self.config.clip_eps).float().mean()
-
-                pg1 = -adv * ratio
-                pg2 = -adv * torch.clamp(ratio, 1.0 - self.config.clip_eps, 1.0 + self.config.clip_eps)
-                pg_loss = torch.max(pg1, pg2).mean()
-                v_loss = 0.5 * ((val - ret) ** 2).mean()
+                ev = self._eval_chunks_bptt(mb_chunks)
+                log_ratio = torch.clamp(ev["log_prob"] - old_lp_t, -10.0, 10.0)
+                ratio = torch.exp(log_ratio)
+                surr1 = ratio * adv_t
+                surr2 = torch.clamp(ratio, 1.0 - self.config.clip_eps, 1.0 + self.config.clip_eps) * adv_t
+                p_loss = -torch.min(surr1, surr2).mean()
+                v_loss = 0.5 * ((ev["value"] - ret_t) ** 2).mean()
+                m_ent = ev["motor_entropy"].mean()
+                c_ent = ev["comm_entropy"].mean()
+                g_ent = ev["gate_entropy"].mean()
 
                 loss = (
-                    pg_loss
+                    p_loss
                     + self.config.value_coef * v_loss
-                    - self.config.entropy_coef * (ent_motor + 0.5 * ent_comm)
-                    - self.config.gate_entropy_coef * ent_gate
+                    - self.config.entropy_coef * (m_ent + 0.5 * c_ent)
+                    - self.config.gate_entropy_coef * g_ent
                 )
-                if not torch.isfinite(loss):
-                    logger.warning("Skipping non-finite BPTT PPO loss at tick=%d", self.total_ticks)
-                    continue
 
                 self.policy_opt.zero_grad()
                 loss.backward()
                 gn = float(nn.utils.clip_grad_norm_(self.core.parameters(), self.config.max_grad_norm).item())
                 self.policy_opt.step()
 
-                pg_l.append(float(pg_loss.item()))
-                v_l.append(float(v_loss.item()))
-                m_ent.append(float(ent_motor.item()))
-                c_ent.append(float(ent_comm.item()))
-                g_ent.append(float(ent_gate.item()))
-                kls.append(float(approx_kl.item()))
-                clips.append(float(clip_frac.item()))
+                with torch.no_grad():
+                    kl = float(((ratio - 1.0) - log_ratio).mean().item())
+                    clip_frac = float(((ratio - 1.0).abs() > self.config.clip_eps).float().mean().item())
+
+                p_losses.append(float(p_loss.item()))
+                v_losses.append(float(v_loss.item()))
+                m_ents.append(float(m_ent.item()))
+                c_ents.append(float(c_ent.item()))
+                g_ents.append(float(g_ent.item()))
+                kls.append(kl)
+                clips.append(clip_frac)
                 gnorms.append(gn)
+                all_v_pred.append(ev["value"].detach().cpu().numpy())
+                all_ret.append(ret_t.detach().cpu().numpy())
+
+        vp = np.concatenate(all_v_pred)
+        rt = np.concatenate(all_ret)
+        rt_var = float(np.var(rt))
+        ev_score = float(1.0 - np.var(rt - vp) / rt_var) if rt_var > 1e-8 else 0.0
 
         stats = {
-            "policy_loss": round(float(np.mean(pg_l)) if pg_l else 0.0, 5),
-            "value_loss": round(float(np.mean(v_l)) if v_l else 0.0, 5),
-            "motor_entropy": round(float(np.mean(m_ent)) if m_ent else 0.0, 4),
-            "comm_entropy": round(float(np.mean(c_ent)) if c_ent else 0.0, 4),
-            "gate_entropy": round(float(np.mean(g_ent)) if g_ent else 0.0, 4),
-            "approx_kl": round(float(np.mean(kls)) if kls else 0.0, 5),
-            "clip_fraction": round(float(np.mean(clips)) if clips else 0.0, 4),
-            "grad_norm": round(float(np.mean(gnorms)) if gnorms else 0.0, 4),
-            "explained_variance": round(float(explained_var), 4),
+            "policy_loss": round(float(np.mean(p_losses)), 5),
+            "value_loss": round(float(np.mean(v_losses)), 5),
+            "motor_entropy": round(float(np.mean(m_ents)), 4),
+            "comm_entropy": round(float(np.mean(c_ents)), 4),
+            "gate_entropy": round(float(np.mean(g_ents)), 4),
+            "approx_kl": round(float(np.mean(kls)), 5),
+            "clip_fraction": round(float(np.mean(clips)), 4),
+            "grad_norm": round(float(np.mean(gnorms)), 4),
+            "explained_variance": round(ev_score, 4),
             "bptt_seq_len": float(chunk_len),
         }
         self.last_ppo_stats = stats
         return stats
 
-    def save(self, path: str | Path, metadata: dict[str, Any] | None = None) -> Path:
-        out = Path(path)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        torch.save(
-            {
-                "obs_dim": self.obs_dim,
-                "msg_dim": self.msg_dim,
-                "motor_dim": self.motor_dim,
-                "comm_dim": self.comm_dim,
-                "is_continuous": self.is_continuous,
-                "config": self.config.to_dict(),
-                "core_state": self.core.state_dict(),
-                "predictor_state": self.predictor.state_dict(),
-                "total_ticks": self.total_ticks,
-                "metadata": metadata or {},
-            },
-            out,
-        )
-        return out
-
-    def load(self, path: str | Path) -> dict[str, Any]:
-        ckpt = torch.load(Path(path), map_location=self.device, weights_only=False)
-        if (
-            ckpt["obs_dim"] != self.obs_dim
-            or ckpt["motor_dim"] != self.motor_dim
-            or ckpt["is_continuous"] != self.is_continuous
-        ):
-            raise ValueError("Checkpoint dimension mismatch.")
-        self.core.load_state_dict(ckpt["core_state"])
-        self.predictor.load_state_dict(ckpt["predictor_state"])
-        self.total_ticks = int(ckpt.get("total_ticks", 0))
-        self.checkpoint_label = Path(path).name
-        return dict(ckpt.get("metadata", {}))
-
     def telemetry(self) -> dict[str, Any]:
         return {
             "checkpoint": self.checkpoint_label,
             "total_ticks": self.total_ticks,
-            "energy": round(self.budget.energy, 4),
-            "can_speak": self.budget.can_speak(),
-            "pred_error": round(self.last_pred_error, 4),
+            "energy": round(self.budget.energy, 3),
+            "energy_max": self.budget.max_energy,
+            "can_speak": self.budget.can_speak(0.0),
             "epistemic_disagreement": round(self.last_epistemic, 4),
+            "pred_error": round(self.last_pred_error, 4),
             "learning_progress": round(self.last_learning_progress, 5),
-            "counterfactual_listening_shift": round(self.last_listening_shift, 4),
+            "listening_shift": round(self.last_listening_shift, 4),
             "probabilities": self.last_decision,
-            "last_ppo": dict(self.last_ppo_stats),
+            "last_ppo_stats": dict(self.last_ppo_stats),
         }
+
+    def save(self, path: str | Path, metadata: dict[str, Any] | None = None) -> Path:
+        p = Path(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        torch.save(
+            {
+                "core_state": self.core.state_dict(),
+                "predictor_state": self.predictor.state_dict(),
+                "config": self.config.to_dict(),
+                "kernel_config": self.kernel_cfg.to_dict(),
+                "obs_dim": self.obs_dim,
+                "motor_dim": self.motor_dim,
+                "is_continuous": self.is_continuous,
+                "metadata": metadata or {},
+            },
+            p,
+        )
+        return p
+
+    def load(self, path: str | Path) -> dict[str, Any]:
+        p = Path(path)
+        payload = torch.load(p, map_location=self.device, weights_only=False)
+        self.core.load_state_dict(payload["core_state"])
+        if "predictor_state" in payload:
+            self.predictor.load_state_dict(payload["predictor_state"])
+        self.checkpoint_label = p.name
+        return dict(payload.get("metadata", {}))

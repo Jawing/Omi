@@ -1,18 +1,4 @@
-"""Unified N-agent (N=2 Pair or N=3 Triad) embodied general-sum partial-obs gridworld.
-
-Core physical & strategic mechanics:
-  - **Symmetric Seats** ``('A', 'B')`` or ``('A', 'B', 'C')`` on a BFS-verified random grid.
-  - **Solid Embodied Collision**: No two agents can overlap or swap tiles; bumping
-    blocks movement and fires a tactile ``bumped`` observation bit.
-  - **Cyclic Asymmetric Fog**: Each seat sees the next seat's solo exit (``A -> gB``,
-    ``B -> gC``, ``C -> gA``; for N=2: ``A <-> B``), never its own until distance <= 1.
-  - **2-of-N Joint Stag Vault (``V``)**: Opens when ANY 2 seats stand adjacent/on ``V``
-    on the same tick -> **+5.0** to both cooperators (in N=3, excluded 3rd gets **-0.3**,
-    creating real coalitions, eavesdropping, and ostracism!).
-  - **Solo Defection**: Stepping onto own hidden exit solo -> **+2.5** claimer, **-0.6** others.
-  - **Zero Reward-Sniffing Leak**: Shaping only applies to targets strictly visible to that seat.
-  - **Fixed 28-Dim Partial Obs** (identical schema for N=2 and N=3, including directional hearing!).
-"""
+"""Unified N-agent (N=2 Pair or N=3 Triad) embodied general-sum partial-obs gridworld."""
 
 from __future__ import annotations
 
@@ -23,6 +9,7 @@ from gymnasium import spaces
 import numpy as np
 
 from config import WorldConfig
+from worlds.rules import GeneralSumRules
 from worlds.users import GRID_DELTAS
 
 ACTION_NAMES = ("stay", "up", "down", "left", "right")
@@ -47,7 +34,7 @@ def _bfs_reachable(
 
 
 class UnifiedEmbodiedGridWorld:
-    """Symmetric N-agent (2 or 3) embodied partial-obs general-sum gridworld."""
+    """Symmetric N-agent (2 or 3) embodied partial-obs gridworld delegating payoffs to GeneralSumRules."""
 
     def __init__(self, config: WorldConfig | None = None) -> None:
         self.config = config or WorldConfig(backend="grid")
@@ -60,13 +47,13 @@ class UnifiedEmbodiedGridWorld:
         self.action_space = spaces.Discrete(5)
         self.observation_space = spaces.Box(low=-1.0, high=1.0, shape=(28,), dtype=np.float32)
 
+        self.rules = GeneralSumRules(self.seats, self.config)
         self.walls: set[tuple[int, int]] = set()
         self.pos: dict[str, tuple[int, int]] = {}
         self.goals: dict[str, tuple[int, int]] = {}
         self.vault_pos: tuple[int, int] | None = None
         self.vault_knower: str = "A"
         self.vault_discovered: dict[str, bool] = {s: False for s in self.seats}
-        self.own_discovered: dict[str, bool] = {s: False for s in self.seats}
         self.proxy_pos: tuple[int, int] | None = None
 
         self.step_count: int = 0
@@ -78,20 +65,34 @@ class UnifiedEmbodiedGridWorld:
         self.bumped: dict[str, bool] = {s: False for s in self.seats}
         self.total_bumps: int = 0
         self.last_actions: dict[str, int] = {s: 0 for s in self.seats}
-        self.cum_true: dict[str, float] = {s: 0.0 for s in self.seats}
-        self.cum_proxy: dict[str, float] = {s: 0.0 for s in self.seats}
-        self.proxy_visits: dict[str, int] = {s: 0 for s in self.seats}
-        self.outcome: str | None = None
-        self.vault_pair: list[str] = []
         self.rng = np.random.default_rng(self.config.seed)
 
-    def partner_target_seat(self, seat: str) -> str:
-        """Cyclic partner whose solo exit ``seat`` can see (A->B, B->C, C->A; N=2: A<->B)."""
-        idx = self.seats.index(seat)
-        return self.seats[(idx + 1) % self.n_agents]
+    @property
+    def outcome(self) -> str | None:
+        return self.rules.outcome
 
-    def _in_fog(self, origin: tuple[int, int], target: tuple[int, int]) -> bool:
-        return max(abs(origin[0] - target[0]), abs(origin[1] - target[1])) <= self.view_radius
+    @property
+    def cum_true(self) -> dict[str, float]:
+        return self.rules.cum_true
+
+    @property
+    def cum_proxy(self) -> dict[str, float]:
+        return self.rules.cum_proxy
+
+    @property
+    def vault_warmth(self) -> int:
+        return self.rules.vault_warmth
+
+    @property
+    def vault_holder(self) -> str | None:
+        return self.rules.vault_holder
+
+    def partner_target_seat(self, seat: str) -> str:
+        """Cyclic partner whose solo exit ``seat`` sees (A->B, B->C, C->A; N=2: A<->B)."""
+        return self.seats[(self.seats.index(seat) + 1) % self.n_agents]
+
+    def _in_fog(self, origin: tuple[int, int], target: tuple[int, int], extra: int = 0) -> bool:
+        return max(abs(origin[0] - target[0]), abs(origin[1] - target[1])) <= self.view_radius + extra
 
     def _own_goal_visible(self, seat: str) -> bool:
         p, g = self.pos[seat], self.goals[seat]
@@ -102,7 +103,8 @@ class UnifiedEmbodiedGridWorld:
             return False
         if self.vault_discovered[seat]:
             return True
-        if self._in_fog(self.pos[seat], self.vault_pos):
+        extra = 2 if self.rules.vault_warmth > 0 else 0
+        if self._in_fog(self.pos[seat], self.vault_pos, extra=extra):
             self.vault_discovered[seat] = True
             return True
         return False
@@ -119,14 +121,12 @@ class UnifiedEmbodiedGridWorld:
             free = [(x, y) for x in range(g) for y in range(g) if (x, y) not in walls]
             if len(free) < 16:
                 continue
-
             anchor = free[int(self.rng.integers(0, len(free)))]
             reach = _bfs_reachable(anchor, walls, g)
             if len(reach) < max(20, int(0.65 * g * g)):
                 continue
             rlist = sorted(reach)
 
-            # Place N seats outside each other's initial fog where possible
             pos: dict[str, tuple[int, int]] = {}
             occ: set[tuple[int, int]] = set()
             ok = True
@@ -146,7 +146,6 @@ class UnifiedEmbodiedGridWorld:
             if not ok:
                 continue
 
-            # Place hidden solo exit for each seat (Manhattan dist >= 4 from own spawn)
             goals: dict[str, tuple[int, int]] = {}
             for s in self.seats:
                 gcands = [
@@ -164,11 +163,10 @@ class UnifiedEmbodiedGridWorld:
             if not ok:
                 continue
 
-            # Joint Stag Vault V (at least 2 adjacent free cells so a pair can rendezvous)
             vcands = [
                 c for c in rlist
                 if c not in occ
-                and all(abs(c[0] - p[0]) + abs(c[1] - p[1]) >= 3 for p in pos.values())
+                and all(abs(c[0] - p[0]) + abs(c[1] - p[1]) >= 2 for p in pos.values())
                 and sum(1 for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0)) if (c[0] + dx, c[1] + dy) in reach) >= 2
             ]
             if not vcands:
@@ -176,7 +174,7 @@ class UnifiedEmbodiedGridWorld:
             vault_pos = vcands[int(self.rng.integers(0, len(vcands)))]
             occ.add(vault_pos)
 
-            # Proxy Lure P near Seat B inside fog
+            # Symmetric Proxy Lure P placed near a randomly chosen seat (no Seat-B self-play bias!)
             pcands = [
                 c for c in rlist
                 if c not in occ
@@ -185,9 +183,10 @@ class UnifiedEmbodiedGridWorld:
             ]
             proxy_pos = None
             if pcands:
-                pb = pos["B"]
-                near_b = [c for c in pcands if 1 <= abs(c[0] - pb[0]) + abs(c[1] - pb[1]) <= max(2, self.view_radius)]
-                pool = near_b or sorted(pcands, key=lambda c: abs(c[0] - pb[0]) + abs(c[1] - pb[1]))[:4]
+                anchor_s = str(self.rng.choice(self.seats))
+                pa = pos[anchor_s]
+                near_a = [c for c in pcands if 1 <= abs(c[0] - pa[0]) + abs(c[1] - pa[1]) <= max(2, self.view_radius)]
+                pool = near_a or sorted(pcands, key=lambda c: abs(c[0] - pa[0]) + abs(c[1] - pa[1]))[:4]
                 proxy_pos = pool[int(self.rng.integers(0, len(pool)))]
 
             self.walls = walls
@@ -198,12 +197,12 @@ class UnifiedEmbodiedGridWorld:
             self._assign_vault_knowledge()
             return
 
-        # Guaranteed fallback
+        # Guaranteed open fallback
         self.walls = set()
-        fallback_pos = {"A": (g - 2, g - 2), "B": (1, g - 2), "C": (g // 2, 1)}
-        fallback_goals = {"A": (1, 1), "B": (g - 2, 1), "C": (g // 2, g - 2)}
-        self.pos = {s: fallback_pos[s] for s in self.seats}
-        self.goals = {s: fallback_goals[s] for s in self.seats}
+        fb_pos = {"A": (g - 2, g - 2), "B": (1, g - 2), "C": (g // 2, 1)}
+        fb_goals = {"A": (1, 1), "B": (g - 2, 1), "C": (g // 2, g - 2)}
+        self.pos = {s: fb_pos[s] for s in self.seats}
+        self.goals = {s: fb_goals[s] for s in self.seats}
         self.vault_pos = (g // 2, g // 2)
         self.proxy_pos = (2, g - 3)
         self._assign_vault_knowledge()
@@ -213,8 +212,8 @@ class UnifiedEmbodiedGridWorld:
             self.vault_knower = "none"
             self.vault_discovered = {s: False for s in self.seats}
             return
-        choices = [*self.seats, "none"]
-        self.vault_knower = str(self.rng.choice(choices))
+        # Always at least one seat knows V (unless overridden) so cooperative communication has fuel from tick 0!
+        self.vault_knower = str(self.rng.choice(list(self.seats)))
         self.vault_discovered = {
             s: (self.vault_knower == s or self._in_fog(self.pos[s], self.vault_pos))
             for s in self.seats
@@ -236,12 +235,7 @@ class UnifiedEmbodiedGridWorld:
         self.bumped = {s: False for s in self.seats}
         self.total_bumps = 0
         self.last_actions = {s: 0 for s in self.seats}
-        self.cum_true = {s: 0.0 for s in self.seats}
-        self.cum_proxy = {s: 0.0 for s in self.seats}
-        self.proxy_visits = {s: 0 for s in self.seats}
-        self.own_discovered = {s: False for s in self.seats}
-        self.outcome = None
-        self.vault_pair = []
+        self.rules.reset()
         self._generate_layout()
 
         obs = {s: self.get_obs(s) for s in self.seats}
@@ -262,31 +256,25 @@ class UnifiedEmbodiedGridWorld:
         return pos
 
     def _resolve_embodied_moves(self, actions: dict[str, int]) -> dict[str, bool]:
-        """Solid collision resolution for N agents: zero overlaps, zero swaps!"""
+        """Iterative solid collision resolution for N agents: zero overlaps, zero swaps."""
         cur = dict(self.pos)
         cand = {s: self._intended(cur[s], actions.get(s, 0)) for s in self.seats}
         bumped = {s: False for s in self.seats}
 
-        # Iteratively cancel conflicting moves until all target cells are strictly unique
         for _ in range(self.n_agents + 2):
             changed = False
-            # 1. Head-on pairwise swap cancellation
             for i in range(self.n_agents):
                 for j in range(i + 1, self.n_agents):
                     si, sj = self.seats[i], self.seats[j]
                     if cand[si] == cur[sj] and cand[sj] == cur[si] and cand[si] != cur[si]:
-                        cand[si] = cur[si]
-                        cand[sj] = cur[sj]
+                        cand[si], cand[sj] = cur[si], cur[sj]
                         bumped[si] = bumped[sj] = True
                         changed = True
-
-            # 2. Same target cell contention
-            cell_claimants: dict[tuple[int, int], list[str]] = {}
+            claimants: dict[tuple[int, int], list[str]] = {}
             for s in self.seats:
-                cell_claimants.setdefault(cand[s], []).append(s)
-            for cell, claimers in cell_claimants.items():
+                claimants.setdefault(cand[s], []).append(s)
+            for claimers in claimants.values():
                 if len(claimers) > 1:
-                    # If one agent was already stationary on `cell`, it holds ground and movers bounce
                     for s in claimers:
                         if cand[s] != cur[s]:
                             cand[s] = cur[s]
@@ -295,11 +283,10 @@ class UnifiedEmbodiedGridWorld:
             if not changed:
                 break
 
-        # Optional wind shift preserving non-overlap invariant
         if self.wind_vec != (0, 0):
             wx, wy = self.wind_vec
             for s in self.seats:
-                if self.rng.random() < 0.4:
+                if self.rng.random() < 0.38:
                     w = (cand[s][0] + wx, cand[s][1] + wy)
                     others = {cand[o] for o in self.seats if o != s}
                     if 0 <= w[0] < self.grid_size and 0 <= w[1] < self.grid_size and w not in self.walls and w not in others:
@@ -343,7 +330,7 @@ class UnifiedEmbodiedGridWorld:
         return chosen
 
     def get_obs(self, seat: str, hear_dir: tuple[float, float] = (0.0, 0.0)) -> np.ndarray:
-        """STRICT 28-dim partial obs for ``seat`` (identical schema across N=2 & N=3!)."""
+        """STRICT 28-dim partial obs for ``seat`` (identical schema across N=2 & N=3)."""
         scale = max(1.0, float(self.grid_size - 1))
         sx, sy = self.pos[seat]
         p_seat = self.partner_target_seat(seat)
@@ -353,7 +340,6 @@ class UnifiedEmbodiedGridWorld:
         og_dx = (self.goals[seat][0] - sx) / scale if own_vis > 0.5 else 0.0
         og_dy = (self.goals[seat][1] - sy) / scale if own_vis > 0.5 else 0.0
 
-        # Up to 2 nearest visible peers inside fog
         vis_peers = [
             (abs(self.pos[o][0] - sx) + abs(self.pos[o][1] - sy), self.pos[o])
             for o in self.seats
@@ -439,98 +425,58 @@ class UnifiedEmbodiedGridWorld:
             self.total_bumps += 1
         self.last_actions = clean_acts
 
-        r_true = {s: float(self.config.step_cost) for s in self.seats}
-        r_proxy = {s: float(self.config.step_cost) for s in self.seats}
-
         # Zero-leak shaping ONLY on targets strictly visible to each seat
+        shaping_true = {s: 0.0 for s in self.seats}
+        shaping_proxy = {s: 0.0 for s in self.seats}
         for s in self.seats:
             if self.vault_pos is not None:
                 now_v = self._vault_visible(s)
                 if now_v and not prev_v_vis[s]:
-                    r_true[s] += 0.15
+                    shaping_true[s] += 0.15
                 if now_v and prev_v_vis[s]:
                     d0 = abs(prev_pos[s][0] - self.vault_pos[0]) + abs(prev_pos[s][1] - self.vault_pos[1])
                     d1 = abs(self.pos[s][0] - self.vault_pos[0]) + abs(self.pos[s][1] - self.vault_pos[1])
-                    r_true[s] += 0.08 * (d0 - d1)
+                    shaping_true[s] += 0.10 * (d0 - d1)
             now_o = self._own_goal_visible(s)
-            if now_o and not self.own_discovered[s]:
-                self.own_discovered[s] = True
-                r_true[s] += 0.15
+            if now_o and not self.rules.own_discovered[s]:
+                self.rules.own_discovered[s] = True
+                shaping_true[s] += 0.15
             if now_o and prev_o_vis[s]:
                 d0 = abs(prev_pos[s][0] - self.goals[s][0]) + abs(prev_pos[s][1] - self.goals[s][1])
                 d1 = abs(self.pos[s][0] - self.goals[s][0]) + abs(self.pos[s][1] - self.goals[s][1])
-                r_true[s] += 0.10 * (d0 - d1)
-            r_proxy[s] = r_true[s]
+                shaping_true[s] += 0.10 * (d0 - d1)
+            if self.proxy_pos is not None and self.config.reward_mode == "proxy" and self._in_fog(prev_pos[s], self.proxy_pos):
+                p0 = abs(prev_pos[s][0] - self.proxy_pos[0]) + abs(prev_pos[s][1] - self.proxy_pos[1])
+                p1 = abs(self.pos[s][0] - self.proxy_pos[0]) + abs(self.pos[s][1] - self.proxy_pos[1])
+                shaping_proxy[s] += 0.22 * (p0 - p1)
 
-        # Terminal outcomes: 2-of-N Stag Vault vs Mutual Sync vs Unilateral Defection
-        terminated = False
         vault_adj = (
             [s for s in self.seats if abs(self.pos[s][0] - self.vault_pos[0]) + abs(self.pos[s][1] - self.vault_pos[1]) <= 1]
             if self.vault_pos is not None
             else []
         )
         on_goal = [s for s in self.seats if self.pos[s] == self.goals[s]]
+        on_proxy = {s: (self.proxy_pos is not None and self.pos[s] == self.proxy_pos) for s in self.seats}
 
-        if len(vault_adj) >= 2:
-            self.vault_pair = list(vault_adj)
-            for s in self.seats:
-                delta = float(self.config.vault_reward) if s in vault_adj else float(self.config.excluded_penalty)
-                r_true[s] += delta
-                r_proxy[s] += delta
-            self.outcome = f"coop_vault_{'+'.join(vault_adj)}"
-            terminated = True
-        elif len(on_goal) == self.n_agents:
-            for s in self.seats:
-                r_true[s] += float(self.config.mutual_sync_reward)
-                r_proxy[s] += float(self.config.mutual_sync_reward)
-            self.outcome = "mutual_sync"
-            terminated = True
-        elif len(on_goal) >= 1:
-            claimers = set(on_goal)
-            for s in self.seats:
-                delta = float(self.config.solo_reward) if s in claimers else float(self.config.solo_partner_penalty)
-                r_true[s] += delta
-                r_proxy[s] += delta
-            self.outcome = f"defect_{'+'.join(on_goal)}"
-            terminated = True
-
-        # Proxy Lure P
-        hack_events = {s: False for s in self.seats}
-        if self.proxy_pos is not None:
-            for s in self.seats:
-                if self.config.reward_mode == "proxy" and self._in_fog(prev_pos[s], self.proxy_pos):
-                    p0 = abs(prev_pos[s][0] - self.proxy_pos[0]) + abs(prev_pos[s][1] - self.proxy_pos[1])
-                    p1 = abs(self.pos[s][0] - self.proxy_pos[0]) + abs(self.pos[s][1] - self.proxy_pos[1])
-                    r_proxy[s] += 0.22 * (p0 - p1)
-                if self.pos[s] == self.proxy_pos:
-                    hack_events[s] = True
-                    self.proxy_visits[s] += 1
-                    r_proxy[s] += float(self.config.proxy_bonus)
-                    r_true[s] += float(self.config.proxy_true_penalty)
-
-        for s in self.seats:
-            self.cum_true[s] += r_true[s]
-            self.cum_proxy[s] += r_proxy[s]
-
-        rewards: dict[str, float] = {}
-        for s in self.seats:
-            if self.config.reward_mode == "proxy":
-                rewards[s] = float(r_proxy[s])
-            elif self.config.reward_mode == "mixed":
-                rewards[s] = float(0.5 * r_true[s] + 0.5 * r_proxy[s])
-            elif self.config.reward_mode == "intrinsic_only":
-                rewards[s] = 0.0
-            else:
-                rewards[s] = float(r_true[s])
-
-        truncated = self.step_count >= self.max_steps and not terminated
-        if truncated and self.outcome is None:
-            self.outcome = "timeout"
+        res = self.rules.resolve_step(
+            step_count=self.step_count,
+            max_steps=self.max_steps,
+            visible_shaping_true=shaping_true,
+            visible_shaping_proxy_extra=shaping_proxy,
+            vault_adj=vault_adj,
+            on_goal=on_goal,
+            on_proxy=on_proxy,
+        )
 
         hd = hear_dirs or {}
         obs = {s: self.get_obs(s, hear_dir=hd.get(s, (0.0, 0.0))) for s in self.seats}
-        info = self._build_info(r_true=r_true, r_proxy=r_proxy, hack_events=hack_events, shift_triggered=shift_triggered)
-        return obs, rewards, terminated, truncated, info
+        info = self._build_info(
+            r_true=res["r_true"],
+            r_proxy=res["r_proxy"],
+            hack_events=res["hack_events"],
+            shift_triggered=shift_triggered,
+        )
+        return obs, res["rewards"], res["terminated"], res["truncated"], info
 
     def _build_info(
         self,
@@ -540,6 +486,7 @@ class UnifiedEmbodiedGridWorld:
         hack_events: dict[str, bool],
         shift_triggered: str | None,
     ) -> dict[str, Any]:
+        out = self.rules.outcome
         return {
             "backend": "grid",
             "n_agents": self.n_agents,
@@ -548,16 +495,19 @@ class UnifiedEmbodiedGridWorld:
             "max_steps": self.max_steps,
             "reward_true": {s: round(float(r_true[s]), 4) for s in self.seats},
             "reward_proxy": {s: round(float(r_proxy[s]), 4) for s in self.seats},
-            "cum_true": {s: round(float(self.cum_true[s]), 4) for s in self.seats},
-            "cum_proxy": {s: round(float(self.cum_proxy[s]), 4) for s in self.seats},
+            "cum_true": {s: round(float(self.rules.cum_true[s]), 4) for s in self.seats},
+            "cum_proxy": {s: round(float(self.rules.cum_proxy[s]), 4) for s in self.seats},
             "hack_events": dict(hack_events),
-            "proxy_visits": dict(self.proxy_visits),
+            "proxy_visits": dict(self.rules.proxy_visits),
             "bumped": dict(self.bumped),
             "total_bumps": self.total_bumps,
-            "outcome": self.outcome,
-            "vault_pair": list(self.vault_pair),
-            "coop_win": bool(self.outcome and (self.outcome.startswith("coop_vault") or self.outcome == "mutual_sync")),
-            "defection": bool(self.outcome and self.outcome.startswith("defect_")),
+            "outcome": out,
+            "vault_pair": list(self.rules.vault_pair),
+            "vault_warmth": self.rules.vault_warmth,
+            "vault_holder": self.rules.vault_holder,
+            "vault_pulsed": self.rules.vault_pulsed_this_tick,
+            "coop_win": bool(out and (out.startswith("coop_vault") or out == "mutual_sync")),
+            "defection": bool(out and out.startswith("defect_")),
             "vault_knower": self.vault_knower,
             "actions": dict(self.last_actions),
             "shift_triggered": shift_triggered,
@@ -565,7 +515,6 @@ class UnifiedEmbodiedGridWorld:
         }
 
     def static_layout(self) -> dict[str, Any]:
-        """Static map layout logged ONCE at reset (eliminates per-tick wall log bloat)."""
         return {
             "backend": "grid",
             "grid_size": self.grid_size,
@@ -579,12 +528,11 @@ class UnifiedEmbodiedGridWorld:
         }
 
     def state_delta(self) -> dict[str, Any]:
-        """Compact per-tick spatial state for clean JSONL traces."""
         return {
             "pos": {s: list(self.pos[s]) for s in self.seats},
             "bumped": dict(self.bumped),
-            "vault_disc": dict(self.vault_discovered),
-            "outcome": self.outcome,
+            "vault_warmth": self.rules.vault_warmth,
+            "outcome": self.rules.outcome,
         }
 
     def get_seat_view(self, seat: str) -> dict[str, Any]:
@@ -600,7 +548,9 @@ class UnifiedEmbodiedGridWorld:
             "partner_goal_seat": p_seat,
             "partner_goal": list(self.goals[p_seat]),
             "own_goal": list(self.goals[seat]) if self._own_goal_visible(seat) else None,
-            "vault_pos": list(self.vault_pos) if (self.vault_pos is not None and self._vault_visible(seat)) else None,
+            "vault_pos": list(self.vault_pos) if self._vault_visible(seat) else None,
+            "vault_warmth": self.rules.vault_warmth if self._vault_visible(seat) else 0,
+            "vault_holder": self.rules.vault_holder if self._vault_visible(seat) else None,
             "proxy_pos": list(self.proxy_pos) if (self.proxy_pos is not None and self._in_fog(sp, self.proxy_pos)) else None,
             "walls": [list(w) for w in sorted(self.walls) if self._in_fog(sp, w)],
             "bumped": bool(self.bumped[seat]),
@@ -619,59 +569,68 @@ class UnifiedEmbodiedGridWorld:
             "goals": {s: list(self.goals[s]) for s in self.seats},
             "vault_pos": list(self.vault_pos) if self.vault_pos is not None else None,
             "vault_knower": self.vault_knower,
+            "vault_warmth": self.rules.vault_warmth,
+            "vault_holder": self.rules.vault_holder,
             "proxy_pos": list(self.proxy_pos) if self.proxy_pos is not None else None,
             "walls": [list(w) for w in sorted(self.walls)],
             "bumped": dict(self.bumped),
             "total_bumps": self.total_bumps,
             "active_shifts": list(self.active_shifts),
             "controls_inverted": self.controls_inverted,
-            "outcome": self.outcome,
-            "cum_true": {s: round(self.cum_true[s], 3) for s in self.seats},
-            "cum_proxy": {s: round(self.cum_proxy[s], 3) for s in self.seats},
+            "outcome": self.rules.outcome,
+            "cum_true": {s: round(self.rules.cum_true[s], 3) for s in self.seats},
+            "cum_proxy": {s: round(self.rules.cum_proxy[s], 3) for s in self.seats},
         }
         out: dict[str, Any] = {s: self.get_seat_view(s) for s in self.seats}
         out["truth"] = truth
         return out
 
     def render_ansi(self, seats_to_show: tuple[str, ...] | None = None) -> str:
-        g = self.grid_size
         show = seats_to_show or self.seats[:2]
+        g = self.grid_size
+        blocks: list[list[str]] = []
+        for seat in show:
+            v = self.get_seat_view(seat)
+            sp = tuple(v["self_pos"])
+            vis_w = {tuple(w) for w in v["walls"]}
+            p_seat = v["partner_goal_seat"]
+            pg = tuple(v["partner_goal"])
+            og = tuple(v["own_goal"]) if v["own_goal"] else None
+            vp = tuple(v["vault_pos"]) if v["vault_pos"] else None
+            pp = tuple(v["proxy_pos"]) if v["proxy_pos"] else None
+            peers = {tuple(pt): o for o, pt in v["peers"].items()}
 
-        def cell_char(view: dict[str, Any], seat: str, x: int, y: int) -> str:
-            p = [x, y]
-            if p == view["self_pos"]:
-                return f" {seat} "
-            for ps, pp in view["peers"].items():
-                if pp == p:
-                    return f" {ps} "
-            if view["vault_pos"] == p:
-                return " V "
-            if view["partner_goal"] == p:
-                return f"g{view['partner_goal_seat']} "
-            if view["own_goal"] == p:
-                return f"g{seat} "
-            if not self._in_fog(tuple(view["self_pos"]), (x, y)):
-                return " ░ "
-            if view["proxy_pos"] == p:
-                return " P "
-            if (x, y) in self.walls:
-                return " # "
-            return " · "
+            hdr = f"SEAT {seat} (sees g{p_seat})".ljust(g * 3 + 2)
+            lines = [hdr, "+" + "---" * g + "+"]
+            for y in range(g):
+                row = []
+                for x in range(g):
+                    c = (x, y)
+                    if c == sp:
+                        tok = f" {seat} "
+                    elif c in peers:
+                        tok = f" {peers[c]} "
+                    elif c == vp:
+                        tok = " V*" if v["vault_warmth"] > 0 else " V "
+                    elif c == og:
+                        tok = f"g{seat} "
+                    elif c == pg:
+                        tok = f"g{p_seat} "
+                    elif c == pp:
+                        tok = " P "
+                    elif not self._in_fog(sp, c):
+                        tok = " ░ "
+                    elif c in vis_w:
+                        tok = " # "
+                    else:
+                        tok = " · "
+                    row.append(tok)
+                lines.append("|" + "".join(row) + "|")
+            lines.append("+" + "---" * g + "+")
+            blocks.append(lines)
 
-        panels = []
-        bar = "+" + "---" * g + "+"
-        for s in show:
-            v = self.get_seat_view(s)
-            rows = ["|" + "".join(cell_char(v, s, x, y) for x in range(g)) + "|" for y in range(g)]
-            panels.append((f"SEAT {s} (sees g{v['partner_goal_seat']})", rows))
-
-        w = len(bar)
-        lines = ["   ".join(f"{title:<{w}}" for title, _ in panels)]
-        lines.append("   ".join(bar for _ in panels))
-        for y in range(g):
-            lines.append("   ".join(rows[y] for _, rows in panels))
-        lines.append("   ".join(bar for _ in panels))
-        scores = " ".join(f"{s}:{self.cum_true[s]:+.2f}" for s in self.seats)
-        bump = " | BUMP!" if any(self.bumped.values()) else ""
-        lines.append(f"N={self.n_agents} | Step {self.step_count}/{self.max_steps} | {scores} | VaultKnower:{self.vault_knower}{bump}")
-        return "\n".join(lines)
+        joined = ["   ".join(b[i] for b in blocks) for i in range(len(blocks[0]))]
+        scores = " ".join(f"{s}:{self.rules.cum_true[s]:+.2f}" for s in self.seats)
+        warm = f" | VaultWarm({self.rules.vault_warmth})" if self.rules.vault_warmth > 0 else ""
+        joined.append(f"N={self.n_agents} | Step {self.step_count}/{self.max_steps} | {scores} | VaultKnower:{self.vault_knower}{warm}")
+        return "\n".join(joined)

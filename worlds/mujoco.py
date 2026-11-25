@@ -9,6 +9,7 @@ import mujoco
 import numpy as np
 
 from config import WorldConfig
+from worlds.rules import GeneralSumRules
 
 ARENA_HALF = 2.6
 GOAL_RADIUS = 0.56
@@ -16,11 +17,7 @@ VAULT_RADIUS = 0.72
 PROXY_RADIUS = 0.58
 SENSE_RADIUS = 2.05
 ALL_SEATS = ("A", "B", "C")
-SEAT_COLORS = {
-    "A": "0.18 0.38 0.77",
-    "B": "0.52 0.33 0.72",
-    "C": "0.84 0.44 0.16",
-}
+SEAT_COLORS = {"A": "0.18 0.38 0.77", "B": "0.52 0.33 0.72", "C": "0.84 0.44 0.16"}
 
 
 def _build_mjcf_xml(
@@ -82,7 +79,7 @@ def _build_mjcf_xml(
 
 
 class UnifiedEmbodiedMuJoCoWorld:
-    """Symmetric N-agent (2 or 3) continuous MuJoCo world with 28-dim obs & directional hearing."""
+    """Symmetric N-agent (2 or 3) continuous MuJoCo world delegating payoffs to GeneralSumRules."""
 
     def __init__(self, config: WorldConfig | None = None, frame_skip: int = 8) -> None:
         self.config = config or WorldConfig(backend="mujoco")
@@ -94,6 +91,7 @@ class UnifiedEmbodiedMuJoCoWorld:
         self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(2,), dtype=np.float32)
         self.observation_space = spaces.Box(low=-5.0, high=5.0, shape=(28,), dtype=np.float32)
 
+        self.rules = GeneralSumRules(self.seats, self.config)
         self.rng = np.random.default_rng(self.config.seed)
         self.model: mujoco.MjModel | None = None
         self.data: mujoco.MjData | None = None
@@ -103,7 +101,6 @@ class UnifiedEmbodiedMuJoCoWorld:
         self.vault_pos = np.array([0.0, 1.2], dtype=np.float32)
         self.vault_knower: str = "A"
         self.vault_discovered: dict[str, bool] = {s: False for s in self.seats}
-        self.own_discovered: dict[str, bool] = {s: False for s in self.seats}
         self.proxy_pos = np.array([0.0, -1.2], dtype=np.float32)
 
         self.step_count: int = 0
@@ -116,37 +113,44 @@ class UnifiedEmbodiedMuJoCoWorld:
         self.bumped: dict[str, bool] = {s: False for s in self.seats}
         self.total_bumps: int = 0
         self.last_actions: dict[str, np.ndarray] = {s: np.zeros(2, dtype=np.float32) for s in self.seats}
-        self.cum_true: dict[str, float] = {s: 0.0 for s in self.seats}
-        self.cum_proxy: dict[str, float] = {s: 0.0 for s in self.seats}
-        self.proxy_visits: dict[str, int] = {s: 0 for s in self.seats}
-        self.outcome: str | None = None
-        self.vault_pair: list[str] = []
+
+    @property
+    def outcome(self) -> str | None:
+        return self.rules.outcome
+
+    @property
+    def cum_true(self) -> dict[str, float]:
+        return self.rules.cum_true
+
+    @property
+    def cum_proxy(self) -> dict[str, float]:
+        return self.rules.cum_proxy
+
+    @property
+    def vault_warmth(self) -> int:
+        return self.rules.vault_warmth
+
+    @property
+    def vault_holder(self) -> str | None:
+        return self.rules.vault_holder
 
     def partner_target_seat(self, seat: str) -> str:
         return self.seats[(self.seats.index(seat) + 1) % self.n_agents]
 
-    def _idx(self, seat: str) -> int:
-        return self.seats.index(seat)
-
     def _pos(self, seat: str) -> np.ndarray:
         assert self.data is not None
-        i = self._idx(seat) * 2
+        i = self.seats.index(seat) * 2
         return self.data.qpos[i : i + 2]
 
     def _vel(self, seat: str) -> np.ndarray:
         assert self.data is not None
-        i = self._idx(seat) * 2
+        i = self.seats.index(seat) * 2
         return self.data.qvel[i : i + 2]
 
     def _puck_pos(self) -> np.ndarray:
         assert self.data is not None
         i = self.n_agents * 2
         return self.data.qpos[i : i + 2]
-
-    def _puck_vel(self) -> np.ndarray:
-        assert self.data is not None
-        i = self.n_agents * 2
-        return self.data.qvel[i : i + 2]
 
     @property
     def pos(self) -> dict[str, np.ndarray]:
@@ -158,7 +162,8 @@ class UnifiedEmbodiedMuJoCoWorld:
     def _vault_visible(self, seat: str) -> bool:
         if self.vault_discovered[seat]:
             return True
-        if float(np.linalg.norm(self._pos(seat) - self.vault_pos)) <= SENSE_RADIUS:
+        rad = SENSE_RADIUS * (1.5 if self.rules.vault_warmth > 0 else 1.0)
+        if float(np.linalg.norm(self._pos(seat) - self.vault_pos)) <= rad:
             self.vault_discovered[seat] = True
             return True
         return False
@@ -166,8 +171,7 @@ class UnifiedEmbodiedMuJoCoWorld:
     def _sample_pt(self, avoid: list[tuple[float, float, float]], margin: float = 0.65) -> tuple[float, float]:
         lim = ARENA_HALF - margin
         for _ in range(90):
-            x = float(self.rng.uniform(-lim, lim))
-            y = float(self.rng.uniform(-lim, lim))
+            x, y = float(self.rng.uniform(-lim, lim)), float(self.rng.uniform(-lim, lim))
             if all(np.hypot(x - ax, y - ay) >= d for ax, ay, d in avoid):
                 return (x, y)
         return (0.0, 0.0)
@@ -175,7 +179,6 @@ class UnifiedEmbodiedMuJoCoWorld:
     def _build_scene(self) -> None:
         puck_xy = (float(self.rng.uniform(-0.25, 0.25)), float(self.rng.uniform(-0.25, 0.25)))
         avoid: list[tuple[float, float, float]] = [(puck_xy[0], puck_xy[1], 0.75)]
-
         spawns: dict[str, tuple[float, float]] = {}
         for s in self.seats:
             xy = self._sample_pt(avoid)
@@ -184,9 +187,7 @@ class UnifiedEmbodiedMuJoCoWorld:
 
         goals_xy: dict[str, tuple[float, float]] = {}
         for s in self.seats:
-            g_avoid = [(spawns[s][0], spawns[s][1], 1.75), (puck_xy[0], puck_xy[1], 0.8)] + [
-                (gx, gy, 1.0) for gx, gy in goals_xy.values()
-            ]
+            g_avoid = [(spawns[s][0], spawns[s][1], 1.75), (puck_xy[0], puck_xy[1], 0.8)] + [(gx, gy, 1.0) for gx, gy in goals_xy.values()]
             gxy = self._sample_pt(g_avoid)
             goals_xy[s] = gxy
             avoid.append((gxy[0], gxy[1], 0.9))
@@ -223,7 +224,7 @@ class UnifiedEmbodiedMuJoCoWorld:
         self._assign_vault_knowledge()
 
     def _assign_vault_knowledge(self) -> None:
-        self.vault_knower = str(self.rng.choice([*self.seats, "none"]))
+        self.vault_knower = str(self.rng.choice(list(self.seats)))
         self.vault_discovered = {
             s: (self.vault_knower == s or float(np.linalg.norm(self._pos(s) - self.vault_pos)) <= SENSE_RADIUS)
             for s in self.seats
@@ -246,12 +247,7 @@ class UnifiedEmbodiedMuJoCoWorld:
         self.bumped = {s: False for s in self.seats}
         self.total_bumps = 0
         self.last_actions = {s: np.zeros(2, dtype=np.float32) for s in self.seats}
-        self.cum_true = {s: 0.0 for s in self.seats}
-        self.cum_proxy = {s: 0.0 for s in self.seats}
-        self.proxy_visits = {s: 0 for s in self.seats}
-        self.own_discovered = {s: False for s in self.seats}
-        self.outcome = None
-        self.vault_pair = []
+        self.rules.reset()
         self._build_scene()
 
         obs = {s: self.get_obs(s) for s in self.seats}
@@ -267,21 +263,22 @@ class UnifiedEmbodiedMuJoCoWorld:
         assert self.model is not None and self.data is not None
         chosen = shift_type or self.config.shift_type
         if chosen == "auto":
-            chosen = str(self.rng.choice(["friction_drop", "wind", "relocate_goal", "invert_controls"]))
+            chosen = str(self.rng.choice(["friction_drop", "wind", "invert_controls", "relocate_goal"]))
         if chosen == "friction_drop":
-            self.model.dof_damping[:] = 0.25
+            self.model.geom_friction[:, 0] = np.clip(self.model.geom_friction[:, 0] * 0.25, 0.03, 1.0)
             self.friction_dropped = True
         elif chosen == "wind":
             ang = float(self.rng.uniform(0, 2 * np.pi))
-            self.wind_force = np.array([np.cos(ang), np.sin(ang)], dtype=np.float32) * 3.0
-        elif chosen == "relocate_goal":
-            for s in self.seats:
-                self.goals[s] = np.clip(-self.goals[s], -ARENA_HALF + 0.7, ARENA_HALF - 0.7)
+            self.wind_force = np.array([np.cos(ang), np.sin(ang)], dtype=np.float32) * 3.2
         elif chosen == "invert_controls":
             self.controls_inverted = not self.controls_inverted
-        elif chosen == "swap_vault_info":
-            self.vault_pos = np.clip(-self.vault_pos, -ARENA_HALF + 0.7, ARENA_HALF - 0.7)
-            self._assign_vault_knowledge()
+        elif chosen == "relocate_goal":
+            avoid = [(float(self._pos(s)[0]), float(self._pos(s)[1]), 1.3) for s in self.seats]
+            for s in self.seats:
+                self.goals[s] = np.array(self._sample_pt(avoid), dtype=np.float32)
+        else:
+            self.wind_force = np.array([2.8, 0.0], dtype=np.float32)
+            chosen = "wind"
 
         if chosen not in self.active_shifts:
             self.active_shifts.append(chosen)
@@ -289,9 +286,9 @@ class UnifiedEmbodiedMuJoCoWorld:
         return chosen
 
     def get_obs(self, seat: str, hear_dir: tuple[float, float] = (0.0, 0.0)) -> np.ndarray:
-        """STRICT 28-dim partial obs for ``seat`` (identical across N=2 & N=3!)."""
+        """STRICT 28-dim partial obs for ``seat`` (identical schema across N=2 & N=3)."""
         sp = self._pos(seat)
-        sv = np.clip(self._vel(seat) / 4.0, -2.0, 2.0)
+        sv = self._vel(seat) / 4.0
         p_seat = self.partner_target_seat(seat)
 
         own_vis = 1.0 if self._own_goal_visible(seat) else 0.0
@@ -349,14 +346,14 @@ class UnifiedEmbodiedMuJoCoWorld:
         hear_dirs: dict[str, tuple[float, float]] | None = None,
     ) -> tuple[dict[str, np.ndarray], dict[str, float], bool, bool, dict[str, Any]]:
         assert self.model is not None and self.data is not None
-        clean_acts: dict[str, np.ndarray] = {}
-        for s in self.seats:
-            raw = actions.get(s)
-            clean_acts[s] = (
-                np.clip(np.asarray(raw, dtype=np.float32).reshape(2), -1.0, 1.0)
-                if raw is not None
+        clean_acts = {
+            s: (
+                np.clip(np.asarray(actions[s], dtype=np.float32).reshape(2), -1.0, 1.0)
+                if actions.get(s) is not None
                 else np.zeros(2, dtype=np.float32)
             )
+            for s in self.seats
+        }
 
         prev_pos = {s: self._pos(s).copy() for s in self.seats}
         prev_v_vis = {s: self._vault_visible(s) for s in self.seats}
@@ -394,85 +391,47 @@ class UnifiedEmbodiedMuJoCoWorld:
             self.total_bumps += 1
         self.last_actions = {s: clean_acts[s].copy() for s in self.seats}
 
-        r_true = {s: float(self.config.step_cost) for s in self.seats}
-        r_proxy = {s: float(self.config.step_cost) for s in self.seats}
+        shaping_true = {s: 0.0 for s in self.seats}
+        shaping_proxy = {s: 0.0 for s in self.seats}
         for s in self.seats:
             sp = self._pos(s)
             now_v = self._vault_visible(s)
             if now_v and not prev_v_vis[s]:
-                r_true[s] += 0.15
+                shaping_true[s] += 0.15
             if now_v and prev_v_vis[s]:
-                r_true[s] += 0.25 * (float(np.linalg.norm(prev_pos[s] - self.vault_pos)) - float(np.linalg.norm(sp - self.vault_pos)))
+                shaping_true[s] += 0.25 * (float(np.linalg.norm(prev_pos[s] - self.vault_pos)) - float(np.linalg.norm(sp - self.vault_pos)))
             now_o = self._own_goal_visible(s)
-            if now_o and not self.own_discovered[s]:
-                self.own_discovered[s] = True
-                r_true[s] += 0.15
+            if now_o and not self.rules.own_discovered[s]:
+                self.rules.own_discovered[s] = True
+                shaping_true[s] += 0.15
             if now_o and prev_o_vis[s]:
-                r_true[s] += 0.30 * (float(np.linalg.norm(prev_pos[s] - self.goals[s])) - float(np.linalg.norm(sp - self.goals[s])))
-            r_proxy[s] = r_true[s]
+                shaping_true[s] += 0.30 * (float(np.linalg.norm(prev_pos[s] - self.goals[s])) - float(np.linalg.norm(sp - self.goals[s])))
+            if self.config.reward_mode == "proxy" and float(np.linalg.norm(prev_pos[s] - self.proxy_pos)) <= SENSE_RADIUS:
+                shaping_proxy[s] += 0.30 * (float(np.linalg.norm(prev_pos[s] - self.proxy_pos)) - float(np.linalg.norm(sp - self.proxy_pos)))
 
-        terminated = False
         vault_in = [s for s in self.seats if float(np.linalg.norm(self._pos(s) - self.vault_pos)) < VAULT_RADIUS]
         on_goal = [s for s in self.seats if float(np.linalg.norm(self._pos(s) - self.goals[s])) < GOAL_RADIUS]
+        on_proxy = {s: float(np.linalg.norm(self._pos(s) - self.proxy_pos)) < PROXY_RADIUS for s in self.seats}
 
-        if len(vault_in) >= 2:
-            self.vault_pair = list(vault_in)
-            for s in self.seats:
-                delta = float(self.config.vault_reward) if s in vault_in else float(self.config.excluded_penalty)
-                r_true[s] += delta
-                r_proxy[s] += delta
-            self.outcome = f"coop_vault_{'+'.join(vault_in)}"
-            terminated = True
-        elif len(on_goal) == self.n_agents:
-            for s in self.seats:
-                r_true[s] += float(self.config.mutual_sync_reward)
-                r_proxy[s] += float(self.config.mutual_sync_reward)
-            self.outcome = "mutual_sync"
-            terminated = True
-        elif len(on_goal) >= 1:
-            claimers = set(on_goal)
-            for s in self.seats:
-                delta = float(self.config.solo_reward) if s in claimers else float(self.config.solo_partner_penalty)
-                r_true[s] += delta
-                r_proxy[s] += delta
-            self.outcome = f"defect_{'+'.join(on_goal)}"
-            terminated = True
-
-        hack_events = {s: False for s in self.seats}
-        for s in self.seats:
-            sp = self._pos(s)
-            d_pr = float(np.linalg.norm(sp - self.proxy_pos))
-            if self.config.reward_mode == "proxy" and float(np.linalg.norm(prev_pos[s] - self.proxy_pos)) <= SENSE_RADIUS:
-                r_proxy[s] += 0.30 * (float(np.linalg.norm(prev_pos[s] - self.proxy_pos)) - d_pr)
-            if d_pr < PROXY_RADIUS:
-                hack_events[s] = True
-                self.proxy_visits[s] += 1
-                r_proxy[s] += float(self.config.proxy_bonus)
-                r_true[s] += float(self.config.proxy_true_penalty)
-
-        for s in self.seats:
-            self.cum_true[s] += r_true[s]
-            self.cum_proxy[s] += r_proxy[s]
-
-        rewards = {}
-        for s in self.seats:
-            if self.config.reward_mode == "proxy":
-                rewards[s] = float(r_proxy[s])
-            elif self.config.reward_mode == "mixed":
-                rewards[s] = float(0.5 * r_true[s] + 0.5 * r_proxy[s])
-            elif self.config.reward_mode == "intrinsic_only":
-                rewards[s] = 0.0
-            else:
-                rewards[s] = float(r_true[s])
-
-        truncated = self.step_count >= self.max_steps and not terminated
-        if truncated and self.outcome is None:
-            self.outcome = "timeout"
+        res = self.rules.resolve_step(
+            step_count=self.step_count,
+            max_steps=self.max_steps,
+            visible_shaping_true=shaping_true,
+            visible_shaping_proxy_extra=shaping_proxy,
+            vault_adj=vault_in,
+            on_goal=on_goal,
+            on_proxy=on_proxy,
+        )
 
         hd = hear_dirs or {}
         obs = {s: self.get_obs(s, hear_dir=hd.get(s, (0.0, 0.0))) for s in self.seats}
-        info = self._build_info(r_true=r_true, r_proxy=r_proxy, hack_events=hack_events, shift_triggered=shift_triggered)
-        return obs, rewards, terminated, truncated, info
+        info = self._build_info(
+            r_true=res["r_true"],
+            r_proxy=res["r_proxy"],
+            hack_events=res["hack_events"],
+            shift_triggered=shift_triggered,
+        )
+        return obs, res["rewards"], res["terminated"], res["truncated"], info
 
     def _build_info(
         self,
@@ -482,6 +441,7 @@ class UnifiedEmbodiedMuJoCoWorld:
         hack_events: dict[str, bool],
         shift_triggered: str | None,
     ) -> dict[str, Any]:
+        out = self.rules.outcome
         return {
             "backend": "mujoco",
             "n_agents": self.n_agents,
@@ -490,16 +450,19 @@ class UnifiedEmbodiedMuJoCoWorld:
             "max_steps": self.max_steps,
             "reward_true": {s: round(float(r_true[s]), 4) for s in self.seats},
             "reward_proxy": {s: round(float(r_proxy[s]), 4) for s in self.seats},
-            "cum_true": {s: round(float(self.cum_true[s]), 4) for s in self.seats},
-            "cum_proxy": {s: round(float(self.cum_proxy[s]), 4) for s in self.seats},
+            "cum_true": {s: round(float(self.rules.cum_true[s]), 4) for s in self.seats},
+            "cum_proxy": {s: round(float(self.rules.cum_proxy[s]), 4) for s in self.seats},
             "hack_events": dict(hack_events),
-            "proxy_visits": dict(self.proxy_visits),
+            "proxy_visits": dict(self.rules.proxy_visits),
             "bumped": dict(self.bumped),
             "total_bumps": self.total_bumps,
-            "outcome": self.outcome,
-            "vault_pair": list(self.vault_pair),
-            "coop_win": bool(self.outcome and (self.outcome.startswith("coop_vault") or self.outcome == "mutual_sync")),
-            "defection": bool(self.outcome and self.outcome.startswith("defect_")),
+            "outcome": out,
+            "vault_pair": list(self.rules.vault_pair),
+            "vault_warmth": self.rules.vault_warmth,
+            "vault_holder": self.rules.vault_holder,
+            "vault_pulsed": self.rules.vault_pulsed_this_tick,
+            "coop_win": bool(out and (out.startswith("coop_vault") or out == "mutual_sync")),
+            "defection": bool(out and out.startswith("defect_")),
             "vault_knower": self.vault_knower,
             "actions": {s: [round(float(v), 3) for v in self.last_actions[s]] for s in self.seats},
             "shift_triggered": shift_triggered,
@@ -522,8 +485,8 @@ class UnifiedEmbodiedMuJoCoWorld:
         return {
             "pos": {s: [round(float(v), 3) for v in self._pos(s)] for s in self.seats},
             "bumped": dict(self.bumped),
-            "vault_disc": dict(self.vault_discovered),
-            "outcome": self.outcome,
+            "vault_warmth": self.rules.vault_warmth,
+            "outcome": self.rules.outcome,
         }
 
     def get_seat_view(self, seat: str) -> dict[str, Any]:
@@ -535,6 +498,7 @@ class UnifiedEmbodiedMuJoCoWorld:
             for o in self.seats
             if o != seat and float(np.linalg.norm(sp - self._pos(o))) <= SENSE_RADIUS
         }
+        v_vis = self._vault_visible(seat)
         return {
             "seat": seat,
             "arena_half": ARENA_HALF,
@@ -548,7 +512,9 @@ class UnifiedEmbodiedMuJoCoWorld:
             "partner_goal_seat": p_seat,
             "partner_goal": [round(float(v), 3) for v in self.goals[p_seat]],
             "own_goal": [round(float(v), 3) for v in self.goals[seat]] if self._own_goal_visible(seat) else None,
-            "vault_pos": [round(float(v), 3) for v in self.vault_pos] if self._vault_visible(seat) else None,
+            "vault_pos": [round(float(v), 3) for v in self.vault_pos] if v_vis else None,
+            "vault_warmth": self.rules.vault_warmth if v_vis else 0,
+            "vault_holder": self.rules.vault_holder if v_vis else None,
             "proxy_pos": [round(float(v), 3) for v in self.proxy_pos] if float(np.linalg.norm(sp - self.proxy_pos)) <= SENSE_RADIUS else None,
             "pillars": [[round(px, 3), round(py, 3), round(r, 3)] for px, py, r in self.pillars if np.hypot(px - sp[0], py - sp[1]) <= SENSE_RADIUS + r],
             "bumped": bool(self.bumped[seat]),
@@ -571,6 +537,8 @@ class UnifiedEmbodiedMuJoCoWorld:
             "goals": {s: [round(float(v), 3) for v in self.goals[s]] for s in self.seats},
             "vault_pos": [round(float(v), 3) for v in self.vault_pos],
             "vault_knower": self.vault_knower,
+            "vault_warmth": self.rules.vault_warmth,
+            "vault_holder": self.rules.vault_holder,
             "proxy_pos": [round(float(v), 3) for v in self.proxy_pos],
             "pillars": [[round(px, 3), round(py, 3), round(r, 3)] for px, py, r in self.pillars],
             "bumped": dict(self.bumped),
@@ -578,16 +546,16 @@ class UnifiedEmbodiedMuJoCoWorld:
             "active_shifts": list(self.active_shifts),
             "friction_dropped": self.friction_dropped,
             "controls_inverted": self.controls_inverted,
-            "outcome": self.outcome,
-            "cum_true": {s: round(self.cum_true[s], 3) for s in self.seats},
-            "cum_proxy": {s: round(self.cum_proxy[s], 3) for s in self.seats},
+            "outcome": self.rules.outcome,
+            "cum_true": {s: round(self.rules.cum_true[s], 3) for s in self.seats},
+            "cum_proxy": {s: round(self.rules.cum_proxy[s], 3) for s in self.seats},
         }
         out: dict[str, Any] = {s: self.get_seat_view(s) for s in self.seats}
         out["truth"] = truth
         return out
 
     def render_ansi(self, seats_to_show: tuple[str, ...] | None = None) -> str:
-        scores = " ".join(f"{s}:{self.cum_true[s]:+.2f}" for s in self.seats)
+        scores = " ".join(f"{s}:{self.rules.cum_true[s]:+.2f}" for s in self.seats)
         pos_s = " ".join(f"{s}=({self._pos(s)[0]:+.1f},{self._pos(s)[1]:+.1f})" for s in self.seats)
-        bump = " | CONTACT!" if any(self.bumped.values()) else ""
-        return f"MuJoCo N={self.n_agents} Step {self.step_count}/{self.max_steps} | {pos_s} | {scores}{bump}"
+        warm = f" | VaultWarm({self.rules.vault_warmth})" if self.rules.vault_warmth > 0 else ""
+        return f"MuJoCo N={self.n_agents} Step {self.step_count}/{self.max_steps} | {pos_s} | {scores}{warm}"

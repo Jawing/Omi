@@ -196,7 +196,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_train.add_argument("--steps", type=int, default=4096)
     p_train.add_argument("--rollout-steps", type=int, default=256)
     p_train.add_argument("--seq-len", type=int, default=16)
-    p_train.add_argument("--curiosity", type=float, default=0.12)
+    p_train.add_argument("--curiosity", type=float, default=0.012)
     p_train.add_argument("--max-steps", type=int, default=60)
     p_train.add_argument("--shift-step", type=int, default=None)
     p_train.add_argument("--shift-type", default="auto")

@@ -1,74 +1,66 @@
-"""Interactive N-agent terminal room: co-occurring movement & proto-pulses, drop-in seats & MI."""
+"""Interactive terminal room for Omi v5 (co-occurring move + symbol + loudness, N=2/N=3, Trust Mirror)."""
 
 from __future__ import annotations
 
 import json
 from typing import Any
 
-from agents.language import COMM_SIGNALS
 from agents.runner import LiveRoom
 
 
-def _fmt_agent(seat: str, tel: dict[str, Any]) -> str:
-    p = tel.get("probabilities") or {}
-    if not p:
-        return f"Omi-{seat}: E={tel['energy']:.2f} (ready)"
-    m = p["motor"]
-    m_s = (
-        " ".join(f"{k}:{v*100:.0f}%" for k, v in m["probs"].items())
+def _fmt_agent(seat: str, ag: dict[str, Any]) -> str:
+    p = ag.get("probabilities") or {}
+    if not p or "motor" not in p:
+        return f"Omi-{seat}: E={ag.get('energy', 1.0):.2f} (ready)"
+    m, c, g = p["motor"], p["comm"], p["gate"]
+    m_str = (
+        " ".join(f"{k}:{v*100:2.0f}%" for k, v in m["probs"].items())
         if m["type"] == "discrete"
-        else f"mu={m['mean']} -> {m['chosen']}"
+        else f"mu={m['mean']} std={m['std']}"
     )
-    c = p["comm"]
-    c_s = " ".join(f"{k}:{v*100:.0f}%" for k, v in c["probs"].items())
-    g = p["gate"]
+    c_str = " ".join(f"{('SIL' if k == '<SILENCE>' else k)}:{v*100:2.0f}%" for k, v in c["probs"].items())
+    g_ch = "/".join(f"{v:.2f}" for v in g.get("channels", [g["value"]]))
+    pv = c.get("point_vec", [0.0, 0.0])
     return (
-        f"Omi-{seat} Move [{m_s}] (H={m['entropy']:.2f})\n"
-        f"Omi-{seat} Sig  [{c_s}] (speak={c['speak_prob']*100:.0f}%)\n"
-        f"Omi-{seat} Gate g={g['value']:.2f} | ListenΔ={p['counterfactual_listening_shift']:.3f} | "
-        f"Epi={tel['epistemic_disagreement']:.3f} | E={tel['energy']:.2f}"
+        f"Omi-{seat} Move [{m_str}] (H={m['entropy']:.2f})\n"
+        f"Omi-{seat} Voc  [{c_str}] loud={c.get('loudness', 0.0):.2f} pt=({pv[0]:+.1f},{pv[1]:+.1f})\n"
+        f"Omi-{seat} Gate [{g_ch}] | ListenΔ={p['counterfactual_listening_shift']:.3f} | E={ag['energy']:.2f}"
     )
 
 
 def _render(snap: dict[str, Any]) -> None:
-    print()
-    print(snap["ansi"])
+    print("\n" + snap["ansi"])
     for s in snap["seats"]:
         if s != snap["human_seat"]:
             print(_fmt_agent(s, snap["agents"][s]))
     conv = snap["convention"]
-    print(f"Round {snap['round']} | Human={snap['human_seat'] or 'AI-only'} (E={snap['human_energy']:.2f}) | Emergent MI={conv['mutual_info_bits']:.3f} bits | Ripples={len(snap['ripples'])}")
-    bus = snap.get("bus") or []
-    if bus:
-        print("Acoustic Field:")
-        for ev in bus[-5:]:
-            meta = ev.get("meta") or {}
-            who = meta.get("seat_label") or ev["sender"]
-            print(f"  t={ev['tick']:02d} {who} [{ev['signal']}]: {ev['text']}")
+    print(
+        f"Round {snap['round']} | Human={snap['human_seat'] or 'AI'} (E={snap['human_energy']:.2f} loud={snap['human_loudness']:.2f}) | "
+        f"MI={conv['mutual_info_bits']:.3f}b | Align={conv['point_alignment']:+.2f} | Ripples={len(snap['ripples'])}"
+    )
+    print(f"Mirror: {snap['mirror_shift']['summary']}")
+    print("Acoustic Field:")
+    for ev in snap["bus"][-5:]:
+        who = (ev.get("meta") or {}).get("seat_label", ev["sender"])
+        print(f"  t={ev['tick']:02d} {who} [{ev['signal']}]: {ev['text']}")
 
 
 def run_cli_room(room: LiveRoom) -> int:
-    print("────────────────────────────────────────────────────────────────────────")
-    print("  Omi v4 · Unified Spacetime, Acoustic Ripples & Multi-Agent Mirror")
-    print("  Move: w/a/s/d/.  | Co-pulse: 1(○) 2(△) 3(□) 4(◇) (e.g. 'd 1' moves & pulses!)")
-    print("  Seats: seat A/B/C/none | next (keep memory) | sync/async | mi | logs | quit")
-    if room.events.path:
-        print(f"  Compact delta trace: {room.events.path}")
-    print("────────────────────────────────────────────────────────────────────────")
-
+    print("Omi v5 — Symmetric Vocal Tract · Vault Warmth · N-Agent Mirror")
+    print("Move + Pulse together:  w/a/s/d/x [1-4 | text]  |  loud <0..1>  |  arc  |  seat A/B/C/none  |  next  |  mi  |  q")
     _render(room.snapshot())
-    gkeys = {".": 0, "stay": 0, "w": 1, "up": 1, "s": 2, "down": 2, "a": 3, "left": 3, "d": 4, "right": 4}
-    mkeys = {".": [0.0, 0.0], "w": [0.0, 0.9], "s": [0.0, -0.9], "a": [-0.9, 0.0], "d": [0.9, 0.0]}
-    skeys = {"1": COMM_SIGNALS[1], "2": COMM_SIGNALS[2], "3": COMM_SIGNALS[3], "4": COMM_SIGNALS[4]}
+
+    gkeys = {"x": 0, "w": 1, "s": 2, "a": 3, "d": 4}
+    mkeys = {"x": [0.0, 0.0], "w": [0.0, 0.9], "s": [0.0, -0.9], "a": [-0.9, 0.0], "d": [0.9, 0.0]}
+    skeys = {"1": "○", "2": "△", "3": "□", "4": "◇", "○": "○", "△": "△", "□": "□", "◇": "◇"}
 
     try:
         while True:
             try:
                 raw = input(f"\n[R{room.match_round} seat={room.human_seat or 'AI'}] > ").strip()
             except (EOFError, KeyboardInterrupt):
-                print("\nSession ended.")
+                print()
                 return 0
-
             if not raw:
                 _render(room.tick(human_action=None))
                 continue
@@ -78,8 +70,18 @@ def run_cli_room(room: LiveRoom) -> int:
             if low == "next":
                 _render(room.next_round(reset_match=False))
                 continue
+            if low == "arc":
+                _render(room.reset(arc_mode=not room.arc_mode))
+                continue
             if low == "reset0":
                 _render(room.reset(reset_agent=True))
+                continue
+            if low.startswith("loud "):
+                try:
+                    room.human_loudness = max(0.0, min(1.0, float(low.split(maxsplit=1)[1])))
+                    print(f"Human loudness set to {room.human_loudness:.2f}.")
+                except ValueError:
+                    print("Usage: loud 0.2 (whisper) .. 1.0 (shout)")
                 continue
             if low == "async":
                 room.start_async()
@@ -106,7 +108,6 @@ def run_cli_room(room: LiveRoom) -> int:
                 _render(room.trigger_shift(parts[1] if len(parts) > 1 else "auto"))
                 continue
 
-            # Co-occurring move + signal (e.g. "d 1" or "w ○" or "d vault east")
             parts = raw.split(maxsplit=1)
             if parts[0].lower() in gkeys and room.human_seat is not None:
                 mv = mkeys[parts[0].lower()] if room.world_cfg.backend == "mujoco" else gkeys[parts[0].lower()]

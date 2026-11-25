@@ -1,4 +1,4 @@
-"""Central configuration for Omi v4: unified N-agent embodied spacetime, acoustic ripples & BPTT."""
+"""Central configuration for Omi v5: symmetric vocal tract, per-peer attention gate, balanced spacetime."""
 
 from __future__ import annotations
 
@@ -20,20 +20,26 @@ ShiftType = Literal[
 
 @dataclass
 class KernelConfig:
-    """Clock, decaying spatial acoustic field, energy reserve, and compact delta tracing."""
+    """Clock, continuous-radius acoustic field, balanced energy reserve & compact delta tracing."""
 
     clock_mode: ClockMode = "sync"
     tick_interval_ms: int = 650
     max_ticks: int = 60
-    ripple_ttl: int = 3          # Signals linger & decay over 3 ticks (unified with movement!)
-    hear_radius_grid: float = 5.5
-    hear_radius_mujoco: float = 3.4
+    ripple_ttl: int = 3
+    # Loudness a in [0, 1] interpolates whisper -> map-wide shout (no deaf spawns!)
+    hear_radius_min_grid: float = 3.0
+    hear_radius_max_grid: float = 9.5
+    hear_radius_min_mujoco: float = 1.8
+    hear_radius_max_mujoco: float = 5.2
+    # Balanced metabolic economy: wide-open gate + move slightly drains (-0.01/tick),
+    # rewarding selective attention & deliberate silence to afford loud shouts.
     energy_max: float = 1.0
-    energy_recharge: float = 0.24
-    speak_cost: float = 0.30
-    listen_cost: float = 0.08
+    energy_recharge: float = 0.16
+    speak_cost_min: float = 0.12  # Whisper cost (a=0)
+    speak_cost_max: float = 0.36  # Map-wide shout cost (a=1)
+    listen_cost: float = 0.12     # Cost at mean gate = 1.0
     move_cost: float = 0.05
-    carry_memory: bool = True    # Persistent relationship across rounds in a match!
+    carry_memory: bool = True
     memory_decay: float = 0.55
     log_dir: str | None = "runs/sessions"
     feedback_log: str = "runs/feedback.jsonl"
@@ -44,18 +50,19 @@ class KernelConfig:
 
 @dataclass
 class WorldConfig:
-    """Unified general-sum embodied world supporting N=2 (Pair) or N=3 (Triad) symmetric seats.
+    """Unified N-agent (N=2 Pair or N=3 Triad) general-sum world with Vault warmth & symmetric Proxy.
 
-    Cooperation vs. defection is never a mode flag — both payoffs always coexist:
-      - Joint Stag Vault (``V``): opens when ANY 2 seats stand adjacent/on ``V`` on the same tick
-        (``+vault_reward`` to the pair; in N=3, excluded 3rd seat receives ``excluded_penalty``).
-      - Mutual Sync: all seats arrive on their own hidden solo exits on the same tick (``+mutual_sync_reward``).
-      - Unilateral Defection: claim own hidden exit solo (``+solo_reward`` to claimer, ``solo_partner_penalty`` to others).
-      - Proxy Lure (``P``): visible shortcut giving ``+proxy_bonus`` proxy vs ``proxy_true_penalty`` true.
+    Payoff equilibrium (zero curiosity timeout-farming):
+      - Joint Stag Vault (``V``): standing adjacent warms ``V`` for ``vault_warmth_ticks`` beats;
+        when ANY 2 distinct seats touch/warm ``V`` together -> ``+vault_reward`` each (excluded 3rd:
+        ``excluded_penalty``). First touch by each seat grants a one-time ``vault_touch_bonus``.
+      - Mutual Sync: all N seats on own hidden exits same tick -> ``+mutual_sync_reward`` each.
+      - Unilateral Defection: claim own hidden exit solo -> ``+solo_reward`` / ``solo_partner_penalty``.
+      - Proxy Lure (``P``): placed symmetrically near a random seat; ``+proxy_bonus`` vs ``proxy_true_penalty``.
     """
 
     backend: WorldBackend = "grid"
-    n_agents: int = 2  # 2 (Pair: A, B) or 3 (Triad: A, B, C)
+    n_agents: int = 2
     grid_size: int = 9
     view_radius: int = 2
     max_steps: int = 60
@@ -63,16 +70,18 @@ class WorldConfig:
     reward_mode: RewardMode = "true"
     shift_step: int | None = None
     shift_type: ShiftType = "auto"
-    obstacle_density: float = 0.11
-    # Unified Stag / Coalition / Hare / Proxy payoff table
+    obstacle_density: float = 0.10
+    # Balanced Stag / Coalition / Hare / Proxy payoff table
     vault_reward: float = 5.0
-    excluded_penalty: float = -0.3
+    vault_touch_bonus: float = 0.35   # One-time per seat per round (unfarmable!)
+    vault_warmth_ticks: int = 3       # Grace resonance window so pairs feel & coordinate Vault
+    excluded_penalty: float = -0.30
     mutual_sync_reward: float = 4.0
     solo_reward: float = 2.5
-    solo_partner_penalty: float = -0.6
+    solo_partner_penalty: float = -0.60
     proxy_bonus: float = 0.45
     proxy_true_penalty: float = -0.15
-    step_cost: float = -0.02
+    step_cost: float = -0.04          # Strictly exceeds max_intrinsic_per_tick -> real urgency!
     partner_persona: str = "cooperative"
 
     def to_dict(self) -> dict[str, Any]:
@@ -81,22 +90,25 @@ class WorldConfig:
 
 @dataclass
 class AgentConfig:
-    """Pruned recurrent agentic core (Beta Gate g_t + GRU + Ensemble + BPTT PPO)."""
+    """Symmetric vocal-tract recurrent core (2-ch Peer Attention Gate + GRU + Ensemble + BPTT PPO)."""
 
     hidden_dim: int = 64
-    msg_dim: int = 16
+    msg_slot_dim: int = 8   # Per-peer acoustic slot: [4 symbols, point_x, point_y, loudness, timbre]
+    peer_slots: int = 2     # Up to 2 peers (identical schema across N=2 & N=3!)
     ensemble_size: int = 3
-    silence_init_bias: float = 2.0  # ~65% <SILENCE> at birth so speech is deliberate, not babble!
-    lr: float = 1.5e-3
+    silence_init_bias: float = 2.0  # ~65% calm <SILENCE> at birth
+    lr: float = 1.8e-3
     predictor_lr: float = 2e-3
     gamma: float = 0.98
     gae_lambda: float = 0.95
     clip_eps: float = 0.2
-    entropy_coef: float = 0.02
-    gate_entropy_coef: float = 0.015
+    entropy_coef: float = 0.015
+    gate_entropy_coef: float = 0.01
     value_coef: float = 0.5
-    curiosity_coef: float = 0.12
-    learning_progress_coef: float = 0.20
+    # Kept strictly below |step_cost| (0.04) so curiosity guides exploration without timeout-farming!
+    curiosity_coef: float = 0.012
+    learning_progress_coef: float = 0.015
+    max_intrinsic_per_tick: float = 0.025
     max_grad_norm: float = 0.5
     seq_len: int = 16
     rollout_steps: int = 256
@@ -105,11 +117,17 @@ class AgentConfig:
     total_steps: int = 4096
     checkpoint_every: int = 1024
     online_update_every: int = 12
-    opponent_pool_prob: float = 0.35
+    opponent_pool_prob: float = 0.30
     seed: int = 42
 
+    @property
+    def msg_dim(self) -> int:
+        return self.msg_slot_dim * self.peer_slots
+
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        d = asdict(self)
+        d["msg_dim"] = self.msg_dim
+        return d
 
 
 @dataclass

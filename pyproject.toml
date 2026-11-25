@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "omi-ai"
-version = "0.4.0"
-description = "Unified N-agent general-sum embodied spatial-ripple communication, self-play, and emergent agency playground."
+version = "0.5.0"
+description = "Symmetric N-agent general-sum embodied communication with continuous vocal tract, per-peer attention gate, Vault resonance, and BPTT self-play."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

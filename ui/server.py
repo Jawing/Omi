@@ -1,4 +1,4 @@
-"""Flask API for Omi v4: N-agent unified spacetime, co-occurring ripples, drop-in seats & emergent mirror."""
+"""Flask API for Omi v5: symmetric vocal tract (symbol + point_vec + loudness), 5-Stage Arc & Trust Mirror."""
 
 from __future__ import annotations
 
@@ -61,13 +61,11 @@ def create_app(
     @app.get("/api/logs")
     def get_logs() -> Any:
         try:
-            n = int(request.args.get("n", 30))
+            n = max(1, min(int(request.args.get("n", 30)), 200))
         except ValueError:
             n = 30
-        n = max(1, min(n, 200))
         flt = request.args.get("filter", "all")
-        snap = room.snapshot()
-        return jsonify({"debug": snap["debug"], "events": room.tail_events(n, event_filter=flt)})
+        return jsonify({"debug": room.snapshot()["debug"], "events": room.tail_events(n, event_filter=flt)})
 
     @app.post("/api/reset")
     def post_reset() -> Any:
@@ -75,9 +73,11 @@ def create_app(
         kw: dict[str, Any] = {
             "backend": b.get("backend"),
             "n_agents": b.get("n_agents"),
+            "grid_size": b.get("grid_size"),
             "reward_mode": b.get("reward_mode"),
             "seed": b.get("seed"),
             "reset_agent": bool(b.get("reset_agent", False)),
+            "arc_mode": b.get("arc_mode"),
         }
         if "human_seat" in b:
             kw["human_seat"] = b["human_seat"]
@@ -86,7 +86,7 @@ def create_app(
     @app.post("/api/next_round")
     def post_next_round() -> Any:
         b = request.get_json(silent=True) or {}
-        return jsonify(room.next_round(reset_match=bool(b.get("reset_match", False))))
+        return jsonify(room.next_round(reset_match=bool(b.get("reset_match", False)), arc_mode=b.get("arc_mode")))
 
     @app.post("/api/seat")
     def post_seat() -> Any:
@@ -96,7 +96,6 @@ def create_app(
 
     @app.post("/api/step")
     def post_step() -> Any:
-        """Advance one unified beat: co-occurring move + optional signal / text / tile ping."""
         b = request.get_json(silent=True) or {}
         return jsonify(
             room.tick(
@@ -104,18 +103,21 @@ def create_app(
                 human_signal=b.get("signal"),
                 human_text=b.get("text"),
                 human_ping=b.get("ping_xy"),
+                human_point=b.get("point_vec"),
+                human_loudness=b.get("loudness"),
             )
         )
 
     @app.post("/api/signal")
     def post_signal() -> Any:
-        """Queue or immediately radiate a neutral pulse (○ △ □ ◇), tile ping, or free-text ripple."""
         b = request.get_json(silent=True) or {}
         return jsonify(
             room.queue_human_signal(
                 text=str(b.get("text", "")),
                 signal=b.get("signal"),
                 ping_xy=b.get("ping_xy"),
+                point_vec=b.get("point_vec"),
+                loudness=b.get("loudness"),
                 emit_immediately=bool(b.get("emit_immediately", False)),
             )
         )
@@ -149,6 +151,8 @@ def create_app(
             room.online_learn = bool(b["online_learn"])
         if "human_muted" in b:
             room.human_muted = bool(b["human_muted"])
+        if "human_loudness" in b:
+            room.human_loudness = max(0.0, min(1.0, float(b["human_loudness"])))
         if "carry_memory" in b:
             room.kernel_cfg.carry_memory = bool(b["carry_memory"])
         return jsonify(room.snapshot())
@@ -156,7 +160,7 @@ def create_app(
     @app.post("/api/train")
     def post_train() -> Any:
         b = request.get_json(silent=True) or {}
-        steps = max(256, min(int(b.get("steps", 1024)), 8192))
+        steps = max(256, min(int(b.get("steps", 2048)), 8192))
         mode = str(b.get("mode", "self_play"))
         return jsonify(room.quick_train(steps=steps, mode=mode, reward_mode=b.get("reward_mode")))
 

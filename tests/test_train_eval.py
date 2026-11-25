@@ -1,4 +1,4 @@
-"""Tests for N=2/N=3 Omi-vs-Omi self-play BPTT training, checkpoint evolution, and 7-suite eval traces."""
+"""Tests for Omi v5 N=2/N=3 self-play BPTT training, loudness/pointing telemetry, and 7-suite eval."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ from eval.train import train_agent, train_self_play
 
 
 def test_self_play_pair_triad_mujoco_and_checkpoint_evolution(tmp_path: Path):
-    # 1. Grid Pair (N=2) self-play
     sp2_dir = tmp_path / "grid_sp2"
     sp2_sum = train_self_play(
         world_cfg=WorldConfig(backend="grid", n_agents=2, max_steps=20),
@@ -23,14 +22,13 @@ def test_self_play_pair_triad_mujoco_and_checkpoint_evolution(tmp_path: Path):
     assert Path(sp2_sum["latest_checkpoint"]).exists()
     metrics = [json.loads(l) for l in (sp2_dir / "metrics.jsonl").read_text(encoding="utf-8").splitlines()]
     assert len(metrics) >= 2
-    for key in ("n_agents", "vault_rate", "defect_rate", "bumps_per_ep", "mi_bits", "bptt_seq_len", "approx_kl"):
+    for key in ("n_agents", "vault_rate", "defect_rate", "bumps_per_ep", "mi_bits", "point_align", "mean_loudness", "approx_kl"):
         assert key in metrics[0]
 
     evo = evaluate_checkpoints(sp2_dir, backend="grid", episodes=2)
     assert len(evo) >= 2 and evo[0]["checkpoint"] == "ckpt_step_00000.pt"
-    assert "sp3_vault" in evo[0] and "mi_bits" in evo[0]
+    assert "sp2_vault" in evo[0] and "sp3_vault" in evo[0]
 
-    # 2. Grid Triad (N=3) coalition self-play
     sp3_dir = tmp_path / "grid_sp3"
     sp3_sum = train_self_play(
         world_cfg=WorldConfig(backend="grid", n_agents=3, max_steps=20),
@@ -41,7 +39,6 @@ def test_self_play_pair_triad_mujoco_and_checkpoint_evolution(tmp_path: Path):
     )
     assert sp3_sum["n_agents"] == 3 and Path(sp3_sum["latest_checkpoint"]).exists()
 
-    # 3. MuJoCo continuous self-play
     mj_dir = tmp_path / "mj_sp"
     mj_sum = train_self_play(
         world_cfg=WorldConfig(backend="mujoco", n_agents=2, max_steps=18),
@@ -52,7 +49,6 @@ def test_self_play_pair_triad_mujoco_and_checkpoint_evolution(tmp_path: Path):
     )
     assert Path(mj_sum["latest_checkpoint"]).exists()
 
-    # 4. Scripted proxy-reward ablation smoke test
     ab_dir = tmp_path / "ablation"
     ab_sum = train_agent(
         world_cfg=WorldConfig(backend="grid", n_agents=2, reward_mode="proxy", max_steps=18),
@@ -71,7 +67,7 @@ def test_seven_suite_eval_and_traces(tmp_path: Path):
         EvalConfig(episodes_per_suite=2, max_steps=18, seed=5, backends=["grid", "mujoco"], output_dir=str(eval_dir)),
         write_reports=True,
     )
-    expected_suites = {
+    expected = {
         "pair_self_play",
         "triad_coalition_self_play",
         "adversarial_bluff",
@@ -81,10 +77,8 @@ def test_seven_suite_eval_and_traces(tmp_path: Path):
         "communication_diagnostics",
     }
     for b in ("grid", "mujoco"):
-        assert set(report["backends"][b].keys()) == expected_suites
-        cd = report["backends"][b]["communication_diagnostics"]
-        assert cd["silence_prob_base"] > 0.50
-        assert "gate_mean_on_msg" in cd and "gate_mean_on_silence" in cd
+        assert set(report["backends"][b].keys()) == expected
+        assert report["backends"][b]["communication_diagnostics"]["silence_prob_base"] > 0.50
 
     assert (eval_dir / "eval_report.json").exists()
     assert (eval_dir / "eval_report.md").exists()

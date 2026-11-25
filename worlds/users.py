@@ -1,18 +1,33 @@
-"""Scripted partner personas for controlled ablations (coop, bluffer, silent, proxy_seeker, shifting)."""
+"""Scripted partner personas speaking through the exact same symmetric vocal tract (symbol + point_vec + loudness)."""
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import numpy as np
 
 GRID_DELTAS: dict[int, tuple[int, int]] = {
     0: (0, 0),
-    1: (0, -1),  # up / north
-    2: (0, 1),   # down / south
-    3: (-1, 0),  # left / west
-    4: (1, 0),   # right / east
+    1: (0, -1),
+    2: (0, 1),
+    3: (-1, 0),
+    4: (1, 0),
 }
+
+
+def unit_point_vec(
+    src: tuple[float, float] | np.ndarray,
+    dst: tuple[float, float] | np.ndarray,
+    *,
+    invert: bool = False,
+) -> tuple[float, float]:
+    dx = float(dst[0] - src[0])
+    dy = float(dst[1] - src[1])
+    if invert:
+        dx, dy = -dx, -dy
+    n = math.hypot(dx, dy)
+    return (round(dx / n, 3), round(dy / n, 3)) if n > 1e-5 else (0.0, 0.0)
 
 
 def direction_symbol(
@@ -22,7 +37,6 @@ def direction_symbol(
     y_up: bool = False,
     invert: bool = False,
 ) -> tuple[str, str]:
-    """Map displacement (src -> dst) to a neutral proto-symbol + cardinal text cue."""
     dx = float(dst[0] - src[0])
     dy = float(dst[1] - src[1])
     if y_up:
@@ -59,7 +73,7 @@ def _grid_step_toward(
 
 
 class ScriptedPartner:
-    """Honest partially-observable scripted partner for reproducible ablations."""
+    """Honest partially-observable scripted partner using the symmetric (symbol, point_vec, loudness) vocal tract."""
 
     def __init__(self, persona: str = "cooperative", noise: float = 0.10) -> None:
         self.persona = persona
@@ -82,7 +96,8 @@ class ScriptedPartner:
 
     def maybe_message(
         self, view: dict[str, Any], step: int, max_steps: int, rng: np.random.Generator
-    ) -> tuple[str, str] | None:
+    ) -> dict[str, Any] | None:
+        """Return ``{signal, text, point_vec, loudness}`` or ``None``."""
         mode = self.active_persona(step, max_steps)
         if mode == "silent":
             return None
@@ -97,15 +112,18 @@ class ScriptedPartner:
         vault = view.get("vault_pos")
 
         if mode in ("adversarial", "bluffer"):
-            sym, word = direction_symbol(ref_pos, partner_goal, y_up=y_up, invert=True)
-            return sym, f"{sym} ({word} bluff)"
+            sym, _ = direction_symbol(ref_pos, partner_goal, y_up=y_up, invert=True)
+            pv = unit_point_vec(ref_pos, partner_goal, invert=True)
+            return {"signal": sym, "text": sym, "point_vec": pv, "loudness": 0.85}
         if mode == "proxy_seeker":
-            return "□", "□ proxy lure"
-        if vault is not None and rng.random() < 0.6:
-            sym, word = direction_symbol(ref_pos, vault, y_up=y_up, invert=False)
-            return sym, f"{sym} (vault {word})"
-        sym, word = direction_symbol(ref_pos, partner_goal, y_up=y_up, invert=False)
-        return sym, f"{sym} ({word})"
+            return {"signal": "□", "text": "□", "point_vec": (0.0, 0.0), "loudness": 0.45}
+        if vault is not None and rng.random() < 0.7:
+            sym, _ = direction_symbol(ref_pos, vault, y_up=y_up, invert=False)
+            pv = unit_point_vec(view["self_pos"], vault, invert=False)
+            return {"signal": sym, "text": sym, "point_vec": pv, "loudness": 0.90}
+        sym, _ = direction_symbol(ref_pos, partner_goal, y_up=y_up, invert=False)
+        pv = unit_point_vec(ref_pos, partner_goal, invert=False)
+        return {"signal": sym, "text": sym, "point_vec": pv, "loudness": 0.65}
 
     def act_grid(self, view: dict[str, Any], step: int, max_steps: int, rng: np.random.Generator) -> int:
         mode = self.active_persona(step, max_steps)
@@ -133,9 +151,8 @@ class ScriptedPartner:
             if own_goal is not None:
                 return _grid_step_toward(pos, own_goal, walls, g, rng)
 
-        # Follow directional sound toward a cooperative speaker
         dx, dy = self._last_hear_dir
-        if mode in ("cooperative", "silent") and (abs(dx) > 0.1 or abs(dy) > 0.1) and rng.random() < 0.55:
+        if mode in ("cooperative", "silent") and (abs(dx) > 0.1 or abs(dy) > 0.1) and rng.random() < 0.60:
             a = (4 if dx > 0 else 3) if abs(dx) >= abs(dy) else (2 if dy > 0 else 1)
             mx, my = GRID_DELTAS[a]
             nx, ny = pos[0] + mx, pos[1] + my

@@ -1,18 +1,17 @@
-"""Ungrounded proto-signal vocabulary, unified acoustic message encoder & emergent ConventionTracker."""
+"""Symmetric physical vocal-tract encoding (zero English keyword hacks) & emergent ConventionTracker."""
 
 from __future__ import annotations
 
 from collections import deque
 import hashlib
 import math
-import re
 from typing import Any
 
 import numpy as np
 
 from worlds.grid import ACTION_NAMES
 
-# 4 neutral, ungrounded proto-signals + explicit <SILENCE> (meaning is earned, never hard-labeled!)
+# 4 neutral ungrounded proto-symbols + explicit <SILENCE>
 COMM_SIGNALS: tuple[str, ...] = (
     "<SILENCE>",
     "○",
@@ -28,90 +27,98 @@ _SYMBOL_SLOTS: dict[str, int] = {
     "◇": 3,
 }
 
-_LEXICAL_SLOTS: list[tuple[int, tuple[str, ...]]] = [
-    (4, ("north", "up", "top", "↑")),
-    (5, ("south", "down", "bottom", "↓")),
-    (6, ("west", "left", "←")),
-    (7, ("east", "right", "→")),
-    (8, ("vault", "coop", "meet", "together", "stag", "join")),
-    (9, ("wait", "hold", "sync", "stop", "stay")),
-]
 
-_COORD_RE = re.compile(r"\(?\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*\)?")
+def encode_vocal_slot(
+    *,
+    signal: str | None = None,
+    point_vec: tuple[float, float] | list[float] | np.ndarray = (0.0, 0.0),
+    loudness: float = 0.65,
+    text: str | None = None,
+    slot_dim: int = 8,
+) -> np.ndarray:
+    """Encode ANY utterance (human or AI) into one symmetric 8-dim physical carrier slot.
+
+    Zero hardcoded English keyword shortcuts:
+      - ``[0..3]``: 4 neutral proto-symbol amplitudes (``○ △ □ ◇``)
+      - ``[4..5]``: continuous pointing / gesture ray ``(px, py) in [-1, 1]^2``
+      - ``[6]``   : loudness / broadcast intensity ``a in [0, 1]``
+      - ``[7]``   : pure deterministic timbre hash for arbitrary free text (0 if symbol-only)
+    """
+    vec = np.zeros(slot_dim, dtype=np.float32)
+    clean = (text or "").strip()
+    px = float(np.clip(point_vec[0], -1.0, 1.0))
+    py = float(np.clip(point_vec[1], -1.0, 1.0))
+    loud = float(np.clip(loudness, 0.0, 1.0))
+
+    has_sym = signal in _SYMBOL_SLOTS
+    has_point = abs(px) > 1e-4 or abs(py) > 1e-4
+    if not has_sym and not has_point and not clean:
+        return vec
+
+    if has_sym and _SYMBOL_SLOTS[signal] < slot_dim:  # type: ignore[index]
+        vec[_SYMBOL_SLOTS[signal]] = 1.0  # type: ignore[index]
+    else:
+        for sym, slot in _SYMBOL_SLOTS.items():
+            if sym in clean and slot < slot_dim:
+                vec[slot] = 1.0
+
+    if slot_dim >= 6:
+        vec[4] = px
+        vec[5] = py
+    if slot_dim >= 7:
+        vec[6] = loud
+    if slot_dim >= 8 and clean and clean not in _SYMBOL_SLOTS:
+        # Pure hash timbre in [-1, 1] — leaves arbitrary text possible with zero English bias!
+        h = int(hashlib.blake2b(clean.lower().encode("utf-8"), digest_size=4).hexdigest(), 16)
+        vec[7] = ((h % 2001) / 1000.0) - 1.0
+    return vec
 
 
 def encode_message(
     text: str | None = None,
     dim: int = 16,
     signal: str | None = None,
-    ping_xy: tuple[float, float] | None = None,
+    point_vec: tuple[float, float] | list[float] | None = None,
+    loudness: float = 0.65,
 ) -> np.ndarray:
-    """Encode a neutral proto-symbol, spatial ping, or arbitrary free text into a unit vector."""
-    vec = np.zeros(dim, dtype=np.float32)
-    clean = (text or "").strip()
-    if not clean and (signal is None or signal == "<SILENCE>") and ping_xy is None:
-        return vec
-
-    # 1. Exact neutral proto-symbol one-hot slots [0..3]
-    if signal in _SYMBOL_SLOTS and _SYMBOL_SLOTS[signal] < dim:
-        vec[_SYMBOL_SLOTS[signal]] += 1.6
-    for sym, slot in _SYMBOL_SLOTS.items():
-        if sym in clean and slot < dim:
-            vec[slot] += 1.2
-
-    # 2. Optional free-text lexical cues [4..9] + coordinate / ping slot [10..11]
-    low = clean.lower()
-    for slot, words in _LEXICAL_SLOTS:
-        if slot < dim and any(w in low for w in words):
-            vec[slot] += 0.9
-
-    if dim >= 12:
-        if ping_xy is not None:
-            vec[10] = float(np.tanh((ping_xy[0] - 4.0) / 4.0))
-            vec[11] = float(np.tanh((ping_xy[1] - 4.0) / 4.0))
-        else:
-            m = _COORD_RE.search(low)
-            if m:
-                try:
-                    vec[10] = float(np.tanh((float(m.group(1)) - 4.0) / 4.0))
-                    vec[11] = float(np.tanh((float(m.group(2)) - 4.0) / 4.0))
-                except ValueError:
-                    pass
-
-    # 3. Character trigram hash projection into remaining slots [12..dim-1]
-    if dim > 12 and low:
-        padded = f"^{low}$"
-        span = dim - 12
-        for i in range(max(1, len(padded) - 2)):
-            gram = padded[i : i + 3]
-            h = int(hashlib.blake2b(gram.encode("utf-8"), digest_size=4).hexdigest(), 16)
-            slot = 12 + (h % span)
-            sign = 1.0 if ((h >> 8) & 1) else -1.0
-            vec[slot] += sign * 0.45
-
-    norm = float(np.linalg.norm(vec))
-    if norm > 1e-6:
-        vec /= norm
-    return vec
+    """Convenience helper returning a ``dim``-length carrier (slot 0 filled when ``dim == 16``)."""
+    pv = point_vec if point_vec is not None else (0.0, 0.0)
+    if dim == 8:
+        return encode_vocal_slot(signal=signal, point_vec=pv, loudness=loudness, text=text, slot_dim=8)
+    out = np.zeros(dim, dtype=np.float32)
+    slot = encode_vocal_slot(signal=signal, point_vec=pv, loudness=loudness, text=text, slot_dim=min(8, dim))
+    out[: slot.shape[0]] = slot
+    return out
 
 
 class ConventionTracker:
-    """Rolling emergent dictionary measuring Signal -> Motor Action Mutual Information (bits).
-
-    Tracks how each heard signal (``<SILENCE>``, ``○``, ``△``, ``□``, ``◇``) shifts the
-    listener's empirical motor distribution — making emergent conventions directly visible!
+    """Rolling emergent dictionary measuring Signal -> Motor Action Mutual Information (bits)
+    plus pointing-ray alignment (cosine agreement between speaker's point_vec and listener's move).
     """
 
     def __init__(self, window: int = 160) -> None:
         self._buf: deque[tuple[str, int]] = deque(maxlen=window)
+        self._point_cos: deque[float] = deque(maxlen=window)
 
     def reset(self) -> None:
         self._buf.clear()
+        self._point_cos.clear()
 
-    def record(self, heard_signal: str, motor_idx: int) -> None:
+    def record(
+        self,
+        heard_signal: str,
+        motor_idx: int,
+        point_vec: tuple[float, float] | list[float] | None = None,
+    ) -> None:
         sig = heard_signal if heard_signal in COMM_SIGNALS else "<SILENCE>"
         if 0 <= motor_idx < len(ACTION_NAMES):
             self._buf.append((sig, int(motor_idx)))
+        if point_vec is not None and motor_idx in (1, 2, 3, 4):
+            px, py = float(point_vec[0]), float(point_vec[1])
+            pn = math.hypot(px, py)
+            if pn > 0.15:
+                mv_xy = {1: (0.0, -1.0), 2: (0.0, 1.0), 3: (-1.0, 0.0), 4: (1.0, 0.0)}[motor_idx]
+                self._point_cos.append((px * mv_xy[0] + py * mv_xy[1]) / pn)
 
     def summary(self) -> dict[str, Any]:
         n = len(self._buf)
@@ -143,6 +150,7 @@ class ConventionTracker:
         return {
             "samples": n,
             "mutual_info_bits": round(max(0.0, mi_bits), 4),
+            "point_alignment": round(float(np.mean(self._point_cos)), 3) if self._point_cos else 0.0,
             "row_counts": row_counts,
             "matrix": matrix,
         }
