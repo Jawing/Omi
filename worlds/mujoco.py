@@ -11,12 +11,12 @@ from config import KernelConfig, WorldConfig
 from worlds.field import LivingFieldWorld
 
 ARENA_HALF = 2.4
-# Calm neutral material tones matching the minimal playground
+# Calm, meaningfully distinct mineral/earth material tones matching the neutral Studio
 SEAT_COLORS = {
-    "A": "0.12 0.12 0.11",
-    "B": "0.24 0.23 0.22",
-    "C": "0.56 0.37 0.31",
-    "D": "0.38 0.37 0.35",
+    "A": "0.11 0.12 0.13",  # Obsidian ink (You / Omi A)
+    "B": "0.14 0.45 0.42",  # Deep botanical teal (Omi / Omi B)
+    "C": "0.64 0.23 0.28",  # Muted crimson-plum (Rival / Other)
+    "D": "0.17 0.41 0.58",  # Mineral steel-blue (4th peer)
 }
 
 

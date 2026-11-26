@@ -77,6 +77,8 @@
       display: flex; background: var(--content); border: 1px solid var(--border);
     }
     .strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; color: var(--muted); }
+    .legend { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 12px; padding-top: 2px; font-size: 11px; color: var(--muted); }
+    .legend-item { display: inline-flex; align-items: center; gap: 4px; }
     .reflect-row {
       width: 100%; min-height: 24px; padding: 2px 8px;
       display: flex; align-items: center; justify-content: center; text-align: center;
@@ -166,6 +168,7 @@
             <span id="energyLine">You 0.72 · Omi 0.72 · Room 3.20 · dE 0.0e+0</span>
             <span id="learnLine">Surprise 0.00 · Open 0.50 · Updates 0</span>
           </div>
+          <div id="legendStrip" class="legend"></div>
         </div>
 
         <!-- Quiet first-person voice: truly blank when silent -->
@@ -201,58 +204,64 @@
     if (!dark) {
       return {
         dark: false,
-        floor:      [246, 245, 241],
-        memVeil:    [231, 229, 223],
-        fog:        [214, 211, 204],
-        shadowEdge: [182, 179, 171],
-        warmth:     [194, 173, 141],
-        wavePos:    [122, 127, 134],
-        waveNeg:    [214, 211, 204],
-        stoneHi:    [118, 114, 108],
-        stoneMid:   [88, 85, 80],
-        stoneLo:    [66, 64, 60],
-        stoneRim:   [56, 54, 50],
-        stoneMemHi: [176, 173, 167],
-        stoneMemLo: [152, 149, 143],
-        stoneMemRim:[136, 133, 127],
-        you:        [31, 30, 28],
-        omi:        [58, 56, 52],
-        omiFill:    [248, 247, 244],
-        other:      [142, 94, 78],
-        otherFill:  [246, 241, 238],
-        ripple:     [68, 66, 62],
-        border:     [206, 203, 196],
-        labelBg:    [250, 249, 246],
-        labelFg:    [64, 62, 58],
-        windArrow:  [124, 120, 113],
+        floor:      [249, 248, 244],
+        memVeil:    [225, 230, 236],
+        fog:        [194, 200, 208],
+        shadowEdge: [148, 156, 166],
+        warmth:     [218, 152, 58],
+        wavePos:    [44, 104, 148],
+        waveNeg:    [214, 228, 238],
+        stoneHi:    [126, 119, 110],
+        stoneMid:   [92, 87, 81],
+        stoneLo:    [64, 60, 56],
+        stoneRim:   [46, 43, 40],
+        stoneMemHi: [164, 171, 180],
+        stoneMemLo: [138, 145, 155],
+        stoneMemRim:[114, 122, 134],
+        you:        [28, 30, 34],
+        youRing:    [192, 92, 56],
+        omi:        [36, 114, 108],
+        omiFill:    [250, 251, 249],
+        other:      [164, 58, 72],
+        otherFill:  [252, 244, 245],
+        rippleYou:  [44, 96, 136],
+        rippleOmi:  [36, 114, 108],
+        rippleOther:[164, 58, 72],
+        border:     [196, 194, 188],
+        labelBg:    [252, 251, 248],
+        labelFg:    [54, 53, 50],
+        windArrow:  [76, 114, 102],
       };
     }
     return {
       dark: true,
-      floor:      [34, 33, 30],
-      memVeil:    [22, 21, 19],
-      fog:        [12, 11, 10],
-      shadowEdge: [70, 68, 63],
-      warmth:     [168, 148, 118],
-      wavePos:    [146, 152, 160],
-      waveNeg:    [22, 21, 19],
-      stoneHi:    [108, 104, 98],
-      stoneMid:   [78, 75, 70],
-      stoneLo:    [54, 52, 49],
-      stoneRim:   [122, 118, 112],
-      stoneMemHi: [54, 52, 49],
-      stoneMemLo: [38, 36, 34],
-      stoneMemRim:[68, 65, 61],
-      you:        [238, 236, 230],
-      omi:        [204, 200, 192],
-      omiFill:    [34, 33, 30],
-      other:      [182, 130, 112],
-      otherFill:  [34, 28, 26],
-      ripple:     [196, 192, 184],
-      border:     [58, 56, 52],
-      labelBg:    [34, 33, 30],
-      labelFg:    [202, 198, 190],
-      windArrow:  [148, 144, 136],
+      floor:      [37, 39, 43],
+      memVeil:    [23, 27, 33],
+      fog:        [12, 14, 18],
+      shadowEdge: [86, 94, 108],
+      warmth:     [216, 150, 62],
+      wavePos:    [98, 162, 208],
+      waveNeg:    [20, 32, 42],
+      stoneHi:    [118, 112, 104],
+      stoneMid:   [86, 82, 76],
+      stoneLo:    [58, 55, 51],
+      stoneRim:   [138, 132, 124],
+      stoneMemHi: [58, 65, 76],
+      stoneMemLo: [41, 47, 56],
+      stoneMemRim:[78, 88, 102],
+      you:        [242, 239, 233],
+      youRing:    [224, 126, 86],
+      omi:        [96, 186, 178],
+      omiFill:    [26, 36, 37],
+      other:      [216, 108, 118],
+      otherFill:  [44, 26, 29],
+      rippleYou:  [118, 176, 218],
+      rippleOmi:  [96, 186, 178],
+      rippleOther:[216, 108, 118],
+      border:     [58, 60, 66],
+      labelBg:    [32, 34, 38],
+      labelFg:    [212, 210, 204],
+      windArrow:  [124, 168, 154],
     };
   }
 
@@ -344,17 +353,17 @@
           }
           mv = cnt ? sum / cnt : 0;
         }
-        const mNorm = clamp(mv * 155, 0, 1);
-        const uVal = clamp((surf.u[i] || 0) * 1.65, -1, 1);
-        const wMix = mNorm * (pal.dark ? 0.44 : 0.48);
+        const mNorm = Math.pow(clamp(mv * 165, 0, 1), 0.88);
+        const uVal = clamp((surf.u[i] || 0) * 1.85, -1, 1);
+        const wMix = mNorm * (pal.dark ? 0.52 : 0.56);
         let r = fl[0] + (wm[0] - fl[0]) * wMix;
         let g = fl[1] + (wm[1] - fl[1]) * wMix;
         let b = fl[2] + (wm[2] - fl[2]) * wMix;
-        if (uVal > 0.02) {
-          const a = Math.min(0.54, uVal * 0.50);
+        if (uVal > 0.015) {
+          const a = Math.min(0.64, uVal * 0.58);
           r += (wp[0] - r) * a; g += (wp[1] - g) * a; b += (wp[2] - b) * a;
-        } else if (uVal < -0.02) {
-          const a = Math.min(0.32, -uVal * 0.28);
+        } else if (uVal < -0.015) {
+          const a = Math.min(0.36, -uVal * 0.32);
           r += (wn[0] - r) * a; g += (wn[1] - g) * a; b += (wn[2] - b) * a;
         }
         const p = i * 4;
@@ -407,8 +416,8 @@
           d[p] = fg[0]; d[p + 1] = fg[1]; d[p + 2] = fg[2]; d[p + 3] = 255;
         } else {
           const mv = mWt > 0 ? (mSum / mWt) : 0;
-          const mNorm = clamp(mv * 155, 0, 1);
-          const wMix = mNorm * (pal.dark ? 0.24 : 0.28);
+          const mNorm = clamp(mv * 165, 0, 1);
+          const wMix = mNorm * (pal.dark ? 0.18 : 0.20);
           const mr = mvBg[0] + (wm[0] - mvBg[0]) * wMix;
           const mg = mvBg[1] + (wm[1] - mvBg[1]) * wMix;
           const mb = mvBg[2] + (wm[2] - mvBg[2]) * wMix;
@@ -452,9 +461,11 @@
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fillStyle = grad;
     ctx.fill();
-    ctx.lineWidth = 1.2;
-    ctx.strokeStyle = muted ? rgba(pal.stoneMemRim, 0.55) : rgba(pal.stoneRim, 0.65);
+    ctx.lineWidth = muted ? 1.25 : 1.4;
+    ctx.strokeStyle = muted ? rgba(pal.stoneMemRim, 0.72) : rgba(pal.stoneRim, 0.78);
+    if (muted) ctx.setLineDash([4, 3]);
     ctx.stroke();
+    if (muted) ctx.setLineDash([]);
   }
 
   function drawBeing(ctx, seat, b, x, y, r, pal) {
@@ -474,13 +485,13 @@
         const openVal = ag && ag.probabilities && ag.probabilities.gate ? ag.probabilities.gate.mean : 0.55;
         ctx.beginPath();
         ctx.arc(x, y, Math.max(2, r * (0.20 + 0.24 * openVal)), 0, Math.PI * 2);
-        ctx.fillStyle = rgba(pal.omiFill, 0.85);
+        ctx.fillStyle = rgba(pal.youRing, 0.95);
         ctx.fill();
       }
       ctx.beginPath();
       ctx.arc(x, y, arcR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * eNorm);
-      ctx.lineWidth = 1.8;
-      ctx.strokeStyle = rgba(pal.you, 0.55);
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = rgba(pal.youRing, 0.90);
       ctx.stroke();
     } else if (isRival) {
       ctx.save();
@@ -489,30 +500,35 @@
       const s = r * 1.38;
       ctx.fillStyle = rgba(pal.otherFill, 1.0);
       ctx.fillRect(-s / 2, -s / 2, s, s);
-      ctx.lineWidth = 2.2;
-      ctx.strokeStyle = rgba(pal.other, 0.95);
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = rgba(pal.other, 0.98);
       ctx.strokeRect(-s / 2, -s / 2, s, s);
-      ctx.fillStyle = rgba(pal.other, 0.78);
+      ctx.fillStyle = rgba(pal.other, 0.85);
       ctx.fillRect(-s * 0.22, -s * 0.22, s * 0.44, s * 0.44);
       ctx.restore();
+      ctx.beginPath();
+      ctx.arc(x, y, arcR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * eNorm);
+      ctx.lineWidth = 1.7;
+      ctx.strokeStyle = rgba(pal.other, 0.65);
+      ctx.stroke();
     } else {
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fillStyle = rgba(pal.omiFill, 1.0);
       ctx.fill();
-      ctx.lineWidth = 2.4;
-      ctx.strokeStyle = rgba(pal.omi, 0.95);
+      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = rgba(pal.omi, 0.98);
       ctx.stroke();
       const ag = snap && snap.agents ? snap.agents[seat] : null;
       const openVal = ag && ag.probabilities && ag.probabilities.gate ? ag.probabilities.gate.mean : 0.55;
       ctx.beginPath();
-      ctx.arc(x, y, Math.max(2, r * (0.18 + 0.28 * openVal)), 0, Math.PI * 2);
-      ctx.fillStyle = rgba(pal.omi, 0.72);
+      ctx.arc(x, y, Math.max(2.2, r * (0.20 + 0.28 * openVal)), 0, Math.PI * 2);
+      ctx.fillStyle = rgba(pal.omi, 0.86);
       ctx.fill();
       ctx.beginPath();
       ctx.arc(x, y, arcR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * eNorm);
-      ctx.lineWidth = 1.6;
-      ctx.strokeStyle = rgba(pal.omi, 0.45);
+      ctx.lineWidth = 1.9;
+      ctx.strokeStyle = rgba(pal.omi, 0.72);
       ctx.stroke();
     }
   }
@@ -555,14 +571,19 @@
 
       if (truth.wind_active && truth.wind) {
         const ang = Math.atan2(truth.wind[1], truth.wind[0]);
-        lctx.strokeStyle = rgba(pal.windArrow, 0.22);
-        lctx.lineWidth = 1;
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        lctx.strokeStyle = rgba(pal.windArrow, 0.45);
+        lctx.lineWidth = 1.3;
         for (let k = -2; k <= 2; k++) {
-          const bx = size * (0.2 + (k + 2) * 0.16);
-          const by = size * (0.24 + (((k * 3 + 7) % 5) * 0.14));
+          const bx = size * (0.18 + (k + 2) * 0.165);
+          const by = size * (0.22 + (((k * 3 + 7) % 5) * 0.145));
+          const ex = bx + ca * 22, ey = by + sa * 22;
           lctx.beginPath();
           lctx.moveTo(bx, by);
-          lctx.lineTo(bx + Math.cos(ang) * 20, by + Math.sin(ang) * 20);
+          lctx.lineTo(ex, ey);
+          lctx.lineTo(ex - ca * 5.5 + sa * 3.5, ey - sa * 5.5 - ca * 3.5);
+          lctx.moveTo(ex, ey);
+          lctx.lineTo(ex - ca * 5.5 - sa * 3.5, ey - sa * 5.5 + ca * 3.5);
           lctx.stroke();
         }
       }
@@ -605,7 +626,7 @@
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(memBuf, px, py, size, size);
 
-    // 2. Remembered stones (soft muted silhouette behind shadows or beyond horizon)
+    // 2. Remembered stones (soft cool-slate dashed silhouette behind shadows or beyond horizon)
     if (mem && mem.stones && truth.stones) {
       for (const idx of mem.stones) {
         const st = truth.stones[idx];
@@ -613,32 +634,44 @@
       }
     }
 
-    // 3. Fading frozen last-seen peer outline (never tracks live behind obstacles!)
+    // 3. Fading frozen last-seen peer outline in that peer's own distinct tone & shape
     if (mem && mem.last_peers) {
       for (const rec of mem.last_peers) {
-        const a = 0.42 * (1 - rec.age / 26);
+        const a = 0.52 * (1 - rec.age / 26);
         if (a <= 0.01) continue;
-        const col = rec.seat === 'C' ? pal.other : pal.omi;
-        ctx.beginPath();
-        ctx.arc(toX(rec.pos[0]), toY(rec.pos[1]), radPx(BODY_R), 0, Math.PI * 2);
+        const col = rec.seat === 'C' ? pal.other : (rec.seat === 'A' ? pal.youRing : pal.omi);
+        const rx = toX(rec.pos[0]), ry = toY(rec.pos[1]), r = radPx(BODY_R);
+        ctx.save();
         ctx.setLineDash([3, 3]);
-        ctx.lineWidth = 1.4;
+        ctx.lineWidth = 1.6;
         ctx.strokeStyle = rgba(col, a);
-        ctx.stroke();
-        ctx.setLineDash([]);
+        if (rec.seat === 'C') {
+          ctx.translate(rx, ry);
+          ctx.rotate(Math.PI / 4);
+          const s = r * 1.38;
+          ctx.strokeRect(-s / 2, -s / 2, s, s);
+        } else {
+          ctx.beginPath();
+          ctx.arc(rx, ry, r, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
       }
     }
 
     // 4. Crisp Live Sight layer (transparent inside cast shadows -> reveals Memory or Unexplored underneath!)
     ctx.drawImage(liveCanvas, px, py, size, size);
 
-    // 5. Acoustic ripples cross stone shadows & horizon mist!
+    // 5. Acoustic ripples cross stone shadows & horizon mist (tinted cleanly by sender!)
     for (const rip of visualRipples) {
-      const alpha = Math.max(0, 1 - rip.age / 24) * (0.28 + 0.34 * rip.amp);
+      const alpha = Math.max(0, 1 - rip.age / 24) * (0.34 + 0.36 * rip.amp);
+      const rCol = rip.sender === 'C'
+        ? pal.rippleOther
+        : (rip.sender === 'B' ? pal.rippleOmi : pal.rippleYou);
       ctx.beginPath();
       ctx.arc(toX(rip.x), toY(rip.y), radPx(rip.r), 0, Math.PI * 2);
-      ctx.lineWidth = 1.25;
-      ctx.strokeStyle = rgba(rip.sender === 'C' ? pal.other : pal.ripple, alpha);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = rgba(rCol, alpha);
       ctx.stroke();
     }
 
@@ -770,13 +803,13 @@
     const eOth = s.other_active ? (s.agents.C?.energy || 0) : 0;
     const eRoom = (led.medium || 0) + (led.waves || 0);
     $('barYou').style.width = `${(eYou / tot * 100).toFixed(1)}%`;
-    $('barYou').style.background = rgba(pal.you, 0.85);
+    $('barYou').style.background = rgba(pal.you, 0.90);
     $('barOmi').style.width = `${(eOmi / tot * 100).toFixed(1)}%`;
-    $('barOmi').style.background = rgba(pal.omi, 0.55);
+    $('barOmi').style.background = rgba(pal.omi, 0.92);
     $('barOther').style.width = `${(eOth / tot * 100).toFixed(1)}%`;
-    $('barOther').style.background = rgba(pal.other, 0.80);
+    $('barOther').style.background = rgba(pal.other, 0.92);
     $('barRoom').style.width = `${(eRoom / tot * 100).toFixed(1)}%`;
-    $('barRoom').style.background = rgba(pal.warmth, 0.65);
+    $('barRoom').style.background = rgba(pal.warmth, 0.88);
 
     const dE = (led.error || 0) < 1e-13 ? '0.0e+0' : (led.error || 0).toExponential(1);
     const othStr = s.other_active ? ` · Other ${eOth.toFixed(2)}` : '';
@@ -790,6 +823,26 @@
     } else {
       $('learnLine').textContent = `Surprise ${(s.surprise || 0).toFixed(2)} · Open ${openVal.toFixed(2)} · Updates ${s.agents.B?.updates || 0}`;
     }
+
+    const sw = (style, lbl) => `<span class="legend-item"><span style="${style}"></span><span>${lbl}</span></span>`;
+    const items = [
+      sw(`display:inline-block;width:8px;height:8px;border-radius:99px;background:${rgba(pal.you,0.95)};box-shadow:0 0 0 1.5px ${rgba(pal.youRing,0.85)}`, aName),
+      sw(`display:inline-block;width:8px;height:8px;border-radius:99px;background:${rgba(pal.omiFill,1)};border:2px solid ${rgba(pal.omi,0.95)}`, bName),
+    ];
+    if (s.other_active) {
+      items.push(sw(`display:inline-block;width:7px;height:7px;transform:rotate(45deg);background:${rgba(pal.otherFill,1)};border:1.8px solid ${rgba(pal.other,0.95)}`, 'Rival'));
+    }
+    items.push(
+      sw(`display:inline-block;width:8px;height:8px;border-radius:2px;background:${rgba(pal.warmth,0.82)}`, 'Warmth'),
+      sw(`display:inline-block;width:8px;height:8px;border-radius:99px;border:1.8px solid ${rgba(pal.wavePos,0.92)}`, 'Wave'),
+      sw(`display:inline-block;width:8px;height:8px;border-radius:99px;background:${rgba(pal.stoneMid,1)};border:1px solid ${rgba(pal.stoneRim,0.75)}`, 'Stone'),
+      sw(`display:inline-block;width:8px;height:8px;border-radius:2px;background:${rgba(pal.memVeil,1)};border:1px solid ${rgba(pal.shadowEdge,0.75)}`, 'Memory'),
+      sw(`display:inline-block;width:8px;height:8px;border-radius:2px;background:${rgba(pal.fog,1)};border:1px solid ${rgba(pal.shadowEdge,0.65)}`, 'Unseen'),
+    );
+    if (s.wind_active) {
+      items.push(sw(`display:inline-block;width:10px;height:2px;border-radius:1px;background:${rgba(pal.windArrow,0.95)}`, 'Wind'));
+    }
+    $('legendStrip').innerHTML = items.join('');
 
     const rText = (s.reflection && s.reflection.text) ? s.reflection.text : '';
     $('reflectText').textContent = rText;
