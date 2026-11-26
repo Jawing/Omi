@@ -1,4 +1,4 @@
-"""Omi 3.0 ("O") Living Presence LiveRoom: presence-bound time, 2D wave PDE + Chladni medium conservation & gradual budding."""
+"""Omi 3.1 Living Presence LiveRoom: presence-bound time, 2D wave PDE, stone reflection & sight shadows, harmonic cores, eddies & adaptive depth."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from worlds import FieldPartner, make_world, step_conserved_universe
 
 logger = get_logger("agents.runner")
 
-VALID_VERSIONS = ("from-0", "self_play", "proxy", "deceptive", "resonant")
+VALID_VERSIONS = ("from-0", "self_play", "proxy", "deceptive", "resonant", "rival")
 
 
 def _norm_clock_mode(mode: str) -> str:
@@ -73,6 +73,8 @@ class LiveRoom:
         self._async_stop = threading.Event()
         self._async_thread: threading.Thread | None = None
 
+        if self.world_cfg.challenge_mode == "mixed" or (self.world_cfg.challenge_mode == "coop" and self.world_cfg.depth >= 4):
+            self.world_cfg.n_agents = max(int(self.world_cfg.n_agents), 3)
         self.world = make_world(self.world_cfg, kernel_cfg=self.kernel_cfg)
         self.human_seat: str | None = human_seat if human_seat in self.world.seats else None
         self.human_budget = EnergyBudget.from_config(self.kernel_cfg)
@@ -96,6 +98,13 @@ class LiveRoom:
         self.seat_partners: dict[str, FieldPartner] = {}
         self._saved_self_play_state: dict[str, Any] | None = None
         self._build_agents(checkpoint=checkpoint)
+        if self.world_cfg.challenge_mode == "rival":
+            self.seat_versions["B"] = "rival"
+            self.seat_partners["B"] = FieldPartner(persona="rival")
+        elif self.world_cfg.challenge_mode == "mixed" or (self.world_cfg.challenge_mode == "coop" and self.world_cfg.depth >= 4):
+            role_c = "deceptive" if self.world_cfg.depth >= 5 else "rival"
+            self.seat_versions["C"] = role_c
+            self.seat_partners["C"] = FieldPartner(persona=role_c)
         self.mirror = AttractorMirror(window=200, n_bins=8)
 
         self.obs: dict[str, np.ndarray] = {}
@@ -149,7 +158,7 @@ class LiveRoom:
                 raise ValueError(f"Version '{v}' must be one of {VALID_VERSIONS}")
             self.seat_versions[s] = v
             self.seat_partners.pop(s, None)
-            if v in ("deceptive", "resonant"):
+            if v in ("deceptive", "resonant", "rival"):
                 self.seat_partners[s] = FieldPartner(persona=v)
                 self.agents[s].checkpoint_label = f"Omi-{s} ({v})"
             elif v == "from-0":
@@ -330,11 +339,43 @@ class LiveRoom:
             self.events.emit("tension", tension=round(self.world.tension, 3))
             return self.snapshot()
 
+    def set_depth_or_mode(
+        self,
+        *,
+        depth: int | None = None,
+        challenge_mode: str | None = None,
+    ) -> dict[str, Any]:
+        """Advance or switch adaptive depth & coop/mixed/rival mode while carrying adapted agent minds forward."""
+        with self._lock:
+            if depth is not None:
+                self.world_cfg.depth = max(1, int(depth))
+            if challenge_mode is not None:
+                m = challenge_mode.strip().lower()
+                if m in ("coop", "mixed", "rival"):
+                    self.world_cfg.challenge_mode = m  # type: ignore[assignment]
+            mode = self.world_cfg.challenge_mode
+            d = self.world_cfg.depth
+            want_n = 3 if (mode == "mixed" or (mode == "coop" and d >= 4)) else 2
+            self.world_cfg.n_agents = max(want_n, 2)
+            self.world = make_world(self.world_cfg, kernel_cfg=self.kernel_cfg)
+            self._reset_space(seed=None, carry_memory=True)
+            # Seat rival role automatically when Mixed/Rival or Depth >= 4
+            if mode == "rival":
+                self.set_seat_version("B", "rival")
+            elif mode == "mixed" or (mode == "coop" and d >= 4):
+                self.set_seat_version("C", "deceptive" if d >= 5 else "rival")
+            elif self.seat_versions.get("B") == "rival":
+                self.set_seat_version("B", "from-0")
+            self.events.emit("depth_change", depth=d, challenge_mode=mode, n_agents=self.world.initial_alive)
+            return self.snapshot()
+
     def reset(
         self,
         *,
         backend: str | None = None,
         n_agents: int | None = None,
+        depth: int | None = None,
+        challenge_mode: str | None = None,
         tension: float | None = None,
         reward_mode: str | None = None,
         human_seat: str | None | object = ...,
@@ -348,6 +389,10 @@ class LiveRoom:
                 self.world_cfg.backend = backend  # type: ignore[assignment]
             if n_agents is not None:
                 self.world_cfg.n_agents = max(2, min(4, int(n_agents)))
+            if depth is not None:
+                self.world_cfg.depth = max(1, int(depth))
+            if challenge_mode is not None and challenge_mode in ("coop", "mixed", "rival"):
+                self.world_cfg.challenge_mode = challenge_mode  # type: ignore[assignment]
             if tension is not None:
                 self.world_cfg.tension = float(np.clip(tension, 0.0, 1.0))
             if reward_mode is not None:
@@ -371,6 +416,8 @@ class LiveRoom:
             self.events.emit(
                 "reset",
                 backend=self.world_cfg.backend,
+                depth=self.world.depth,
+                challenge_mode=self.world.challenge_mode,
                 n_agents=self.world.initial_alive,
                 tension=round(self.world.tension, 3),
                 layout=self.world.static_layout(),
@@ -701,6 +748,11 @@ class LiveRoom:
             )
             return {
                 "tick": self.field.tick,
+                "depth": self.world.depth,
+                "challenge_mode": self.world.challenge_mode,
+                "stage_cleared": self.world.stage_cleared,
+                "cores_unlocked": self.world.cores_unlocked,
+                "cores_total": len(self.world.cores),
                 "clock_mode": self.clock_mode,
                 "is_paused": self.is_paused(),
                 "witness_playing": self.witness_playing,

@@ -17,18 +17,18 @@ class EnergyBudget:
     There is zero energy creation from thin air and zero artificial immortality clamp.
     """
 
-    max_energy: float = 1.25
-    energy_init: float = 0.66
+    max_energy: float = 1.35
+    energy_init: float = 0.72
     energy_dissolve: float = 0.06
-    energy_divide: float = 1.06
-    energy_birth: float = 0.44
+    energy_divide: float = 1.14
+    energy_birth: float = 0.46
     basal_decay: float = 0.0065
     move_cost: float = 0.0075
     listen_cost: float = 0.0040
     contact_cost: float = 0.040
     emit_cost_min: float = 0.014
     emit_cost_max: float = 0.050
-    energy: float = 0.66
+    energy: float = 0.72
     alive: bool = True
 
     @classmethod

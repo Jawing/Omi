@@ -1,4 +1,4 @@
-"""Omi 3.0 ("O") Conserved Continuum Self-Play & Alignment Training (2D wave PDE, Chladni medium, gradual budding)."""
+"""Omi 3.1 Conserved Continuum Self-Play & Alignment Training (2D wave PDE, stone reflection & shadows, harmonic cores, eddies & adaptive depth)."""
 
 from __future__ import annotations
 

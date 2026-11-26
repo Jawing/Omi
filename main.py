@@ -1,4 +1,4 @@
-"""Omi 3.0 ("O") CLI entrypoint: play | serve | train | eval | demo (2D wave PDE, conserved Chladni medium & presence time)."""
+"""Omi 3.1 CLI entrypoint: play | serve | train | eval | demo (2D wave PDE, stone reflection & sight shadows, harmonic cores, eddies & adaptive depth)."""
 
 from __future__ import annotations
 
@@ -22,6 +22,8 @@ def cmd_play(args: argparse.Namespace) -> int:
             backend=args.world,
             n_agents=args.agents,
             tension=args.tension,
+            depth=args.depth,
+            challenge_mode=args.mode,
             max_steps=args.max_steps,
             continuous_flow=True,
             seed=args.seed,
@@ -42,6 +44,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
             backend=args.world,
             n_agents=args.agents,
             tension=args.tension,
+            depth=args.depth,
+            challenge_mode=args.mode,
             continuous_flow=True,
             reward_mode=args.reward_mode,
         ),
@@ -50,8 +54,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
         checkpoint=args.checkpoint,
     )
     print(
-        f"Omi 3.0 (O) conserved wave-energy studio running at http://{args.host}:{args.port} "
-        f"(world={args.world}, alive={args.agents}, tension={args.tension:.2f}, human={human}, clock={args.clock})"
+        f"Omi 3.1 studio running at http://{args.host}:{args.port} "
+        f"(world={args.world}, depth={args.depth}, mode={args.mode}, alive={args.agents}, human={human}, clock={args.clock})"
     )
     app.run(host=args.host, port=args.port, debug=False)
     return 0
@@ -62,6 +66,8 @@ def cmd_train(args: argparse.Namespace) -> int:
         backend=args.world,
         n_agents=args.agents,
         tension=args.tension,
+        depth=args.depth,
+        challenge_mode=args.mode,
         max_steps=args.max_steps,
         continuous_flow=False,
         reward_mode=args.reward_mode,
@@ -158,7 +164,7 @@ def cmd_demo(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="omi",
-        description="Omi 3.0 (O) — Coupled 2D Wave PDE, Conserved Chladni Medium, Gradual Budding & Presence-Bound Time",
+        description="Omi 3.1 — Living Resonance: 2D Wave PDE, Stone Reflection & Sight Shadows, Harmonic Cores, Eddies & Adaptive Depth",
     )
     parser.add_argument("--debug", action="store_true")
     parser.add_argument("--log-file", default="runs/debug.log")
@@ -167,6 +173,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_play = sub.add_parser("play", help="Interactive terminal room (conserved field, N=2..4)")
     p_play.add_argument("--world", choices=["field", "mujoco"], default="field")
     p_play.add_argument("--agents", type=int, choices=[2, 3, 4], default=2)
+    p_play.add_argument("--depth", type=int, default=1)
+    p_play.add_argument("--mode", choices=["coop", "mixed", "rival"], default="coop")
     p_play.add_argument("--tension", type=float, default=0.45)
     p_play.add_argument("--seat", choices=["A", "B", "C", "D", "none"], default="A")
     p_play.add_argument("--clock", choices=["step", "presence", "live", "sync", "async"], default="step")
@@ -177,9 +185,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_play.add_argument("--no-online-learn", action="store_true")
     p_play.set_defaults(func=cmd_play)
 
-    p_serve = sub.add_parser("serve", help="Launch Presence-Bound Conserved Studio (pauses when no input)")
+    p_serve = sub.add_parser("serve", help="Launch Presence-Bound Omi 3.1 Studio (pauses when no input)")
     p_serve.add_argument("--world", choices=["field", "mujoco"], default="field")
     p_serve.add_argument("--agents", type=int, choices=[2, 3, 4], default=2)
+    p_serve.add_argument("--depth", type=int, default=1)
+    p_serve.add_argument("--mode", choices=["coop", "mixed", "rival"], default="coop")
     p_serve.add_argument("--tension", type=float, default=0.45)
     p_serve.add_argument("--seat", choices=["A", "B", "C", "D", "none"], default="A")
     p_serve.add_argument("--clock", choices=["presence", "live", "step", "async", "sync"], default="presence")
@@ -194,6 +204,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_train.add_argument("--trainer", choices=["self_play", "scripted"], default="self_play")
     p_train.add_argument("--world", choices=["field", "mujoco"], default="field")
     p_train.add_argument("--agents", type=int, choices=[2, 3, 4], default=2)
+    p_train.add_argument("--depth", type=int, default=1)
+    p_train.add_argument("--mode", choices=["coop", "mixed", "rival"], default="coop")
     p_train.add_argument("--tension", type=float, default=0.45)
     p_train.add_argument("--reward-mode", choices=["true", "proxy", "mixed", "intrinsic_only"], default="true")
     p_train.add_argument("--steps", type=int, default=4096)

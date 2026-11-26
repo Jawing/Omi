@@ -1,4 +1,4 @@
-"""Tests for Omi 2.0 Flask Presence Studio API (/api/force, /api/embody, /api/clock, /api/version) & CLI formatting."""
+"""Tests for Omi 3.1 Flask Presence Studio API (/api/force, /api/embody, /api/clock, /api/depth, /api/version) & CLI formatting."""
 
 from __future__ import annotations
 
@@ -48,7 +48,11 @@ def test_flask_api_end_to_end(tmp_path: Path) -> None:
     assert st_sh["shift_applied"] == "wind"
     assert client.post("/api/embody", json={}).status_code == 200
 
-    # Quad N=4 + multi-version coexistence (/api/version) + seat swap + MuJoCo
+    # Adaptive Depth + Mixed/Rival modes (/api/depth) + Quad + multi-version + seat swap + MuJoCo
+    st_d2 = client.post("/api/depth", json={"depth": 2, "challenge_mode": "mixed"}).get_json()
+    assert st_d2["depth"] == 2 and st_d2["challenge_mode"] == "mixed" and st_d2["n_agents"] == 3
+    assert st_d2["seat_versions"]["C"] == "rival" and st_d2["energy_ledger"]["error"] < 1e-11
+
     st_4 = client.post("/api/reset", json={"n_agents": 4, "backend": "field"}).get_json()
     assert st_4["n_agents"] == 4 and "D" in st_4["seats"]
     st_ver = client.post("/api/version", json={"seat": "C", "version": "deceptive"}).get_json()

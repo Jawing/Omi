@@ -1,4 +1,4 @@
-"""Flask API for Omi 3.0 ("O"): coupled 2D wave PDE, conserved Chladni medium, gradual budding & presence-bound time."""
+"""Flask API for Omi 3.1: 2D wave PDE, stone reflection & sight shadows, harmonic cores, eddies, adaptive depth & presence-bound time."""
 
 from __future__ import annotations
 
@@ -150,12 +150,21 @@ def create_app(
         b = request.get_json(silent=True) or {}
         return jsonify(room.trigger_shift(str(b.get("shift_type", "auto"))))
 
+    @app.post("/api/depth")
+    def post_depth() -> Any:
+        b = request.get_json(silent=True) or {}
+        d = b.get("depth")
+        m = b.get("challenge_mode")
+        return jsonify(room.set_depth_or_mode(depth=(None if d is None else int(d)), challenge_mode=m))
+
     @app.post("/api/reset")
     def post_reset() -> Any:
         b = request.get_json(silent=True) or {}
         kw: dict[str, Any] = {
             "backend": b.get("backend"),
             "n_agents": b.get("n_agents"),
+            "depth": b.get("depth"),
+            "challenge_mode": b.get("challenge_mode"),
             "tension": b.get("tension"),
             "reward_mode": b.get("reward_mode"),
             "seed": b.get("seed"),

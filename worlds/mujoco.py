@@ -1,4 +1,4 @@
-"""MuJoCo rigid-body backend sharing the exact Omi 3.0 ("O") 2D wave PDE, conserved Chladni medium & gradual budding."""
+"""MuJoCo rigid-body backend sharing the exact Omi 3.1 2D wave PDE, stone cylinders/shadows, harmonic cores, eddies & depths."""
 
 from __future__ import annotations
 
@@ -12,21 +12,26 @@ from config import KernelConfig, WorldConfig
 from worlds.field import LivingFieldWorld
 
 ARENA_HALF = 2.4
-SEAT_GRAY = {
-    "A": "0.14 0.14 0.14",
-    "B": "0.42 0.42 0.42",
-    "C": "0.62 0.62 0.62",
-    "D": "0.78 0.78 0.78",
+SEAT_COLORS = {
+    "A": "0.14 0.35 0.85",
+    "B": "0.08 0.58 0.54",
+    "C": "0.84 0.30 0.20",
+    "D": "0.18 0.68 0.55",
 }
 
 
-def _build_mjcf(seats: tuple[str, ...]) -> str:
+def _build_mjcf(seats: tuple[str, ...], stones: list[dict[str, float]]) -> str:
     h = ARENA_HALF
+    stone_xml = "\n".join(
+        f'    <geom name="stone_{i}" type="cylinder" pos="{float(st["x"]) * h:.3f} {float(st["y"]) * h:.3f} 0.25" '
+        f'size="{float(st["r"]) * h:.3f} 0.25" rgba="0.32 0.35 0.40 1" friction="0.6 0.01 0.01"/>'
+        for i, st in enumerate(stones)
+    )
     body_xml = "\n".join(
         f"""    <body name="body_{s}" pos="0 0 0.20">
       <joint name="{s}_x" type="slide" axis="1 0 0" damping="2.1" limited="false"/>
       <joint name="{s}_y" type="slide" axis="0 1 0" damping="2.1" limited="false"/>
-      <geom name="geom_{s}" type="sphere" size="0.18" mass="1.0" rgba="{SEAT_GRAY[s]} 1" friction="0.4 0.01 0.01"/>
+      <geom name="geom_{s}" type="sphere" size="0.165" mass="1.0" rgba="{SEAT_COLORS[s]} 1" friction="0.4 0.01 0.01"/>
     </body>"""
         for s in seats
     )
@@ -35,7 +40,7 @@ def _build_mjcf(seats: tuple[str, ...]) -> str:
     <motor name="{s}_fy" joint="{s}_y" gear="14.0" ctrllimited="true" ctrlrange="-1 1"/>"""
         for s in seats
     )
-    return f"""<mujoco model="omi_living_mujoco_v3">
+    return f"""<mujoco model="omi_living_mujoco_v31">
   <option timestep="0.02" gravity="0 0 -9.81" integrator="Euler"/>
   <worldbody>
     <light pos="0 0 6" dir="0 0 -1" diffuse="0.8 0.8 0.8"/>
@@ -44,6 +49,7 @@ def _build_mjcf(seats: tuple[str, ...]) -> str:
     <geom name="wall_s" type="box" pos="0 {-h - 0.12:.2f} 0.25" size="{h + 0.24:.2f} 0.12 0.25" rgba="0.28 0.30 0.34 1"/>
     <geom name="wall_e" type="box" pos="{h + 0.12:.2f} 0 0.25" size="0.12 {h + 0.24:.2f} 0.25" rgba="0.28 0.30 0.34 1"/>
     <geom name="wall_w" type="box" pos="{-h - 0.12:.2f} 0 0.25" size="0.12 {h + 0.24:.2f} 0.25" rgba="0.28 0.30 0.34 1"/>
+{stone_xml}
 {body_xml}
   </worldbody>
   <actuator>
@@ -54,7 +60,7 @@ def _build_mjcf(seats: tuple[str, ...]) -> str:
 
 
 class MuJoCoFieldWorld(LivingFieldWorld):
-    """Rigid-body MuJoCo spacetime inheriting exact Omi 3.0 2D wave PDE, conserved Chladni medium & gradual budding."""
+    """Rigid-body MuJoCo spacetime inheriting Omi 3.1 PDE, stone pillars/shadows, harmonic cores, eddies & adaptive depths."""
 
     def __init__(self, config: WorldConfig | None = None, kernel_cfg: KernelConfig | None = None, frame_skip: int = 8) -> None:
         cfg = config or WorldConfig(backend="mujoco")
@@ -73,7 +79,6 @@ class MuJoCoFieldWorld(LivingFieldWorld):
                 self.data.qpos[idx * 2] = float(self.pos[s][0]) * ARENA_HALF
                 self.data.qpos[idx * 2 + 1] = float(self.pos[s][1]) * ARENA_HALF
             else:
-                # Park dormant/dissolved bodies peacefully outside arena walls
                 self.data.qpos[idx * 2] = 6.0 + 1.5 * idx
                 self.data.qpos[idx * 2 + 1] = 6.0
                 self.data.qvel[idx * 2 : idx * 2 + 2] = 0.0
@@ -99,7 +104,7 @@ class MuJoCoFieldWorld(LivingFieldWorld):
     ) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
         self.friction_dropped = False
         obs, info = super().reset(seed=seed, options=options)
-        self.model = mujoco.MjModel.from_xml_string(_build_mjcf(self.seats))
+        self.model = mujoco.MjModel.from_xml_string(_build_mjcf(self.seats, self.stones))
         self.data = mujoco.MjData(self.model)
         self.data.qvel[:] = 0.0
         self._sync_qpos_from_state()
@@ -142,7 +147,6 @@ class MuJoCoFieldWorld(LivingFieldWorld):
             shift_triggered = self.trigger_shift()
             self._pending_shift = None
 
-        # Step A: Exact return of faded SharedField wave energy & attentive peer resonance transfers
         if wave_dissipated > 0.0:
             self.return_to_medium(wave_dissipated)
         was_alive = dict(self.alive)
@@ -154,7 +158,6 @@ class MuJoCoFieldWorld(LivingFieldWorld):
                     if ovf > 0.0:
                         self.deposit_to_medium(float(self.pos[s][0]), float(self.pos[s][1]), ovf, sigma_cells=2.4)
 
-        # Step B: MuJoCo rigid-body simulation + physical wave-slope coupling (-k grad(u))
         sign = -1.0 if self.controls_inverted else 1.0
         for idx, s in enumerate(self.seats):
             if not self.alive[s]:
@@ -162,11 +165,7 @@ class MuJoCoFieldWorld(LivingFieldWorld):
                 self.data.ctrl[idx * 2 : idx * 2 + 2] = 0.0
                 continue
             raw = actions.get(s)
-            act = (
-                np.clip(np.asarray(raw, dtype=np.float32).reshape(2), -1.0, 1.0)
-                if raw is not None
-                else np.zeros(2, dtype=np.float32)
-            )
+            act = np.clip(np.asarray(raw, dtype=np.float32).reshape(2), -1.0, 1.0) if raw is not None else np.zeros(2, dtype=np.float32)
             self.last_actions[s] = act
             self.data.ctrl[idx * 2] = float(sign * act[0])
             self.data.ctrl[idx * 2 + 1] = float(sign * act[1])
@@ -174,14 +173,15 @@ class MuJoCoFieldWorld(LivingFieldWorld):
         contact = {s: False for s in self.seats}
         geom_to_seat = {mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_GEOM, f"geom_{s}"): s for s in self.seats}
         wind_force = self.wind * 75.0
-        wave_forces = {}
-        for s in self.seats:
-            if self.alive[s]:
-                ugx, ugy = self.sample_grad(self.u_curr, float(self.pos[s][0]), float(self.pos[s][1]))
-                wave_forces[s] = (-ugx * 6.5, -ugy * 6.5)
-            else:
-                wave_forces[s] = (0.0, 0.0)
-
+        wave_forces = {
+            s: (
+                (-self.sample_grad(self.u_curr, float(self.pos[s][0]), float(self.pos[s][1]))[0] * 6.5,
+                 -self.sample_grad(self.u_curr, float(self.pos[s][0]), float(self.pos[s][1]))[1] * 6.5)
+                if self.alive[s]
+                else (0.0, 0.0)
+            )
+            for s in self.seats
+        }
         for _ in range(self.frame_skip):
             for idx, s in enumerate(self.seats):
                 if self.alive[s]:
@@ -202,7 +202,6 @@ class MuJoCoFieldWorld(LivingFieldWorld):
         if any(contact.values()):
             self.total_contacts += 1
 
-        # Gentle wakes & contact ripples onto the shared 2D wave surface
         for s in self.alive_seats:
             spd = float(np.linalg.norm(self.vel[s]))
             if spd > 0.03:
@@ -218,15 +217,10 @@ class MuJoCoFieldWorld(LivingFieldWorld):
             else:
                 self.trails[s] = []
 
-        # Step C: Exact metabolic & wave radiation conservation (collision heat radiates broadly!)
         for s in self.alive_seats:
             g_m = float((gate_means or {}).get(s, 0.60))
             spd_act = float(min(1.0, np.linalg.norm(self.last_actions[s])))
-            meta_burn = (
-                kcfg.basal_decay * (0.75 + 0.50 * self.tension)
-                + kcfg.listen_cost * g_m
-                + kcfg.move_cost * spd_act
-            )
+            meta_burn = kcfg.basal_decay * (0.75 + 0.50 * self.tension) + kcfg.listen_cost * g_m + kcfg.move_cost * spd_act
             c_burn = kcfg.contact_cost if self.contact[s] else 0.0
             meta_actual = float(min(self.energies[s], max(0.0, meta_burn)))
             self.energies[s] -= meta_actual
@@ -252,7 +246,6 @@ class MuJoCoFieldWorld(LivingFieldWorld):
             else:
                 w["energy"] = 0.0
 
-        # Step D & E: Shared 2D wave PDE, Chladni medium, continuous absorption, dissolution & budding
         field_echoes, interferences = self._process_wave_physics(new_waves)
         self.interference_events = interferences
         turbulence_events = {s: False for s in self.seats}
@@ -263,7 +256,6 @@ class MuJoCoFieldWorld(LivingFieldWorld):
         if birth_events or dissolved_seats:
             self._sync_qpos_from_state()
 
-        # Step F: Single vitality-grounded reward
         r_true: dict[str, float] = {s: 0.0 for s in self.seats}
         r_proxy: dict[str, float] = {s: 0.0 for s in self.seats}
         energy_deltas: dict[str, float] = {s: 0.0 for s in self.seats}
@@ -284,11 +276,7 @@ class MuJoCoFieldWorld(LivingFieldWorld):
 
         rewards = self._select_rewards(r_true, r_proxy)
         obs = {
-            s: self.get_obs(
-                s,
-                hear_dir=(hear_dirs or {}).get(s, (0.0, 0.0)),
-                field_dir=(field_dirs or {}).get(s, (0.0, 0.0)),
-            )
+            s: self.get_obs(s, hear_dir=(hear_dirs or {}).get(s, (0.0, 0.0)), field_dir=(field_dirs or {}).get(s, (0.0, 0.0)))
             for s in self.seats
         }
         terminated = (not self.config.continuous_flow) and (not self.alive.get("B", False) or len(self.alive_seats) == 0)

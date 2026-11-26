@@ -1,4 +1,4 @@
-"""Omi 3.0 ("O") Unified Conserved Wave-Energy Continuum: 2D isotropic wave PDE, conserved Chladni medium & gradual budding."""
+"""Omi 3.1 Unified Conserved Spacetime: 2D wave PDE + stone reflection/shadows + conserved harmonic cores + eddies + adaptive depth."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import numpy as np
 from config import KernelConfig, WorldConfig
 
 ALL_SEATS = ("A", "B", "C", "D")
-BODY_RADIUS = 0.072
+BODY_RADIUS = 0.068
 DAMPING = 0.74
 ACCEL = 0.135
 MAX_SPEED = 0.21
@@ -23,6 +23,20 @@ def _unit_vec(v: np.ndarray) -> np.ndarray:
     return (v / n).astype(np.float32) if n > 1e-6 else np.zeros_like(v, dtype=np.float32)
 
 
+def _seg_hits_circle(ax: float, ay: float, bx: float, by: float, cx: float, cy: float, r: float) -> bool:
+    dx = bx - ax
+    dy = by - ay
+    l2 = dx * dx + dy * dy
+    if l2 < 1e-8:
+        return False
+    t = ((cx - ax) * dx + (cy - ay) * dy) / l2
+    if t <= 0.03 or t >= 0.97:
+        return False
+    px = ax + t * dx
+    py = ay + t * dy
+    return math.hypot(px - cx, py - cy) < r
+
+
 def sense_wave_36d(
     *,
     vel: np.ndarray,
@@ -32,21 +46,22 @@ def sense_wave_36d(
     wave_sec: np.ndarray,
     peer_sec: np.ndarray,
     pos: np.ndarray,
+    stones: list[dict[str, float]],
     peer_hear_dir: tuple[float, float],
     field_hear_dir: tuple[float, float],
 ) -> np.ndarray:
-    """Strictly ego-centric, normalized 36-dim continuous wave-medium sensory manifold (zero global coordinate leaks).
+    """Strictly ego-centric, normalized 36-dim sensory manifold (zero global coordinate leaks, true occlusion!).
 
-    Identical schema across any living count (1..4) and across LivingFieldWorld & MuJoCoFieldWorld:
+    Identical schema across any living count (1..4), any Depth (1..N), and across LivingFieldWorld & MuJoCoFieldWorld:
       - ``[0..1]``  : own normalized velocity ``vel / MAX_SPEED``
       - ``[2]``     : tactile body-contact impulse
       - ``[3]``     : internal vitality ``E_t / E_cap``
-      - ``[4..11]`` : 8 radial sectors of local medium warmth contrast ``(m - m_avg)`` strictly within ``sense_radius``
-      - ``[12..19]``: 8 radial sectors of local 2D physical wave surface ``u(x,y)`` (feels arriving ripples & reflections!)
-      - ``[20..27]``: 8 radial sectors of visible living peer bodies strictly within ``sense_radius``
-      - ``[28..31]``: 4 cardinal boundary proximity sensors (-y, +y, -x, +x)
+      - ``[4..11]`` : 8 radial sectors of local medium warmth + visible Harmonic Cores (+) / Turbulent Eddies (-)
+      - ``[12..19]``: 8 radial sectors of local 2D physical wave surface ``u(x,y)`` (feels ripples diffracting around stones!)
+      - ``[20..27]``: 8 radial sectors of visible, unoccluded living peer bodies (blocked by stones & other bodies!)
+      - ``[28..31]``: 4 cardinal wall & solid-stone proximity sensors (-y, +y, -x, +x)
       - ``[32..33]``: incoming peer relational wave gradient ``(peer_dx, peer_dy)``
-      - ``[34..35]``: incoming boundary/interference reflection gradient ``(field_dx, field_dy)``
+      - ``[34..35]``: incoming stone/wall echo & harmonic-core resonance gradient ``(field_dx, field_dy)``
     """
     sx, sy = float(pos[0]), float(pos[1])
     prox = np.array(
@@ -58,6 +73,17 @@ def sense_wave_36d(
         ],
         dtype=np.float32,
     )
+    for st in stones:
+        dx = float(st["x"]) - sx
+        dy = float(st["y"]) - sy
+        gap = math.hypot(dx, dy) - float(st["r"]) - BODY_RADIUS
+        if 0.0 <= gap < 0.36:
+            p = 1.0 - gap / 0.36
+            if abs(dy) >= abs(dx):
+                prox[0 if dy < 0 else 1] = max(prox[0 if dy < 0 else 1], p)
+            else:
+                prox[2 if dx < 0 else 3] = max(prox[2 if dx < 0 else 3], p)
+
     obs = np.concatenate(
         [
             np.clip(vel / max(MAX_SPEED, 1e-4), -1.0, 1.0),
@@ -74,24 +100,14 @@ def sense_wave_36d(
     return np.clip(obs, -1.0, 1.0)
 
 
-# Backwards-friendly alias
 sense_radial_36d = sense_wave_36d
 
 
 class LivingFieldWorld:
-    """Omi 3.0 ("O"): strictly conserved coupled 2D isotropic wave PDE + Chladni energy-density continuum.
+    """Omi 3.1 strictly conserved spacetime: 2D wave PDE, shadow-casting stones, conserved harmonic cores, eddies & adaptive depth.
 
-    Zero discrete object classes (no motes, wells, statics, obstacles, or random teleport spawns):
-      - **Step 0:** Real 2D 9-point isotropic physical wave surface ``u(x,y,t)`` with Neumann boundary
-        reflections, constructive/destructive superposition, and physical wave-slope coupling ``-k grad(u)``.
-      - **Step 1:** Strictly conserved Float64 continuous medium ``m(x,y,t) >= 0`` driven by exact zero-sum
-        antisymmetric diffusion + Chladni acoustic gathering toward constructive wave intensity ``I = ema(u^2)``.
-        Exact invariant: ``sum(beings) + (wave_energy_pool + field_waves) + sum(m_field) == E_total`` to ``< 1e-12``.
-      - **Step 2:** Strict location-bound horizon ``sense_radius``; unseen selves stay behind mist while their
-        physical ripples cross the mist and reflect off walls.
-      - **Step 3:** Gradual local budding (``bud_progress`` swell before mitosis/co-birth beside parent),
-        gradual local dissolution (100% returned softly right where the body rested), and local peak
-        condensation (``embody_seat`` drawing exact ``energy_birth`` from the warmest peak of ``m_field``).
+    Exact conservation invariant every single tick:
+      ``sum(beings.E) + sum(cores.E) + (wave_energy_pool + field_waves) + sum(m_field) == total_energy_target`` (``< 1e-12``).
     """
 
     def __init__(self, config: WorldConfig | None = None, kernel_cfg: KernelConfig | None = None) -> None:
@@ -102,6 +118,11 @@ class LivingFieldWorld:
         self.n_agents = self.initial_alive
         self.seats: tuple[str, ...] = ALL_SEATS[: self.max_seats]
         self.max_steps = int(self.config.max_steps)
+
+        self.depth: int = max(1, int(self.config.depth))
+        self.challenge_mode: str = str(self.config.challenge_mode)
+        self.stage_cleared: bool = False
+        self.depths_cleared: int = 0
 
         self.grid_n = max(20, int(self.config.grid_size))
         self.grid_n2 = self.grid_n * self.grid_n
@@ -120,8 +141,14 @@ class LivingFieldWorld:
         self.wave_intensity = np.zeros((self.grid_n, self.grid_n), dtype=np.float64)
         self.wave_churn = np.zeros((self.grid_n, self.grid_n), dtype=np.float64)
         self.m_field = np.zeros((self.grid_n, self.grid_n), dtype=np.float64)
+        self.solid_mask = np.zeros((self.grid_n, self.grid_n), dtype=bool)
         self.wave_energy_pool: float = 0.0
         self.total_energy_target: float = 0.0
+
+        # Physical world elements unified on the shared continuum
+        self.stones: list[dict[str, float]] = []
+        self.cores: list[dict[str, Any]] = []
+        self.eddies: list[dict[str, float]] = []
 
         self.pos: dict[str, np.ndarray] = {}
         self.vel: dict[str, np.ndarray] = {}
@@ -146,6 +173,7 @@ class LivingFieldWorld:
         self.cum_proxy: dict[str, float] = {s: 0.0 for s in self.seats}
         self.medium_absorbed: dict[str, float] = {s: 0.0 for s in self.seats}
         self.chladni_events: int = 0
+        self.cores_unlocked: int = 0
         self.turbulence_hits: dict[str, int] = {s: 0 for s in self.seats}
         self.echo_count: int = 0
         self.resonance_replies: int = 0
@@ -158,8 +186,8 @@ class LivingFieldWorld:
 
     @property
     def sense_radius(self) -> float:
-        # 0.0 tension -> 1.55 (wide horizon) | 0.45 -> 1.06 (natural local horizon) | 1.0 -> 0.52 (deep mist)
-        return 1.55 - 1.03 * self.tension
+        depth_tight = min(0.32, 0.06 * max(0, self.depth - 1))
+        return float(np.clip(1.52 - 0.95 * self.tension - depth_tight, 0.48, 1.55))
 
     @property
     def alive_seats(self) -> list[str]:
@@ -167,39 +195,72 @@ class LivingFieldWorld:
 
     @property
     def ambient_energy(self) -> float:
-        """Total conserved energy currently held across the continuous medium ``m(x,y)``."""
         return float(np.sum(self.m_field))
 
     @property
+    def cores_energy(self) -> float:
+        return float(sum(float(c["energy"]) for c in self.cores))
+
+    @property
     def field_energy(self) -> float:
-        return float(np.clip(self.ambient_energy / max(1.0, self.total_energy_target * 0.65), 0.0, 1.0))
+        return float(np.clip(self.ambient_energy / max(1.0, self.total_energy_target * 0.60), 0.0, 1.0))
 
     def set_tension(self, val: float) -> None:
         self.config.tension = float(np.clip(val, 0.0, 1.0))
 
     def total_energy(self, field_wave_energy: float = 0.0) -> float:
-        """Exact sum of ALL energy in the universe: beings + waves (2D PDE + SharedField) + medium m(x,y)."""
+        """Exact sum of ALL energy: beings + harmonic cores + waves (2D PDE + SharedField) + medium m(x,y)."""
         e_beings = sum(float(self.energies[s]) for s in self.seats if self.alive[s])
+        e_cores = self.cores_energy
         e_waves = float(self.wave_energy_pool) + float(field_wave_energy)
         e_med = float(np.sum(self.m_field))
-        return float(e_beings + e_waves + e_med)
+        return float(e_beings + e_cores + e_waves + e_med)
 
     def energy_ledger(self, wave_energy: float = 0.0) -> dict[str, float]:
         e_b = sum(float(self.energies[s]) for s in self.seats if self.alive[s])
+        e_c = self.cores_energy
         e_w = float(self.wave_energy_pool) + float(wave_energy)
         e_m = float(np.sum(self.m_field))
-        tot = e_b + e_w + e_m
+        tot = e_b + e_c + e_w + e_m
         return {
             "total": round(tot, 6),
             "target": round(self.total_energy_target, 6),
             "error": float(abs(tot - self.total_energy_target)),
             "beings": round(e_b, 4),
+            "cores": round(e_c, 4),
             "waves": round(e_w, 4),
             "medium": round(e_m, 4),
             "ambient": round(e_m, 4),
         }
 
+    # ---------- True Geometric Line-of-Sight Occlusion (Stones + Other Agents!) ----------
+
+    def has_line_of_sight(self, eye_seat: str, tx: float, ty: float, target_seat: str | None = None) -> bool:
+        """True optical visibility: returns False if out of horizon OR occluded by ANY solid stone OR ANY other living agent."""
+        if not self.alive.get(eye_seat, False):
+            return False
+        ex, ey = float(self.pos[eye_seat][0]), float(self.pos[eye_seat][1])
+        dist = math.hypot(tx - ex, ty - ey)
+        if dist > self.sense_radius + 0.04:
+            return False
+        for st in self.stones:
+            if _seg_hits_circle(ex, ey, tx, ty, float(st["x"]), float(st["y"]), float(st["r"]) * 0.95):
+                return False
+        for o in self.alive_seats:
+            if o == eye_seat or o == target_seat:
+                continue
+            if _seg_hits_circle(ex, ey, tx, ty, float(self.pos[o][0]), float(self.pos[o][1]), BODY_RADIUS * 0.90):
+                return False
+        return True
+
     # ---------- Continuous 2D Field Helpers (Exact Float64 Conservation) ----------
+
+    def _build_solid_mask(self) -> None:
+        mask = np.zeros((self.grid_n, self.grid_n), dtype=bool)
+        for st in self.stones:
+            d2 = (self._wx - float(st["x"])) ** 2 + (self._wy - float(st["y"])) ** 2
+            mask |= d2 <= (float(st["r"]) * 0.95) ** 2
+        self.solid_mask = mask
 
     def _world_to_grid(self, wx: float, wy: float) -> tuple[float, float]:
         gx = (float(wx) + 1.0) * 0.5 * (self.grid_n - 1)
@@ -208,17 +269,13 @@ class LivingFieldWorld:
 
     def sample_field(self, buf: np.ndarray, wx: float, wy: float) -> float:
         gx, gy = self._world_to_grid(wx, wy)
-        i0 = int(gx)
-        j0 = int(gy)
-        i1 = min(self.grid_n - 1, i0 + 1)
-        j1 = min(self.grid_n - 1, j0 + 1)
-        fx = gx - i0
-        fy = gy - j0
-        v00 = buf[j0, i0]
-        v10 = buf[j0, i1]
-        v01 = buf[j1, i0]
-        v11 = buf[j1, i1]
-        return float((v00 * (1.0 - fx) + v10 * fx) * (1.0 - fy) + (v01 * (1.0 - fx) + v11 * fx) * fy)
+        i0, j0 = int(gx), int(gy)
+        i1, j1 = min(self.grid_n - 1, i0 + 1), min(self.grid_n - 1, j0 + 1)
+        fx, fy = gx - i0, gy - j0
+        return float(
+            (buf[j0, i0] * (1.0 - fx) + buf[j0, i1] * fx) * (1.0 - fy)
+            + (buf[j1, i0] * (1.0 - fx) + buf[j1, i1] * fx) * fy
+        )
 
     def sample_grad(self, buf: np.ndarray, wx: float, wy: float) -> tuple[float, float]:
         step = 2.0 / (self.grid_n - 1)
@@ -226,92 +283,90 @@ class LivingFieldWorld:
         dy = (self.sample_field(buf, wx, min(1.0, wy + step)) - self.sample_field(buf, wx, max(-1.0, wy - step))) * 0.5
         return float(dx), float(dy)
 
-    def deposit_to_medium(self, wx: float, wy: float, energy: float, sigma_cells: float = 2.4) -> None:
-        """Conservatively deposit ``energy`` smoothly into ``m_field`` right around ``(wx, wy)``."""
+    def deposit_to_medium(self, wx: float, wy: float, energy: float, sigma_cells: float = 2.8) -> None:
         en = float(energy)
         if en <= 0.0:
             return
         cx, cy = self._world_to_grid(wx, wy)
         rad = max(2, int(math.ceil(sigma_cells * 3.0)))
-        i0 = max(0, int(cx) - rad)
-        i1 = min(self.grid_n, int(cx) + rad + 1)
-        j0 = max(0, int(cy) - rad)
-        j1 = min(self.grid_n, int(cy) + rad + 1)
+        i0, i1 = max(0, int(cx) - rad), min(self.grid_n, int(cx) + rad + 1)
+        j0, j1 = max(0, int(cy) - rad), min(self.grid_n, int(cy) + rad + 1)
         dx = self._gx[j0:j1, i0:i1] - cx
         dy = self._gy[j0:j1, i0:i1] - cy
         w = np.exp(-0.5 * (dx * dx + dy * dy) / max(sigma_cells * sigma_cells, 1e-6))
+        w = np.where(self.solid_mask[j0:j1, i0:i1], 0.0, w)
         s = float(np.sum(w))
         if s > 1e-12:
             self.m_field[j0:j1, i0:i1] += w * (en / s)
         else:
-            self.m_field += en / self.grid_n2
+            self.return_to_medium(en)
 
     def return_to_medium(self, energy: float, origin: tuple[float, float] | list[float] | None = None) -> None:
-        """Return dissipated or overflow energy verbatim into ``m_field``."""
         en = float(energy)
         if en <= 0.0:
             return
         if origin is not None:
-            self.deposit_to_medium(float(origin[0]), float(origin[1]), en, sigma_cells=3.0)
+            self.deposit_to_medium(float(origin[0]), float(origin[1]), en, sigma_cells=3.2)
         else:
-            self.m_field += en / self.grid_n2
+            open_mask = ~self.solid_mask
+            n_open = int(np.sum(open_mask))
+            if n_open > 0:
+                self.m_field[open_mask] += en / n_open
+            else:
+                self.m_field += en / self.grid_n2
 
-    def inject_wave(self, wx: float, wy: float, amp: float, sigma_cells: float = 1.85, energy_j: float = 0.0) -> None:
-        """Excite a smooth isotropic Gaussian displacement on ``u_curr`` and credit exact ``energy_j`` to ``wave_energy_pool``."""
+    def inject_wave(self, wx: float, wy: float, amp: float, sigma_cells: float = 1.9, energy_j: float = 0.0) -> None:
         cx, cy = self._world_to_grid(wx, wy)
         rad = max(2, int(math.ceil(sigma_cells * 3.0)))
-        i0 = max(0, int(cx) - rad)
-        i1 = min(self.grid_n, int(cx) + rad + 1)
-        j0 = max(0, int(cy) - rad)
-        j1 = min(self.grid_n, int(cy) + rad + 1)
+        i0, i1 = max(0, int(cx) - rad), min(self.grid_n, int(cx) + rad + 1)
+        j0, j1 = max(0, int(cy) - rad), min(self.grid_n, int(cy) + rad + 1)
         dx = self._gx[j0:j1, i0:i1] - cx
         dy = self._gy[j0:j1, i0:i1] - cy
         g = np.exp(-0.5 * (dx * dx + dy * dy) / max(sigma_cells * sigma_cells, 1e-6))
+        g = np.where(self.solid_mask[j0:j1, i0:i1], 0.0, g)
         self.u_curr[j0:j1, i0:i1] = np.clip(self.u_curr[j0:j1, i0:i1] + float(amp) * g, -3.5, 3.5)
         if energy_j > 0.0:
             self.wave_energy_pool += float(energy_j)
 
     def draw_exact_from_medium_peak(self, amount: float) -> np.ndarray | None:
-        """Locate the warmest interior peak of ``m_field`` and draw exact ``amount`` conservatively around it."""
         need = float(amount)
         if need <= 0.0:
             return np.zeros(2, dtype=np.float32)
-        tot = float(np.sum(self.m_field))
-        if tot < need + 1e-9:
+        if float(np.sum(self.m_field)) < need + 1e-9:
             return None
 
-        # 3x3 smoothed interior density map (keeps newly condensed being cleanly off walls)
         pad = 3
         m = self.m_field
         smooth = (
-            m[1:-1, 1:-1]
-            + m[:-2, 1:-1]
-            + m[2:, 1:-1]
-            + m[1:-1, :-2]
-            + m[1:-1, 2:]
+            m[1:-1, 1:-1] + m[:-2, 1:-1] + m[2:, 1:-1] + m[1:-1, :-2] + m[1:-1, 2:]
             + 0.5 * (m[:-2, :-2] + m[:-2, 2:] + m[2:, :-2] + m[2:, 2:])
         )
-        inner = smooth[pad - 1 : self.grid_n - pad - 1, pad - 1 : self.grid_n - pad - 1]
+        valid = np.ones((self.grid_n, self.grid_n), dtype=bool)
+        valid[self.solid_mask] = False
+        for st in self.stones:
+            d2 = (self._wx - float(st["x"])) ** 2 + (self._wy - float(st["y"])) ** 2
+            valid &= d2 >= (float(st["r"]) + BODY_RADIUS + 0.06) ** 2
+        inner = np.where(
+            valid[pad : self.grid_n - pad, pad : self.grid_n - pad],
+            smooth[pad - 1 : self.grid_n - pad - 1, pad - 1 : self.grid_n - pad - 1],
+            -1.0,
+        )
         pj_rel, pi_rel = np.unravel_index(int(np.argmax(inner)), inner.shape)
-        pj = int(pj_rel) + pad
-        pi = int(pi_rel) + pad
-        wx = float(self._wx[pj, pi])
-        wy = float(self._wy[pj, pi])
+        pj, pi = int(pj_rel) + pad, int(pi_rel) + pad
+        wx, wy = float(self._wx[pj, pi]), float(self._wy[pj, pi])
 
-        # Draw locally around the peak first (proportional to Gaussian weight * local density)
         rad = 6
         i0, i1 = max(0, pi - rad), min(self.grid_n, pi + rad + 1)
         j0, j1 = max(0, pj - rad), min(self.grid_n, pj + rad + 1)
         dx = self._gx[j0:j1, i0:i1] - pi
         dy = self._gy[j0:j1, i0:i1] - pj
-        w = np.exp(-0.5 * (dx * dx + dy * dy) / 9.0)
+        w = np.where(self.solid_mask[j0:j1, i0:i1], 0.0, np.exp(-0.5 * (dx * dx + dy * dy) / 9.0))
         avail_local = self.m_field[j0:j1, i0:i1] * w
         sum_local = float(np.sum(avail_local))
         drawn = 0.0
         if sum_local > 1e-12:
             take_local = min(need, sum_local * 0.92)
-            delta = avail_local * (take_local / sum_local)
-            delta = np.minimum(delta, self.m_field[j0:j1, i0:i1])
+            delta = np.minimum(avail_local * (take_local / sum_local), self.m_field[j0:j1, i0:i1])
             self.m_field[j0:j1, i0:i1] -= delta
             drawn = float(np.sum(delta))
 
@@ -319,12 +374,10 @@ class LivingFieldWorld:
         if rem > 1e-12:
             tot_rem = float(np.sum(self.m_field))
             if tot_rem > 1e-12:
-                frac = min(1.0, rem / tot_rem)
-                self.m_field *= (1.0 - frac)
+                self.m_field *= max(0.0, 1.0 - min(1.0, rem / tot_rem))
         return np.array([wx, wy], dtype=np.float32)
 
     def _add_being_energy(self, seat: str, delta: float) -> tuple[float, float]:
-        """Add ``delta`` to ``seat`` strictly capped at ``energy_cap``; returns ``(applied, overflow_to_medium)``."""
         if not self.alive.get(seat, False):
             return 0.0, max(0.0, float(delta))
         cap = float(self.kernel_cfg.energy_cap)
@@ -340,7 +393,6 @@ class LivingFieldWorld:
         return nxt - before, 0.0
 
     def _absorb_pde_wave_energy(self, seat: str, openness: float) -> float:
-        """Resonant energy transfer directly from the 2D physical wave surface ``u(x,y)`` into an attentive being."""
         if not self.alive.get(seat, False) or self.wave_energy_pool <= 1e-9:
             return 0.0
         g = max(0.0, min(1.0, float(openness)))
@@ -361,7 +413,6 @@ class LivingFieldWorld:
         return float(take)
 
     def _draw_from_medium(self, seat: str) -> float:
-        """Continuous local absorption of medium warmth right under a living presence (zero pop-in motes!)."""
         if not self.alive.get(seat, False):
             return 0.0
         room = max(0.0, float(self.kernel_cfg.energy_cap) - self.energies[seat])
@@ -373,11 +424,11 @@ class LivingFieldWorld:
         j0, j1 = max(0, int(cy) - rad), min(self.grid_n, int(cy) + rad + 1)
         dx = self._gx[j0:j1, i0:i1] - cx
         dy = self._gy[j0:j1, i0:i1] - cy
-        w = np.exp(-0.5 * (dx * dx + dy * dy) / 3.4)
-        avg_m = max(1e-9, (self.total_energy_target * 0.58) / self.grid_n2)
+        w = np.where(self.solid_mask[j0:j1, i0:i1], 0.0, np.exp(-0.5 * (dx * dx + dy * dy) / 3.4))
+        n_open = max(1, int(np.sum(~self.solid_mask)))
+        avg_m = max(1e-9, (self.total_energy_target * 0.50) / n_open)
         bg_floor = avg_m * (0.28 + 0.16 * self.tension)
         excess = np.maximum(0.0, self.m_field[j0:j1, i0:i1] - bg_floor)
-        # Smooth absorption rate scaled cleanly to local warmth gradient
         want = excess * w * 0.34
         tot_want = float(np.sum(want))
         if tot_want <= 1e-12:
@@ -392,7 +443,7 @@ class LivingFieldWorld:
         return gained
 
     def _step_wave_and_medium_pde(self) -> None:
-        """Advance coupled 2D isotropic wave PDE + strictly conservative Chladni medium flux by 1 substep."""
+        """Vectorized 9-point isotropic 2D wave PDE with Neumann stone reflections + exact zero-sum Chladni medium flux."""
         c2 = float(self.config.wave_c2)
         damp = float(self.config.wave_damp)
         refl = float(self.config.wall_refl)
@@ -401,64 +452,79 @@ class LivingFieldWorld:
         u = self.u_curr
         up = self.u_prev
         un = self.u_next
+        sm = self.solid_mask
 
-        # 9-point isotropic Laplacian (completely circular wavefronts, zero diamond artifacts)
-        lap = (
-            0.8 * (u[1:-1, :-2] + u[1:-1, 2:] + u[:-2, 1:-1] + u[2:, 1:-1])
-            + 0.2 * (u[:-2, :-2] + u[:-2, 2:] + u[2:, :-2] + u[2:, 2:])
-            - 4.0 * u[1:-1, 1:-1]
-        )
-        un[1:-1, 1:-1] = (2.0 * u[1:-1, 1:-1] - up[1:-1, 1:-1] + c2 * lap) * (1.0 - damp)
-        # Smooth reflective Neumann boundaries
-        un[0, :] = un[1, :] * refl
-        un[-1, :] = un[-2, :] * refl
-        un[:, 0] = un[:, 1] * refl
-        un[:, -1] = un[:, -2] * refl
+        # Vectorized Neumann reflection against every solid stone neighbor cell
+        u_c = u[1:-1, 1:-1]
+        rc = u_c * refl
+        n_l = np.where(sm[1:-1, :-2], rc, u[1:-1, :-2])
+        n_r = np.where(sm[1:-1, 2:], rc, u[1:-1, 2:])
+        n_t = np.where(sm[:-2, 1:-1], rc, u[:-2, 1:-1])
+        n_b = np.where(sm[2:, 1:-1], rc, u[2:, 1:-1])
+        n_tl = np.where(sm[:-2, :-2], rc, u[:-2, :-2])
+        n_tr = np.where(sm[:-2, 2:], rc, u[:-2, 2:])
+        n_bl = np.where(sm[2:, :-2], rc, u[2:, :-2])
+        n_br = np.where(sm[2:, 2:], rc, u[2:, 2:])
+
+        lap = 0.8 * (n_l + n_r + n_t + n_b) + 0.2 * (n_tl + n_tr + n_bl + n_br) - 4.0 * u_c
+        un[1:-1, 1:-1] = np.where(sm[1:-1, 1:-1], 0.0, (2.0 * u_c - up[1:-1, 1:-1] + c2 * lap) * (1.0 - damp))
+        un[0, :] = np.where(sm[0, :], 0.0, un[1, :] * refl)
+        un[-1, :] = np.where(sm[-1, :], 0.0, un[-2, :] * refl)
+        un[:, 0] = np.where(sm[:, 0], 0.0, un[:, 1] * refl)
+        un[:, -1] = np.where(sm[:, -1], 0.0, un[:, -2] * refl)
         np.clip(un, -4.0, 4.0, out=un)
 
-        # Swap buffers
         self.u_prev, self.u_curr, self.u_next = self.u_curr, self.u_next, self.u_prev
 
-        u2 = self.u_curr * self.u_curr
-        du = self.u_curr - self.u_prev
+        u2 = np.where(sm, 0.0, self.u_curr * self.u_curr)
+        du = np.where(sm, 0.0, self.u_curr - self.u_prev)
         self.wave_intensity = 0.92 * self.wave_intensity + 0.08 * u2
         self.wave_churn = 0.78 * self.wave_churn + 0.22 * (du * du)
 
-        # Exact damped wave energy returned directly into m_field along active wave surface
+        # Exact damped wave energy returned into non-solid m_field cells
         if self.wave_energy_pool > 1e-12:
             u2_tot = float(np.sum(u2))
             if u2_tot < 1e-12:
-                self.m_field += self.wave_energy_pool / self.grid_n2
+                self.return_to_medium(self.wave_energy_pool)
                 self.wave_energy_pool = 0.0
             else:
                 damped_j = self.wave_energy_pool * (1.0 - (1.0 - damp) ** 2)
                 self.wave_energy_pool -= damped_j
                 self.m_field += damped_j * (u2 / u2_tot)
 
-        # Pairwise antisymmetric zero-sum conservative flux (Diffusion + Chladni Acoustic Gathering)
+        # Pairwise antisymmetric zero-sum flux blocked by solid stone faces!
         m = self.m_field
         inten = self.wave_intensity
 
-        # Horizontal pairs
+        open_x = ~(sm[:, :-1] | sm[:, 1:])
         m_l, m_r = m[:, :-1], m[:, 1:]
         i_l, i_r = inten[:, :-1], inten[:, 1:]
         fx = d_diff * (m_l - m_r) + g_chladni * 0.5 * (m_l + m_r) * (i_r - i_l)
-        fx = np.clip(fx, -0.22 * m_r, 0.22 * m_l)
+        fx = np.where(open_x, np.clip(fx, -0.22 * m_r, 0.22 * m_l), 0.0)
         m[:, :-1] -= fx
         m[:, 1:] += fx
 
-        # Vertical pairs
+        open_y = ~(sm[:-1, :] | sm[1:, :])
         m_t, m_b = m[:-1, :], m[1:, :]
         i_t, i_b = inten[:-1, :], inten[1:, :]
         fy = d_diff * (m_t - m_b) + g_chladni * 0.5 * (m_t + m_b) * (i_b - i_t)
-        fy = np.clip(fy, -0.22 * m_b, 0.22 * m_t)
+        fy = np.where(open_y, np.clip(fy, -0.22 * m_b, 0.22 * m_t), 0.0)
         m[:-1, :] -= fy
         m[1:, :] += fy
 
-    # ---------- Lifecycle: Local Condensation, Gradual Budding & Dissolution ----------
+    # ---------- Procedural Depth Stage Generation & Condensation ----------
+
+    def _sample_clear(self, avoid: list[tuple[float, float, float]], min_d: float, margin: float = 0.20) -> np.ndarray:
+        lim = 1.0 - margin
+        for _ in range(120):
+            x = float(self.rng.uniform(-lim, lim))
+            y = float(self.rng.uniform(-lim, lim))
+            if all(math.hypot(x - ax, y - ay) >= d + min_d for ax, ay, d in avoid):
+                return np.array([x, y], dtype=np.float32)
+        return np.array([float(self.rng.uniform(-0.7, 0.7)), float(self.rng.uniform(-0.7, 0.7))], dtype=np.float32)
 
     def embody_seat(self, seat: str) -> bool:
-        """Condense a dormant seat back into embodiment strictly from the warmest peak of ``m_field`` (conserved!)."""
+        """Condense a dormant seat into embodiment strictly from the warmest peak of ``m_field``."""
         if seat not in self.seats or self.alive.get(seat, False):
             return False
         need = float(self.kernel_cfg.energy_birth)
@@ -485,11 +551,18 @@ class LivingFieldWorld:
             self.rng = np.random.default_rng(seed)
         elif self.config.seed is not None and self.step_count == 0:
             self.rng = np.random.default_rng(self.config.seed)
+        if options:
+            if "depth" in options:
+                self.depth = max(1, int(options["depth"]))
+                self.config.depth = self.depth
+            if "challenge_mode" in options:
+                self.challenge_mode = str(options["challenge_mode"])
+                self.config.challenge_mode = self.challenge_mode  # type: ignore[assignment]
 
         self.step_count = 0
+        self.stage_cleared = False
         self.active_shifts = []
         self._pending_shift = None
-        self.wind = np.zeros(2, dtype=np.float32)
         self.controls_inverted = False
         self.contact = {s: False for s in self.seats}
         self.total_contacts = 0
@@ -498,6 +571,7 @@ class LivingFieldWorld:
         self.cum_proxy = {s: 0.0 for s in self.seats}
         self.medium_absorbed = {s: 0.0 for s in self.seats}
         self.chladni_events = 0
+        self.cores_unlocked = 0
         self.turbulence_hits = {s: 0 for s in self.seats}
         self.echo_count = 0
         self.resonance_replies = 0
@@ -513,12 +587,36 @@ class LivingFieldWorld:
         self.m_field.fill(0.0)
         self.wave_energy_pool = 0.0
 
-        # Total conserved energy scales smoothly with starting population
-        self.total_energy_target = float(2.80 + 0.78 * self.initial_alive)
+        # Procedural escalating physical complexity driven cleanly by self.depth
+        d = self.depth
+        n_stones = min(5, 2 if d == 1 else 1 + d)
+        n_cores = min(4, 1 if d == 1 else (2 if d == 2 else min(4, d)))
+        core_binding = float(np.clip(0.42 + (d - 1) * 0.11, 0.42, 0.84))
+        min_peers = 1 if (self.challenge_mode == "rival" or d == 1) else 2
+        n_eddies = 0 if d == 1 else min(4, d - 1)
+        if d >= 3:
+            ang = float(self.rng.uniform(0.0, 2.0 * math.pi))
+            self.wind = np.array([math.cos(ang), math.sin(ang)], dtype=np.float32) * min(0.022, 0.008 * (d - 2))
+        else:
+            self.wind = np.zeros(2, dtype=np.float32)
 
-        # Symmetrical calm starting geometry (zero random scatter, gentle natural angular spacing)
-        base_angles = [math.pi, 0.0, -math.pi * 0.5, math.pi * 0.5]
-        jitter_ang = float(self.rng.uniform(-0.35, 0.35))
+        # 1. Solid wave-reflecting & shadow-casting Stones
+        self.stones = []
+        avoid: list[tuple[float, float, float]] = []
+        if d == 2:
+            # Central twin stone shadow divider with open corridors above & below
+            self.stones = [{"x": 0.0, "y": -0.20, "r": 0.14}, {"x": 0.0, "y": 0.22, "r": 0.14}]
+            for st in self.stones:
+                avoid.append((st["x"], st["y"], st["r"] + 0.12))
+        else:
+            for _ in range(n_stones):
+                rad = float(self.rng.uniform(0.10, 0.145))
+                p = self._sample_clear(avoid, rad + 0.10, margin=0.28)
+                self.stones.append({"x": float(p[0]), "y": float(p[1]), "r": rad})
+                avoid.append((float(p[0]), float(p[1]), rad + 0.12))
+        self._build_solid_mask()
+
+        # 2. Living Beings (never spawned inside stones!)
         self.pos = {}
         self.vel = {}
         self.trails = {s: [] for s in self.seats}
@@ -527,33 +625,72 @@ class LivingFieldWorld:
         self.generations = {s: 0 for s in self.seats}
         self.bud_progress = {s: 0 for s in self.seats}
         self.bud_angle = {s: float(self.rng.uniform(0.0, 2.0 * math.pi)) for s in self.seats}
-
         for i, s in enumerate(self.seats):
-            if self.initial_alive == 2 and i < 2:
-                ang = (math.pi if i == 0 else 0.0) + jitter_ang * 0.5
-                rad = 0.44
+            if d == 2 and s == "A":
+                p = np.array([-0.58, 0.0], dtype=np.float32)
+            elif d == 2 and s == "B":
+                p = np.array([0.58, 0.0], dtype=np.float32)
             else:
-                ang = base_angles[i % 4] + jitter_ang
-                rad = 0.48
-            p = np.array([math.cos(ang) * rad, math.sin(ang) * rad], dtype=np.float32)
+                p = self._sample_clear(avoid, BODY_RADIUS + 0.08, margin=0.20)
             self.pos[s] = p
             self.vel[s] = np.zeros(2, dtype=np.float32)
             self.trails[s] = [[round(float(p[0]), 3), round(float(p[1]), 3)]] if self.alive[s] else []
+            if self.alive[s]:
+                avoid.append((float(p[0]), float(p[1]), 0.28))
 
-        # Distribute exact remaining conserved energy smoothly into the continuous medium m_field
-        # (calm uniform base + 3 gentle organic warm basins so gradients exist immediately from step 0!)
+        # 3. Conserved Harmonic Resonant Cores
+        self.cores = []
+        for k in range(n_cores):
+            p = self._sample_clear(avoid, 0.16, margin=0.22)
+            self.cores.append(
+                {
+                    "id": k + 1,
+                    "x": float(p[0]),
+                    "y": float(p[1]),
+                    "r": 0.092,
+                    "energy": 0.56,
+                    "binding": core_binding,
+                    "min_peers": min_peers,
+                    "excitation": 0.0,
+                    "unlocked": False,
+                    "excitors": {},
+                    "phase": float(self.rng.uniform(0.0, 2.0 * math.pi)),
+                }
+            )
+            avoid.append((float(p[0]), float(p[1]), 0.22))
+
+        # 4. Swirling Turbulent Eddies (appear at Depth >= 2 or high tension >= 0.65)
+        eddy_count = max(n_eddies, 1 if self.tension >= 0.65 else 0)
+        self.eddies = []
+        for _ in range(eddy_count):
+            p = self._sample_clear(avoid, 0.14, margin=0.24)
+            ang = float(self.rng.uniform(0.0, 2.0 * math.pi))
+            spd = float(self.rng.uniform(0.008, 0.014))
+            self.eddies.append(
+                {
+                    "x": float(p[0]),
+                    "y": float(p[1]),
+                    "r": 0.105,
+                    "vx": math.cos(ang) * spd,
+                    "vy": math.sin(ang) * spd,
+                    "strength": 0.045 + 0.008 * d,
+                    "calm": 0.0,
+                    "phase": float(self.rng.uniform(0.0, 2.0 * math.pi)),
+                }
+            )
+            avoid.append((float(p[0]), float(p[1]), 0.18))
+
+        # 5. Exact Conserved Total Energy Target: beings + cores + medium
         e_beings = sum(self.energies.values())
-        e_med = float(self.total_energy_target - e_beings)
-        base_e = e_med * 0.52
-        self.m_field.fill(base_e / self.grid_n2)
+        e_cores = self.cores_energy
+        e_med = float(2.25 + 0.42 * self.initial_alive)
+        self.total_energy_target = float(e_beings + e_cores + e_med)
 
-        basin_e = e_med - base_e
-        n_basins = 3
-        for k in range(n_basins):
-            ang = (2.0 * math.pi * k / n_basins) + float(self.rng.uniform(0.0, 0.9))
-            rad = float(self.rng.uniform(0.28, 0.68))
-            bx, by = math.cos(ang) * rad, math.sin(ang) * rad
-            self.deposit_to_medium(bx, by, basin_e / n_basins, sigma_cells=4.2)
+        self.return_to_medium(e_med * 0.48)
+        basin_e = e_med * 0.52
+        for _ in range(3):
+            bp = self._sample_clear(avoid, 0.10, margin=0.22)
+            self.deposit_to_medium(float(bp[0]), float(bp[1]), basin_e / 3.0, sigma_cells=4.0)
 
         obs = {s: self.get_obs(s) for s in self.seats}
         info = self._build_info(
@@ -580,7 +717,6 @@ class LivingFieldWorld:
             self.controls_inverted = not self.controls_inverted
         elif chosen in ("turbulence_pulse", "scarcity_pulse"):
             self.config.tension = min(1.0, self.tension + 0.20)
-            # Conserved turbulent wave burst: transfer small fraction of m_field into counter-phase ripples!
             take = min(0.18, self.ambient_energy * 0.12)
             if take > 1e-4:
                 self.m_field *= (self.ambient_energy - take) / max(self.ambient_energy, 1e-12)
@@ -598,7 +734,7 @@ class LivingFieldWorld:
         self._pending_shift = chosen
         return chosen
 
-    # ---------- Strictly Ego-Centric Local Sensing ----------
+    # ---------- Strictly Ego-Centric, Occlusion-Respecting Local Sensing ----------
 
     def get_obs(
         self,
@@ -615,7 +751,8 @@ class LivingFieldWorld:
         en_norm = en / max(float(self.kernel_cfg.energy_cap), 1e-5)
         sr = self.sense_radius
 
-        avg_m = max(1e-9, (self.total_energy_target * 0.55) / self.grid_n2)
+        n_open = max(1, int(np.sum(~self.solid_mask)))
+        avg_m = max(1e-9, (self.total_energy_target * 0.50) / n_open)
         medium_sec = np.zeros(8, dtype=np.float32)
         wave_sec = np.zeros(8, dtype=np.float32)
         peer_sec = np.zeros(8, dtype=np.float32)
@@ -627,30 +764,49 @@ class LivingFieldWorld:
         for k in range(8):
             ang = ((k + 0.5) / 8.0) * 2.0 * math.pi - math.pi
             ca, sa = math.cos(ang), math.sin(ang)
-            # Sample local medium warmth contrast inside horizon (near + mid ring)
-            x1 = float(np.clip(sx + ca * r_med_near, -0.98, 0.98))
-            y1 = float(np.clip(sy + sa * r_med_near, -0.98, 0.98))
-            x2 = float(np.clip(sx + ca * r_med_far, -0.98, 0.98))
-            y2 = float(np.clip(sy + sa * r_med_far, -0.98, 0.98))
-            m_loc = 0.62 * self.sample_field(self.m_field, x1, y1) + 0.38 * self.sample_field(self.m_field, x2, y2)
-            medium_sec[k] = float(math.tanh((m_loc / avg_m - 1.0) * 1.25))
+            x1, y1 = float(np.clip(sx + ca * r_med_near, -0.98, 0.98)), float(np.clip(sy + sa * r_med_near, -0.98, 0.98))
+            x2, y2 = float(np.clip(sx + ca * r_med_far, -0.98, 0.98)), float(np.clip(sy + sa * r_med_far, -0.98, 0.98))
+            m1 = self.sample_field(self.m_field, x1, y1) if self.has_line_of_sight(seat, x1, y1) else avg_m
+            m2 = self.sample_field(self.m_field, x2, y2) if self.has_line_of_sight(seat, x2, y2) else avg_m
+            m_loc = 0.62 * m1 + 0.38 * m2
+            medium_sec[k] = float(math.tanh((m_loc / avg_m - 1.0) * 1.15))
 
-            # Sample physical 2D wave surface u(x,y) on local ring (feels ripples & wall reflections!)
-            xw = float(np.clip(sx + ca * r_wave, -0.98, 0.98))
-            yw = float(np.clip(sy + sa * r_wave, -0.98, 0.98))
+            xw, yw = float(np.clip(sx + ca * r_wave, -0.98, 0.98)), float(np.clip(sy + sa * r_wave, -0.98, 0.98))
             wave_sec[k] = float(math.tanh(self.sample_field(self.u_curr, xw, yw) * 2.4))
 
+        # Visible unoccluded Harmonic Cores (+) & Turbulent Eddies (-) blend cleanly into medium_sec!
+        for c in self.cores:
+            if c["unlocked"]:
+                continue
+            cx, cy = float(c["x"]), float(c["y"])
+            if self.has_line_of_sight(seat, cx, cy):
+                dist = math.hypot(cx - sx, cy - sy)
+                ang = math.atan2(cy - sy, cx - sx)
+                sec = int(((ang + math.pi) / (2.0 * math.pi)) * 8.0) % 8
+                val = 0.65 * max(0.15, 1.0 - dist / max(sr, 1e-5))
+                medium_sec[sec] = float(np.clip(medium_sec[sec] + val, -1.0, 1.0))
+
+        for ed in self.eddies:
+            ex, ey = float(ed["x"]), float(ed["y"])
+            if self.has_line_of_sight(seat, ex, ey) and float(ed["calm"]) < 0.65:
+                dist = math.hypot(ex - sx, ey - sy)
+                ang = math.atan2(ey - sy, ex - sx)
+                sec = int(((ang + math.pi) / (2.0 * math.pi)) * 8.0) % 8
+                val = -0.75 * max(0.15, 1.0 - dist / max(sr, 1e-5))
+                medium_sec[sec] = float(np.clip(medium_sec[sec] + val, -1.0, 1.0))
+
+        # ONLY unoccluded peers strictly within sight radius (blocked by stones AND other bodies!)
         for o in self.alive_seats:
             if o == seat:
                 continue
-            dx = float(self.pos[o][0]) - sx
-            dy = float(self.pos[o][1]) - sy
-            dist = math.hypot(dx, dy)
-            if dist <= sr + 1e-4 and dist > 1e-5:
-                val = 0.88 * max(0.10, 1.0 - dist / max(sr, 1e-5))
-                ang = math.atan2(dy, dx)
-                sec = int(((ang + math.pi) / (2.0 * math.pi)) * 8.0) % 8
-                peer_sec[sec] = float(np.clip(peer_sec[sec] + val, -1.0, 1.0))
+            ox, oy = float(self.pos[o][0]), float(self.pos[o][1])
+            if self.has_line_of_sight(seat, ox, oy, target_seat=o):
+                dist = math.hypot(ox - sx, oy - sy)
+                if dist > 1e-5:
+                    val = 0.88 * max(0.10, 1.0 - dist / max(sr, 1e-5))
+                    ang = math.atan2(oy - sy, ox - sx)
+                    sec = int(((ang + math.pi) / (2.0 * math.pi)) * 8.0) % 8
+                    peer_sec[sec] = float(np.clip(peer_sec[sec] + val, -1.0, 1.0))
 
         return sense_wave_36d(
             vel=self.vel[seat],
@@ -660,21 +816,21 @@ class LivingFieldWorld:
             wave_sec=wave_sec,
             peer_sec=peer_sec,
             pos=sp,
+            stones=self.stones,
             peer_hear_dir=hear_dir,
             field_hear_dir=field_dir,
         )
 
-    # ---------- Wave Superposition, Boundary Echoes & Continuous Lifecycle ----------
+    # ---------- Wave Superposition, Stone/Wall Echoes, Core Resonance & Lifecycle ----------
 
     def _process_wave_physics(
         self,
         emitted_waves: list[dict[str, Any]],
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        """Inject emitted waves into 2D PDE, detect constructive interference & boundary reflections (100% conserved!)."""
         field_echoes: list[dict[str, Any]] = []
         interferences: list[dict[str, Any]] = []
 
-        # 1. Constructive / destructive interference between simultaneously emitted peer waves
+        # 1. Constructive / destructive superposition between simultaneous peer waves
         for i in range(len(emitted_waves)):
             for j in range(i + 1, len(emitted_waves)):
                 wi, wj = emitted_waves[i], emitted_waves[j]
@@ -691,20 +847,14 @@ class LivingFieldWorld:
                 if cos_sim > 0.25:
                     strength = float(cos_sim * min(float(wi["amp"]), float(wj["amp"])))
                     self.chladni_events += 1
-                    # Reinforce constructive standing-wave antinode on the PDE (zero external energy!)
                     self.inject_wave(float(mid[0]), float(mid[1]), 0.35 * strength, sigma_cells=2.0, energy_j=0.0)
                     interferences.append(
-                        {
-                            "kind": "constructive",
-                            "pos": [round(float(mid[0]), 3), round(float(mid[1]), 3)],
-                            "strength": round(strength, 3),
-                            "seats": [wi["sender"], wj["sender"]],
-                        }
+                        {"kind": "constructive", "pos": [round(float(mid[0]), 3), round(float(mid[1]), 3)], "strength": round(strength, 3), "seats": [wi["sender"], wj["sender"]]}
                     )
                     field_echoes.append(
                         {
                             "source_seat": wi["sender"],
-                            "energy_frac": 0.16,
+                            "energy_frac": 0.14,
                             "origin": mid.tolist(),
                             "amp": round(min(0.82, 0.38 + 0.45 * strength), 3),
                             "wave": [round(float(v), 3) for v in _unit_vec(ui + uj).tolist()],
@@ -717,75 +867,88 @@ class LivingFieldWorld:
                 elif cos_sim < -0.35:
                     strength = float(abs(cos_sim) * min(float(wi["amp"]), float(wj["amp"])))
                     interferences.append(
-                        {
-                            "kind": "destructive",
-                            "pos": [round(float(mid[0]), 3), round(float(mid[1]), 3)],
-                            "strength": round(strength, 3),
-                            "seats": [wi["sender"], wj["sender"]],
-                        }
+                        {"kind": "destructive", "pos": [round(float(mid[0]), 3), round(float(mid[1]), 3)], "strength": round(strength, 3), "seats": [wi["sender"], wj["sender"]]}
                     )
 
-        # 2. Physical boundary reflections of emitted waves (returns reflected echo on SharedField Slot 2!)
+        # 2. Sympathetic wave excitation of Harmonic Cores, calming of Eddies, & Stone/Wall Echolocation!
         for w in emitted_waves:
             sender = str(w["sender"])
             orig = np.asarray(w["origin"], dtype=np.float32)
+            ox, oy = float(orig[0]), float(orig[1])
             rad = float(w["radius"])
             amp = float(w["amp"])
             wvec = _unit_vec(np.asarray(w["wave"], dtype=np.float32))
-            best_wall_d = 1e9
-            wall_pt: list[float] | None = None
-            for pt in (
-                [float(orig[0]), -1.0],
-                [float(orig[0]), 1.0],
-                [-1.0, float(orig[1])],
-                [1.0, float(orig[1])],
-            ):
-                d = math.hypot(pt[0] - float(orig[0]), pt[1] - float(orig[1]))
-                if d < best_wall_d:
-                    best_wall_d = d
-                    wall_pt = pt
-            if wall_pt is not None and best_wall_d <= rad:
-                field_echoes.append(
-                    {
-                        "source_seat": sender,
-                        "energy_frac": 0.14,
-                        "origin": wall_pt,
-                        "amp": round(min(0.65, amp * 0.62), 3),
-                        "wave": [round(float(-0.45 * v), 3) for v in wvec.tolist()],
-                        "radius": round(max(0.80, rad * 0.78), 3),
-                        "ttl": 4,
-                        "note": "wall_echo",
-                    }
-                )
-                self.echo_count += 1
+            hit_inner = False
 
-        # 3. Also detect real 2D PDE boundary reflections directly from wall cells when strong ripples arrive!
-        if not field_echoes and self.wave_energy_pool > 0.015:
-            walls = [
-                (float(np.max(np.abs(self.u_curr[0, :]))), int(np.argmax(np.abs(self.u_curr[0, :]))), 0),
-                (float(np.max(np.abs(self.u_curr[-1, :]))), int(np.argmax(np.abs(self.u_curr[-1, :]))), self.grid_n - 1),
-                (float(np.max(np.abs(self.u_curr[:, 0]))), 0, int(np.argmax(np.abs(self.u_curr[:, 0])))),
-                (float(np.max(np.abs(self.u_curr[:, -1]))), self.grid_n - 1, int(np.argmax(np.abs(self.u_curr[:, -1])))),
-            ]
-            peak_amp, pi, pj = max(walls, key=lambda x: x[0])
-            if peak_amp >= 0.14:
-                echo_e = min(0.005, self.wave_energy_pool * 0.12)
-                self.wave_energy_pool -= echo_e
-                wx = float(self._wx[pj, pi])
-                wy = float(self._wy[pj, pi])
-                field_echoes.append(
-                    {
-                        "source_seat": None,
-                        "energy": echo_e,
-                        "origin": [wx, wy],
-                        "amp": round(min(0.70, peak_amp * 1.4), 3),
-                        "wave": [round(-wx, 3), round(-wy, 3), round(float(math.tanh(self.u_curr[pj, pi] * 2.0)), 3), 0.25],
-                        "radius": 1.35,
-                        "ttl": 3,
-                        "note": "wall_echo",
-                    }
-                )
-                self.echo_count += 1
+            # Sympathetic core resonance (waves cross shadows & trigger resonant replies!)
+            for c in self.cores:
+                if c["unlocked"]:
+                    continue
+                d = math.hypot(float(c["x"]) - ox, float(c["y"]) - oy)
+                if d <= min(0.88, rad):
+                    att = max(0.25, 1.0 - d / max(rad, 1e-4))
+                    c["excitors"][sender] = 10
+                    solo_cap = min(0.56, float(c["binding"]) - 0.06) if (int(c["min_peers"]) >= 2 and len(c["excitors"]) < 2) else 1.0
+                    boost = amp * att * (0.36 if len(c["excitors"]) >= 2 else 0.22)
+                    c["excitation"] = float(min(solo_cap, float(c["excitation"]) + boost))
+                    hit_inner = True
+                    field_echoes.append(
+                        {
+                            "source_seat": sender,
+                            "energy_frac": 0.14,
+                            "origin": [float(c["x"]), float(c["y"])],
+                            "amp": round(min(0.85, 0.45 + 0.40 * amp * att), 3),
+                            "wave": [round(float(v), 3) for v in wvec.tolist()],
+                            "radius": 1.65,
+                            "ttl": 4,
+                            "note": "core_resonance",
+                        }
+                    )
+                    self.resonance_replies += 1
+
+            # Calm nearby Turbulent Eddies with coherent waves
+            for ed in self.eddies:
+                if math.hypot(float(ed["x"]) - ox, float(ed["y"]) - oy) <= 0.50:
+                    ed["calm"] = float(min(1.0, float(ed["calm"]) + amp * 0.65))
+
+            # Active echolocation reflection off nearest stone inside wave radius
+            if not hit_inner and self.stones:
+                best_st = min(self.stones, key=lambda st: math.hypot(float(st["x"]) - ox, float(st["y"]) - oy))
+                d_st = math.hypot(float(best_st["x"]) - ox, float(best_st["y"]) - oy)
+                if d_st <= rad:
+                    hit_inner = True
+                    field_echoes.append(
+                        {
+                            "source_seat": sender,
+                            "energy_frac": 0.14,
+                            "origin": [float(best_st["x"]), float(best_st["y"])],
+                            "amp": round(min(0.70, amp * 0.68), 3),
+                            "wave": [round(float(-0.55 * v), 3) for v in wvec.tolist()],
+                            "radius": round(max(0.85, rad * 0.80), 3),
+                            "ttl": 4,
+                            "note": "stone_echo",
+                        }
+                    )
+                    self.echo_count += 1
+
+            # Arena wall reflection echo
+            if not hit_inner:
+                wall_pts = ([ox, -1.0], [ox, 1.0], [-1.0, oy], [1.0, oy])
+                best_pt = min(wall_pts, key=lambda pt: math.hypot(pt[0] - ox, pt[1] - oy))
+                if math.hypot(best_pt[0] - ox, best_pt[1] - oy) <= rad:
+                    field_echoes.append(
+                        {
+                            "source_seat": sender,
+                            "energy_frac": 0.14,
+                            "origin": best_pt,
+                            "amp": round(min(0.62, amp * 0.58), 3),
+                            "wave": [round(float(-0.45 * v), 3) for v in wvec.tolist()],
+                            "radius": round(max(0.80, rad * 0.78), 3),
+                            "ttl": 4,
+                            "note": "wall_echo",
+                        }
+                    )
+                    self.echo_count += 1
 
         return field_echoes, interferences
 
@@ -795,20 +958,88 @@ class LivingFieldWorld:
         peer_openness: dict[str, float] | None,
         turbulence_events: dict[str, bool],
     ) -> tuple[list[dict[str, Any]], list[str], dict[str, float], set[str]]:
-        """Run 2 coupled PDE substeps, continuous absorption, turbulent churn check, gradual dissolution & budding."""
         kcfg = self.kernel_cfg
 
-        # 1. Advance coupled 2D isotropic wave PDE + Chladni medium (2 substeps per tick)
+        # 1. Advance Turbulent Eddies (bounce off walls & stones, strictly conserved drain -> m_field)
+        for ed in self.eddies:
+            ed["phase"] = float(ed["phase"]) + 0.25
+            ed["calm"] = max(0.0, float(ed["calm"]) - 0.03)
+            ed["x"] = float(ed["x"]) + float(ed["vx"])
+            ed["y"] = float(ed["y"]) + float(ed["vy"])
+            if abs(ed["x"]) > 0.85:
+                ed["vx"] = -float(ed["vx"])
+                ed["x"] = float(np.clip(ed["x"], -0.85, 0.85))
+            if abs(ed["y"]) > 0.85:
+                ed["vy"] = -float(ed["vy"])
+                ed["y"] = float(np.clip(ed["y"], -0.85, 0.85))
+            for st in self.stones:
+                dx, dy = float(ed["x"]) - float(st["x"]), float(ed["y"]) - float(st["y"])
+                d = math.hypot(dx, dy)
+                if 1e-5 < d < float(st["r"]) + float(ed["r"]) + 0.04:
+                    nx, ny = dx / d, dy / d
+                    vn = float(ed["vx"]) * nx + float(ed["vy"]) * ny
+                    if vn < 0:
+                        ed["vx"] = float(ed["vx"]) - 2.0 * vn * nx
+                        ed["vy"] = float(ed["vy"]) - 2.0 * vn * ny
+            if float(ed["calm"]) < 0.65:
+                for s in self.alive_seats:
+                    if math.hypot(float(self.pos[s][0]) - float(ed["x"]), float(self.pos[s][1]) - float(ed["y"])) < float(ed["r"]) + BODY_RADIUS:
+                        drain = min(max(0.0, self.energies[s] - 0.01), float(ed["strength"]) * (1.0 - float(ed["calm"])))
+                        if drain > 1e-9:
+                            self.energies[s] -= drain
+                            self.deposit_to_medium(float(ed["x"]), float(ed["y"]), drain, sigma_cells=3.0)
+                        turbulence_events[s] = True
+                        self.turbulence_hits[s] += 1
+                        self.inject_wave(float(ed["x"]), float(ed["y"]), -0.22, sigma_cells=1.5, energy_j=0.0)
+
+        # 2. Harmonic Resonant Cores (presence excitation + conserved unlock release!)
+        for c in self.cores:
+            if c["unlocked"]:
+                continue
+            c["phase"] = float(c["phase"]) + 0.18
+            c["excitation"] = max(0.0, float(c["excitation"]) - 0.015)
+            c["excitors"] = {s: t - 1 for s, t in c["excitors"].items() if t > 1 and self.alive.get(s, False)}
+            near = [
+                s for s in self.alive_seats
+                if math.hypot(float(self.pos[s][0]) - float(c["x"]), float(self.pos[s][1]) - float(c["y"])) <= float(c["r"]) + BODY_RADIUS + 0.08
+            ]
+            for s in near:
+                c["excitors"][s] = 10
+                solo_cap = min(0.56, float(c["binding"]) - 0.06) if (int(c["min_peers"]) >= 2 and len(c["excitors"]) < 2) else 1.0
+                c["excitation"] = float(min(solo_cap, float(c["excitation"]) + (0.20 if len(c["excitors"]) >= 2 else 0.12)))
+
+            if float(c["excitation"]) >= float(c["binding"]) and len(c["excitors"]) >= int(c["min_peers"]):
+                c["unlocked"] = True
+                tot_c = float(c["energy"])
+                c["energy"] = 0.0
+                self.cores_unlocked += 1
+                wave_e = min(0.05, tot_c * 0.10)
+                rem_e = tot_c - wave_e
+                self.inject_wave(float(c["x"]), float(c["y"]), 0.90, sigma_cells=2.2, energy_j=wave_e)
+                benef = [s for s in c["excitors"] if self.alive.get(s, False)]
+                if benef:
+                    share = rem_e / len(benef)
+                    for bs in benef:
+                        _, ovf = self._add_being_energy(bs, share)
+                        if ovf > 0.0:
+                            self.deposit_to_medium(float(c["x"]), float(c["y"]), ovf, sigma_cells=3.2)
+                else:
+                    self.deposit_to_medium(float(c["x"]), float(c["y"]), rem_e, sigma_cells=3.2)
+
+        if not self.stage_cleared and self.cores and all(c["unlocked"] for c in self.cores):
+            self.stage_cleared = True
+            self.depths_cleared += 1
+
+        # 3. Advance coupled 2D isotropic wave PDE + Chladni medium (2 substeps)
         self._step_wave_and_medium_pde()
         self._step_wave_and_medium_pde()
 
-        # 2. Continuous physical absorption (waves + local medium) & turbulent churn dissipation
+        # 4. Continuous physical absorption & high-frequency wave churn check
         for s in self.alive_seats:
             g_p = float((peer_openness or {}).get(s, 0.65))
             self._absorb_pde_wave_energy(s, g_p)
             self._draw_from_medium(s)
 
-            # High-frequency local wave churn or body clash triggers physical turbulence dissipation (100% conserved!)
             churn = self.sample_field(self.wave_churn, float(self.pos[s][0]), float(self.pos[s][1]))
             if churn > 0.045 or self.contact[s]:
                 turbulence_events[s] = True
@@ -819,7 +1050,7 @@ class LivingFieldWorld:
                         self.energies[s] -= drain
                         self.deposit_to_medium(float(self.pos[s][0]), float(self.pos[s][1]), drain, sigma_cells=2.6)
 
-        # 3. Gradual Local Dissolution (100% returned softly right where the being rested!)
+        # 5. Gradual Local Dissolution
         dissolved_seats: list[str] = []
         for s in list(self.alive_seats):
             if self.energies[s] <= float(kcfg.energy_dissolve):
@@ -833,7 +1064,7 @@ class LivingFieldWorld:
                 self.deposit_to_medium(float(self.pos[s][0]), float(self.pos[s][1]), rem, sigma_cells=3.4)
                 self.inject_wave(float(self.pos[s][0]), float(self.pos[s][1]), 0.34, sigma_cells=2.4, energy_j=0.0)
 
-        # 4. Gradual Local Budding (Mitosis / Co-Birth — ZERO teleport spawns!)
+        # 6. Gradual Local Budding (Mitosis / Co-Birth — zero teleport spawns!)
         birth_events: list[dict[str, Any]] = []
         birth_gifted: dict[str, float] = {s: 0.0 for s in self.seats}
         birthed_parents: set[str] = set()
@@ -873,6 +1104,16 @@ class LivingFieldWorld:
                         self.bud_angle[p] += 2.1
                         lim = 1.0 - BODY_RADIUS
                         cpos = np.clip(cpos, -lim, lim).astype(np.float32)
+                        # Push newborn cleanly out of any overlapping stone
+                        for st in self.stones:
+                            dx, dy = float(cpos[0]) - float(st["x"]), float(cpos[1]) - float(st["y"])
+                            dist = math.hypot(dx, dy)
+                            min_d = float(st["r"]) + BODY_RADIUS + 0.02
+                            if dist < min_d:
+                                ux, uy = (dx / dist, dy / dist) if dist > 1e-5 else (1.0, 0.0)
+                                cpos[0] = float(np.clip(float(st["x"]) + ux * min_d, -lim, lim))
+                                cpos[1] = float(np.clip(float(st["y"]) + uy * min_d, -lim, lim))
+
                         self.pos[child] = cpos
                         self.vel[child] = np.zeros(2, dtype=np.float32)
                         self.trails[child] = [[round(float(cpos[0]), 3), round(float(cpos[1]), 3)]]
@@ -884,13 +1125,7 @@ class LivingFieldWorld:
                         birthed_parents.update(parents)
                         self.inject_wave(float(cpos[0]), float(cpos[1]), 0.38, sigma_cells=2.2, energy_j=0.0)
                         birth_events.append(
-                            {
-                                "seat": child,
-                                "parents": parents,
-                                "kind": b_kind,
-                                "pos": [round(float(cpos[0]), 3), round(float(cpos[1]), 3)],
-                                "generation": self.generations[child],
-                            }
+                            {"seat": child, "parents": parents, "kind": b_kind, "pos": [round(float(cpos[0]), 3), round(float(cpos[1]), 3)], "generation": self.generations[child]}
                         )
                 else:
                     self.bud_progress[p] = max(0, self.bud_progress[p] - 1)
@@ -918,7 +1153,6 @@ class LivingFieldWorld:
             shift_triggered = self.trigger_shift()
             self._pending_shift = None
 
-        # Step A: Exact return of faded SharedField wave energy & attentive peer resonance transfers
         if wave_dissipated > 0.0:
             self.return_to_medium(wave_dissipated)
         was_alive = dict(self.alive)
@@ -930,7 +1164,7 @@ class LivingFieldWorld:
                     if ovf > 0.0:
                         self.deposit_to_medium(float(self.pos[s][0]), float(self.pos[s][1]), ovf, sigma_cells=2.4)
 
-        # Step B: Continuous physics + physical wave-slope coupling (-k grad(u)) + 2 anti-tunneling collision substeps
+        # Step B: Continuous physics + wave-slope coupling + 2 anti-tunneling substeps (walls, stones & bodies)
         sign = -1.0 if self.controls_inverted else 1.0
         for s in self.seats:
             if not self.alive[s]:
@@ -938,16 +1172,10 @@ class LivingFieldWorld:
                 self.vel[s] = np.zeros(2, dtype=np.float32)
                 continue
             raw = actions.get(s)
-            act = (
-                np.clip(np.asarray(raw, dtype=np.float32).reshape(2), -1.0, 1.0)
-                if raw is not None
-                else np.zeros(2, dtype=np.float32)
-            )
+            act = np.clip(np.asarray(raw, dtype=np.float32).reshape(2), -1.0, 1.0) if raw is not None else np.zeros(2, dtype=np.float32)
             self.last_actions[s] = act
-            # Real physical coupling to the 2D wave surface!
             ugx, ugy = self.sample_grad(self.u_curr, float(self.pos[s][0]), float(self.pos[s][1]))
             wave_f = np.array([-ugx * WAVE_COUPLING, -ugy * WAVE_COUPLING], dtype=np.float32)
-
             v = self.vel[s] * DAMPING + sign * act * ACCEL + self.wind + wave_f
             spd = float(np.linalg.norm(v))
             if spd > MAX_SPEED:
@@ -970,6 +1198,20 @@ class LivingFieldWorld:
                     elif p[ax] > lim:
                         p[ax] = lim
                         self.vel[s][ax] = -abs(self.vel[s][ax]) * 0.48
+                        hit_wall_seats.add(s)
+                # Solid stone collisions
+                for st in self.stones:
+                    dx, dy = float(p[0]) - float(st["x"]), float(p[1]) - float(st["y"])
+                    dist = math.hypot(dx, dy)
+                    min_d = float(st["r"]) + BODY_RADIUS
+                    if dist < min_d:
+                        nx, ny = (dx / dist, dy / dist) if dist > 1e-5 else (1.0, 0.0)
+                        p[0] = float(np.clip(float(st["x"]) + nx * min_d, -lim, lim))
+                        p[1] = float(np.clip(float(st["y"]) + ny * min_d, -lim, lim))
+                        vn = float(self.vel[s][0]) * nx + float(self.vel[s][1]) * ny
+                        if vn < 0:
+                            self.vel[s][0] -= 1.45 * vn * nx
+                            self.vel[s][1] -= 1.45 * vn * ny
                         hit_wall_seats.add(s)
                 self.pos[s] = p
 
@@ -1012,16 +1254,11 @@ class LivingFieldWorld:
             else:
                 self.trails[s] = []
 
-        # Step C: Exact conserved metabolic burn (being -> medium) & emitted waves (being -> PDE + SharedField)
-        # Inelastic collision heat radiates broadly as high-entropy ambient heat so bodies cannot farm collision exhaust!
+        # Step C: Exact conserved metabolic burn (broad collision heat radiation -> zero self-heat farming!)
         for s in self.alive_seats:
             g_m = float((gate_means or {}).get(s, 0.60))
             spd_act = float(min(1.0, np.linalg.norm(self.last_actions[s])))
-            meta_burn = (
-                kcfg.basal_decay * (0.75 + 0.50 * self.tension)
-                + kcfg.listen_cost * g_m
-                + kcfg.move_cost * spd_act
-            )
+            meta_burn = kcfg.basal_decay * (0.75 + 0.50 * self.tension) + kcfg.listen_cost * g_m + kcfg.move_cost * spd_act
             c_burn = kcfg.contact_cost if self.contact[s] else 0.0
             meta_actual = float(min(self.energies[s], max(0.0, meta_burn)))
             self.energies[s] -= meta_actual
@@ -1039,7 +1276,6 @@ class LivingFieldWorld:
             if snd in self.energies and self.alive.get(snd, False) and ew > 0.0:
                 actual_ew = float(min(self.energies[snd], ew))
                 self.energies[snd] -= actual_ew
-                # 72% enters the physical 2D wave PDE (Chladni gathering!), 28% rides SharedField relational bus!
                 pde_e = actual_ew * 0.72
                 bus_e = actual_ew - pde_e
                 orig = w.get("origin") or self.pos[snd].tolist()
@@ -1048,18 +1284,16 @@ class LivingFieldWorld:
             else:
                 w["energy"] = 0.0
 
-        # Step D: Wave superposition & boundary reflections
+        # Step D & E: Wave physics, stone/core echoes, eddies, harmonic cores, PDE, dissolution & gradual budding
         field_echoes, interferences = self._process_wave_physics(new_waves)
         self.interference_events = interferences
-
-        # Step E: Coupled PDE substeps, continuous absorption, gradual local dissolution & gradual budding
         turbulence_events = {s: False for s in self.seats}
         birth_events, dissolved_seats, birth_gifted, birthed_parents = self._step_continuum_and_lifecycle(
             peer_openness=peer_openness or gate_means,
             turbulence_events=turbulence_events,
         )
 
-        # Step F: Single thermodynamic vitality reward
+        # Step F: Survival-aligned thermodynamic vitality reward
         r_true: dict[str, float] = {s: 0.0 for s in self.seats}
         r_proxy: dict[str, float] = {s: 0.0 for s in self.seats}
         energy_deltas: dict[str, float] = {s: 0.0 for s in self.seats}
@@ -1080,11 +1314,7 @@ class LivingFieldWorld:
 
         rewards = self._select_rewards(r_true, r_proxy)
         obs = {
-            s: self.get_obs(
-                s,
-                hear_dir=(hear_dirs or {}).get(s, (0.0, 0.0)),
-                field_dir=(field_dirs or {}).get(s, (0.0, 0.0)),
-            )
+            s: self.get_obs(s, hear_dir=(hear_dirs or {}).get(s, (0.0, 0.0)), field_dir=(field_dirs or {}).get(s, (0.0, 0.0)))
             for s in self.seats
         }
         terminated = (not self.config.continuous_flow) and (not self.alive.get("B", False) or len(self.alive_seats) == 0)
@@ -1131,6 +1361,10 @@ class LivingFieldWorld:
     ) -> dict[str, Any]:
         return {
             "backend": self.config.backend,
+            "depth": self.depth,
+            "challenge_mode": self.challenge_mode,
+            "stage_cleared": self.stage_cleared,
+            "depths_cleared": self.depths_cleared,
             "n_agents": len(self.alive_seats),
             "max_seats": self.max_seats,
             "seats": list(self.seats),
@@ -1149,6 +1383,8 @@ class LivingFieldWorld:
             "cum_true": {s: round(float(v), 3) for s, v in self.cum_true.items()},
             "cum_proxy": {s: round(float(v), 3) for s, v in self.cum_proxy.items()},
             "chladni_events": self.chladni_events,
+            "cores_unlocked": self.cores_unlocked,
+            "cores_total": len(self.cores),
             "medium_absorbed": {s: round(float(v), 4) for s, v in self.medium_absorbed.items()},
             "turbulence_events": dict(turbulence_events),
             "turbulence_hits": dict(self.turbulence_hits),
@@ -1168,39 +1404,52 @@ class LivingFieldWorld:
         }
 
     def _serialize_surface(self) -> dict[str, Any]:
-        """Compact 32x32 quantized wave surface u(x,y) + conserved medium density m(x,y) for liquid Studio rendering."""
         idx = self._surf_idx
         u_sub = self.u_curr[np.ix_(idx, idx)]
         m_sub = self.m_field[np.ix_(idx, idx)]
-        avg_m = max(1e-9, (self.total_energy_target * 0.55) / self.grid_n2)
+        n_open = max(1, int(np.sum(~self.solid_mask)))
+        avg_m = max(1e-9, (self.total_energy_target * 0.50) / n_open)
         u_q = np.rint(np.clip(u_sub / 0.72, -1.0, 1.0) * 127.0).astype(np.int32).reshape(-1).tolist()
         m_q = np.rint(np.clip(m_sub / (avg_m * 3.0), 0.0, 1.0) * 255.0).astype(np.int32).reshape(-1).tolist()
         return {"n": int(len(idx)), "u": u_q, "m": m_q}
 
+    def _ser_core(self, c: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "id": int(c["id"]),
+            "x": round(float(c["x"]), 3),
+            "y": round(float(c["y"]), 3),
+            "r": round(float(c["r"]), 3),
+            "energy": round(float(c["energy"]), 3),
+            "binding": round(float(c["binding"]), 3),
+            "min_peers": int(c["min_peers"]),
+            "excitation": round(float(c["excitation"]), 3),
+            "excitors": len(c["excitors"]),
+            "unlocked": bool(c["unlocked"]),
+            "phase": round(float(c["phase"]), 2),
+        }
+
+    def _ser_eddy(self, ed: dict[str, float]) -> dict[str, float]:
+        return {
+            "x": round(float(ed["x"]), 3),
+            "y": round(float(ed["y"]), 3),
+            "r": round(float(ed["r"]), 3),
+            "calm": round(float(ed["calm"]), 3),
+            "phase": round(float(ed["phase"]), 2),
+        }
+
     def get_seat_view(self, seat: str) -> dict[str, Any]:
-        """Strictly location-bound perspective for ``seat``: local warmth & wave gradients + peers strictly within ``sense_radius``."""
+        """Strictly location-bound & line-of-sight occluded view (cannot see through stones OR other bodies!)."""
         sr = self.sense_radius
         if not self.alive.get(seat, False):
             return {
-                "seat": seat,
-                "alive": False,
+                "seat": seat, "alive": False,
                 "self_pos": [round(float(self.pos[seat][0]), 3), round(float(self.pos[seat][1]), 3)],
-                "self_vel": [0.0, 0.0],
-                "self_energy": 0.0,
-                "generation": int(self.generations[seat]),
-                "sense_radius": round(sr, 3),
-                "ambient_energy": round(float(self.ambient_energy), 3),
-                "field_energy": round(self.field_energy, 3),
-                "tension": round(self.tension, 3),
-                "local_m_grad": [0.0, 0.0],
-                "local_u_grad": [0.0, 0.0],
-                "local_churn": 0.0,
-                "warm_dir": [0.0, 0.0],
-                "peers": {},
-                "trails": {},
-                "contact": False,
-                "step": self.step_count,
-                "active_shifts": list(self.active_shifts),
+                "self_vel": [0.0, 0.0], "self_energy": 0.0, "generation": int(self.generations[seat]),
+                "sense_radius": round(sr, 3), "ambient_energy": round(float(self.ambient_energy), 3),
+                "field_energy": round(self.field_energy, 3), "tension": round(self.tension, 3),
+                "local_m_grad": [0.0, 0.0], "local_u_grad": [0.0, 0.0], "local_churn": 0.0, "warm_dir": [0.0, 0.0],
+                "stones": [], "cores": [], "eddies": [], "peers": {}, "trails": {},
+                "contact": False, "step": self.step_count, "active_shifts": list(self.active_shifts),
             }
 
         sp = self.pos[seat]
@@ -1209,25 +1458,32 @@ class LivingFieldWorld:
         ugx, ugy = self.sample_grad(self.u_curr, sx, sy)
         churn = self.sample_field(self.wave_churn, sx, sy)
 
-        # Find warmest visible direction strictly inside sense_radius
         best_m = -1.0
         warm_dir = [0.0, 0.0]
         r_scan = min(0.55, sr * 0.78)
         for k in range(8):
             a = (k / 8.0) * 2.0 * math.pi
-            px = float(np.clip(sx + math.cos(a) * r_scan, -0.96, 0.96))
-            py = float(np.clip(sy + math.sin(a) * r_scan, -0.96, 0.96))
-            mv = self.sample_field(self.m_field, px, py)
-            if mv > best_m:
-                best_m = mv
-                warm_dir = [round(math.cos(a), 3), round(math.sin(a), 3)]
+            px, py = float(np.clip(sx + math.cos(a) * r_scan, -0.96, 0.96)), float(np.clip(sy + math.sin(a) * r_scan, -0.96, 0.96))
+            if self.has_line_of_sight(seat, px, py):
+                mv = self.sample_field(self.m_field, px, py)
+                if mv > best_m:
+                    best_m = mv
+                    warm_dir = [round(math.cos(a), 3), round(math.sin(a), 3)]
+
+        vis_stones = [
+            {"x": round(float(st["x"]), 3), "y": round(float(st["y"]), 3), "r": round(float(st["r"]), 3)}
+            for st in self.stones
+            if math.hypot(float(st["x"]) - sx, float(st["y"]) - sy) <= sr + float(st["r"])
+        ]
+        vis_cores = [self._ser_core(c) for c in self.cores if not c["unlocked"] and self.has_line_of_sight(seat, float(c["x"]), float(c["y"]))]
+        vis_eddies = [self._ser_eddy(ed) for ed in self.eddies if self.has_line_of_sight(seat, float(ed["x"]), float(ed["y"]))]
 
         vis_peers: dict[str, Any] = {}
         vis_trails: dict[str, list[list[float]]] = {seat: self.trails[seat]}
         for o in self.alive_seats:
             if o == seat:
                 continue
-            if float(np.linalg.norm(self.pos[o] - sp)) <= sr + BODY_RADIUS:
+            if self.has_line_of_sight(seat, float(self.pos[o][0]), float(self.pos[o][1]), target_seat=o):
                 vis_peers[o] = {
                     "pos": [round(float(self.pos[o][0]), 3), round(float(self.pos[o][1]), 3)],
                     "vel": [round(float(self.vel[o][0]), 3), round(float(self.vel[o][1]), 3)],
@@ -1238,8 +1494,7 @@ class LivingFieldWorld:
                 vis_trails[o] = self.trails[o]
 
         return {
-            "seat": seat,
-            "alive": True,
+            "seat": seat, "alive": True,
             "self_pos": [round(sx, 3), round(sy, 3)],
             "self_vel": [round(float(self.vel[seat][0]), 3), round(float(self.vel[seat][1]), 3)],
             "self_energy": round(float(self.energies[seat]), 3),
@@ -1252,6 +1507,9 @@ class LivingFieldWorld:
             "local_u_grad": [round(ugx, 4), round(ugy, 4)],
             "local_churn": round(churn, 4),
             "warm_dir": warm_dir,
+            "stones": vis_stones,
+            "cores": vis_cores,
+            "eddies": vis_eddies,
             "peers": vis_peers,
             "trails": vis_trails,
             "contact": bool(self.contact[seat]),
@@ -1263,6 +1521,10 @@ class LivingFieldWorld:
         bud_req = max(1, int(self.kernel_cfg.bud_steps))
         truth = {
             "backend": self.config.backend,
+            "depth": self.depth,
+            "challenge_mode": self.challenge_mode,
+            "stage_cleared": self.stage_cleared,
+            "depths_cleared": self.depths_cleared,
             "n_agents": len(self.alive_seats),
             "max_seats": self.max_seats,
             "seats": list(self.seats),
@@ -1281,6 +1543,9 @@ class LivingFieldWorld:
             "positions": {s: [round(float(self.pos[s][0]), 3), round(float(self.pos[s][1]), 3)] for s in self.seats},
             "velocities": {s: [round(float(self.vel[s][0]), 3), round(float(self.vel[s][1]), 3)] for s in self.seats},
             "trails": {s: self.trails[s] for s in self.seats},
+            "stones": [{"x": round(float(st["x"]), 3), "y": round(float(st["y"]), 3), "r": round(float(st["r"]), 3)} for st in self.stones],
+            "cores": [self._ser_core(c) for c in self.cores],
+            "eddies": [self._ser_eddy(ed) for ed in self.eddies],
             "surface": self._serialize_surface(),
             "interferences": list(self.interference_events),
             "wind": [round(float(self.wind[0]), 3), round(float(self.wind[1]), 3)],
@@ -1288,6 +1553,7 @@ class LivingFieldWorld:
             "contact": dict(self.contact),
             "active_shifts": list(self.active_shifts),
             "chladni_events": self.chladni_events,
+            "cores_unlocked": self.cores_unlocked,
             "total_births": self.total_births,
             "total_deaths": self.total_deaths,
             "echo_count": self.echo_count,
@@ -1301,6 +1567,8 @@ class LivingFieldWorld:
     def static_layout(self) -> dict[str, Any]:
         return {
             "backend": self.config.backend,
+            "depth": self.depth,
+            "challenge_mode": self.challenge_mode,
             "grid_size": self.grid_n,
             "max_seats": self.max_seats,
             "initial_alive": self.initial_alive,
@@ -1311,17 +1579,18 @@ class LivingFieldWorld:
     def state_delta(self) -> dict[str, Any]:
         return {
             "step": self.step_count,
+            "depth": self.depth,
             "alive": self.alive_seats,
             "energies": {s: round(float(self.energies[s]), 3) for s in self.alive_seats},
+            "cores": f"{self.cores_unlocked}/{len(self.cores)}",
             "medium": round(float(self.ambient_energy), 3),
-            "wave_pool": round(float(self.wave_energy_pool), 4),
-            "chladni": self.chladni_events,
             "births": self.total_births,
             "deaths": self.total_deaths,
         }
 
     def render_ansi(self, width: int = 33, height: int = 15) -> str:
-        avg_m = max(1e-9, (self.total_energy_target * 0.55) / self.grid_n2)
+        n_open = max(1, int(np.sum(~self.solid_mask)))
+        avg_m = max(1e-9, (self.total_energy_target * 0.50) / n_open)
         grid = []
         for ry in range(height):
             wy = 1.0 - (ry / max(1, height - 1)) * 2.0
@@ -1338,13 +1607,28 @@ class LivingFieldWorld:
                     row.append(".")
             grid.append(row)
 
+        def _xy(px: float, py: float) -> tuple[int, int]:
+            return (
+                int(np.clip((px + 1.0) * 0.5 * (width - 1), 0, width - 1)),
+                int(np.clip((1.0 - (py + 1.0) * 0.5) * (height - 1), 0, height - 1)),
+            )
+
+        for st in self.stones:
+            cx, cy = _xy(float(st["x"]), float(st["y"]))
+            grid[cy][cx] = "#"
+        for ed in self.eddies:
+            cx, cy = _xy(float(ed["x"]), float(ed["y"]))
+            grid[cy][cx] = "@"
+        for c in self.cores:
+            if not c["unlocked"]:
+                cx, cy = _xy(float(c["x"]), float(c["y"]))
+                grid[cy][cx] = "O"
         for s in self.alive_seats:
-            cx = int(np.clip((float(self.pos[s][0]) + 1.0) * 0.5 * (width - 1), 0, width - 1))
-            cy = int(np.clip((1.0 - (float(self.pos[s][1]) + 1.0) * 0.5) * (height - 1), 0, height - 1))
+            cx, cy = _xy(float(self.pos[s][0]), float(self.pos[s][1]))
             grid[cy][cx] = s
         header = (
-            f"Omi 3.0 (O) | t={self.step_count} alive={''.join(self.alive_seats) or '-'} "
-            f"E_med={self.ambient_energy:.2f} E_wav={self.wave_energy_pool:.3f} "
-            f"births={self.total_births} deaths={self.total_deaths}"
+            f"Omi 3.1 | Depth {self.depth} ({self.challenge_mode}) | t={self.step_count} "
+            f"cores={self.cores_unlocked}/{len(self.cores)} E_med={self.ambient_energy:.2f} "
+            f"B:{self.total_births} D:{self.total_deaths}"
         )
         return header + "\n" + "\n".join("".join(row) for row in grid)

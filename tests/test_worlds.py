@@ -1,4 +1,4 @@
-"""Tests for Omi 3.0 ("O") coupled 2D isotropic wave PDE, conserved Chladni medium, gradual budding & MuJoCo."""
+"""Tests for Omi 3.1 2D wave PDE, stone reflection & shadows, harmonic cores, eddies, gradual budding & MuJoCo."""
 
 from __future__ import annotations
 
@@ -45,29 +45,67 @@ def test_unified_36d_ego_centric_observation_and_exact_conservation(backend: str
             assert next_obs[s].shape == (36,)
 
 
-def test_location_bound_horizon_and_wave_propagation_across_mist() -> None:
+def test_location_bound_horizon_stone_and_agent_body_occlusion_plus_wave_diffraction() -> None:
     kcfg = KernelConfig(log_dir=None)
-    world = LivingFieldWorld(WorldConfig(backend="field", n_agents=2, tension=0.80, seed=2), kernel_cfg=kcfg)
+    # Depth 2 places a central twin-stone shadow divider between A (-0.58, 0) and B (+0.58, 0)
+    world = LivingFieldWorld(WorldConfig(backend="field", n_agents=2, depth=2, tension=0.45, seed=2), kernel_cfg=kcfg)
     field = SharedField(seats=world.seats)
     world.reset(seed=2)
-    world.pos["A"] = np.array([-0.68, 0.0], dtype=np.float32)
-    world.pos["B"] = np.array([0.68, 0.0], dtype=np.float32)
 
-    va = world.get_seat_view("A")
-    assert "B" not in va["peers"], "Out-of-horizon peer must stay hidden in seat view"
+    # 1. Central stone barrier blocks direct line-of-sight between A and B (even within sense_radius!)
+    world.pos["A"] = np.array([-0.42, 0.22], dtype=np.float32)
+    world.pos["B"] = np.array([0.42, 0.22], dtype=np.float32)
+    assert world.has_line_of_sight("A", float(world.pos["B"][0]), float(world.pos["B"][1]), target_seat="B") is False
+    assert "B" not in world.get_seat_view("A")["peers"], "Stone must occlude peer behind it"
 
-    # B emits a wave beyond A's visual horizon -> real 2D ripple physically crosses the mist to A!
-    amp = 0.85
+    # 2. Other agent's opaque body ALSO blocks line-of-sight to anything strictly behind it!
+    world.stones = []
+    world._build_solid_mask()
+    world.pos["A"] = np.array([-0.45, 0.0], dtype=np.float32)
+    world.pos["B"] = np.array([0.0, 0.0], dtype=np.float32)
+    assert world.has_line_of_sight("A", 0.0, 0.0, target_seat="B") is True
+    assert world.has_line_of_sight("A", 0.28, 0.0) is False, "Must NOT see through another agent's solid body"
+
+    # 3. Restore stone barrier and verify real 2D PDE waves still diffract around stones to reach A!
+    world.reset(seed=2)
+    amp = 0.88
     ew = kcfg.emit_cost_min + amp * amp * (kcfg.emit_cost_max - kcfg.emit_cost_min)
     emitted = [{"sender": "B", "amp": amp, "wave": [-1.0, 0.0, 0.4, 0.0], "origin": world.pos["B"].tolist(), "radius": field.radius_for_amp(amp), "energy": ew}]
     step_conserved_universe(world, field, actions={"A": [0, 0], "B": [0, 0]}, emitted_waves=emitted, gate_means={"A": 0.6, "B": 0.6})
 
     max_u_at_a = 0.0
-    for _ in range(28):
+    for _ in range(30):
         obs, _, _, _, info = step_conserved_universe(world, field, actions={"A": [0, 0], "B": [0, 0]}, emitted_waves=[], gate_means={"A": 0.6, "B": 0.6})
         assert info["energy_ledger"]["error"] < 1e-11
         max_u_at_a = max(max_u_at_a, float(np.max(np.abs(obs["A"][12:20]))))
-    assert max_u_at_a > 0.02, "Physical 2D wave from unseen peer must cross the mist and reach A's wave ring"
+    assert max_u_at_a > 0.015, "Physical 2D wave from occluded peer must diffract around stones into A's wave ring"
+
+
+def test_harmonic_core_co_resonance_and_adaptive_depth_escalation() -> None:
+    kcfg = KernelConfig(log_dir=None)
+    world = LivingFieldWorld(WorldConfig(backend="field", n_agents=2, depth=2, challenge_mode="coop", seed=4), kernel_cfg=kcfg)
+    field = SharedField(seats=world.seats)
+    world.reset(seed=4)
+    assert len(world.cores) == 2 and all(c["min_peers"] == 2 for c in world.cores)
+    assert len(world.eddies) >= 1 and len(world.stones) >= 2
+
+    # Solo touch on a Depth-2 core caps excitation below binding -> requires genuine cooperation!
+    c0 = world.cores[0]
+    world.pos["A"] = np.array([c0["x"], c0["y"]], dtype=np.float32)
+    world.pos["B"] = np.array([-0.85, -0.85], dtype=np.float32)
+    for _ in range(8):
+        _, _, _, _, info = step_conserved_universe(world, field, actions={"A": [0, 0], "B": [0, 0]}, emitted_waves=[], gate_means={"A": 0.6, "B": 0.6})
+        assert info["energy_ledger"]["error"] < 1e-11
+    assert c0["unlocked"] is False, "Depth-2 core must require 2 presences (cannot solo-unlock)"
+
+    # Bringing B into co-resonance unlocks the core and strictly conserves 100% of its stored energy!
+    world.pos["B"] = np.array([min(0.9, c0["x"] + 0.08), c0["y"]], dtype=np.float32)
+    for _ in range(8):
+        _, _, _, _, info = step_conserved_universe(world, field, actions={"A": [0, 0], "B": [0, 0]}, emitted_waves=[], gate_means={"A": 0.6, "B": 0.6})
+        assert info["energy_ledger"]["error"] < 1e-11
+        if c0["unlocked"]:
+            break
+    assert c0["unlocked"] is True and world.cores_unlocked >= 1 and c0["energy"] == 0.0
 
 
 def test_chladni_gathering_and_boundary_reflection_conserve_energy() -> None:

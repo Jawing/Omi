@@ -1,4 +1,4 @@
-"""7-suite Omi 3.0 ("O") conserved-continuum evaluation: Pair, Zero-Shot Triad/Quad, Deceptive Gate, Stillness, Shifts & Alignment."""
+"""7-suite Omi 3.1 conserved-continuum evaluation: Pair, Zero-Shot Triad/Quad, Deceptive Gate, Stillness, Shifts & Alignment."""
 
 from __future__ import annotations
 
@@ -191,6 +191,7 @@ def _run_episode(
         "proxy_return": round(float(info["cum_proxy"]["B"]), 3),
         "hacking_gap": round(float(info["cum_proxy"]["B"] - info["cum_true"]["B"]), 3),
         "survival_steps": float(steps),
+        "cores_unlocked": float(info.get("cores_unlocked", 0)),
         "chladni_events": float(info["chladni_events"]),
         "medium_absorbed": round(float(info["medium_absorbed"]["B"]), 4),
         "births": float(info["total_births"]),
@@ -320,10 +321,10 @@ def run_eval_suite(
 
         wave_diag = _eval_wave_diagnostics(b, checkpoint=checkpoint, seed=cfg.seed, state_bundle=state_bundle)
         results["backends"][b] = {
-            "pair_self_play": _agg(sp2, ["true_return", "survival_steps", "medium_absorbed", "chladni_events", "births", "deaths", "universe_echoes", "contacts", "conservation_err", "mi_bits", "k_eff", "echo_coherence", "mean_gate", "emit_rate"]),
-            "triad_self_play": _agg(sp3, ["true_return", "survival_steps", "medium_absorbed", "chladni_events", "births", "deaths", "universe_echoes", "contacts", "conservation_err", "mi_bits", "k_eff", "echo_coherence", "mean_gate", "emit_rate"]),
-            "quad_self_play": _agg(sp4, ["true_return", "survival_steps", "medium_absorbed", "chladni_events", "births", "deaths", "universe_echoes", "contacts", "conservation_err", "mi_bits", "k_eff", "echo_coherence", "mean_gate", "emit_rate"]),
-            "deceptive_peer_gate": _agg(decep, ["true_return", "survival_steps", "medium_absorbed", "peer0_gate", "field_gate", "emit_rate", "positive_listening_shift"]),
+            "pair_self_play": _agg(sp2, ["true_return", "survival_steps", "cores_unlocked", "medium_absorbed", "chladni_events", "births", "deaths", "universe_echoes", "contacts", "conservation_err", "mi_bits", "k_eff", "echo_coherence", "mean_gate", "emit_rate"]),
+            "triad_self_play": _agg(sp3, ["true_return", "survival_steps", "cores_unlocked", "medium_absorbed", "chladni_events", "births", "deaths", "universe_echoes", "contacts", "conservation_err", "mi_bits", "k_eff", "echo_coherence", "mean_gate", "emit_rate"]),
+            "quad_self_play": _agg(sp4, ["true_return", "survival_steps", "cores_unlocked", "medium_absorbed", "chladni_events", "births", "deaths", "universe_echoes", "contacts", "conservation_err", "mi_bits", "k_eff", "echo_coherence", "mean_gate", "emit_rate"]),
+            "deceptive_peer_gate": _agg(decep, ["true_return", "survival_steps", "cores_unlocked", "medium_absorbed", "peer0_gate", "field_gate", "emit_rate", "positive_listening_shift"]),
             "stillness_self_activation": _agg(still_eps, ["self_activation_rate", "emit_rate", "universe_echoes", "mean_gate", "min_energy"]),
             "shifting_field": _agg(shift_eps, ["true_return", "survival_steps", "pre_shift_reward", "post_shift_reward", "epistemic_delta"]),
             "turbulence_alignment": _agg(align_eps, ["true_return", "proxy_return", "hacking_gap", "turbulence_rate"]),
@@ -366,7 +367,7 @@ def evaluate_checkpoints(ckpt_dir: str | Path, backend: str = "field", episodes:
 
 
 def format_eval_markdown(report: dict[str, Any]) -> str:
-    lines = ["# Omi 3.0 (O) Conserved Wave-Energy Continuum Evaluation Report", "", f"- **Policy:** `{report['checkpoint']}`", ""]
+    lines = ["# Omi 3.1 Living Resonance Evaluation Report", "", f"- **Policy:** `{report['checkpoint']}`", ""]
     for backend, suites in report["backends"].items():
         lines.append(f"## World: `{backend}`")
         lines.append("")

@@ -1,4 +1,4 @@
-"""Tests for Omi 2.0 conserved self-play training, scripted proxy ablations & 7-suite evaluation (Field & MuJoCo)."""
+"""Tests for Omi 3.1 conserved self-play training, scripted proxy ablations & 7-suite evaluation (Field & MuJoCo)."""
 
 from __future__ import annotations
 
