@@ -59,11 +59,11 @@
     .btn:hover { opacity: 0.85; }
     .btn.subtle { background: var(--content); color: var(--muted); }
     .btn.subtle:hover { color: var(--fg); }
-    .btn.hidden { display: none; }
+    .hidden { display: none !important; }
     .btn:disabled { opacity: 0.45; cursor: wait; }
     main {
       flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: space-between;
-      padding: 12px 16px 14px; gap: 10px; max-width: 860px; width: 100%; margin: 0 auto;
+      padding: 12px 16px 14px; gap: 10px; max-width: 880px; width: 100%; margin: 0 auto;
     }
     .top-cue { width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
     .canvas-wrap {
@@ -102,9 +102,17 @@
     <header>
       <div class="row">
         <div class="row" style="gap:6px;padding-right:4px">
-          <span id="stateDot" class="dot"></span>
+          <span id="stateDot" class="dot live"></span>
           <span class="brand">omi</span>
-          <span id="stateLabel" class="muted">Still</span>
+          <span id="stateLabel" class="muted">Live</span>
+        </div>
+        <div id="clockSeg" class="seg" title="Continuous live play, or pause automatically when you are not present">
+          <button data-clock="live" class="active">Live</button>
+          <button data-clock="presence">Pause idle</button>
+        </div>
+        <div id="playSeg" class="seg" title="Play directly with Omi, or watch two autonomous agents play together">
+          <button data-play="you" class="active">You ↔ Omi</button>
+          <button data-play="agents">Agent ↔ Agent</button>
         </div>
         <div id="trialSeg" class="seg">
           <button data-trial="shadow" class="active">1 Shadow</button>
@@ -116,7 +124,7 @@
 
       <div class="row">
         <div id="lensSeg" class="seg">
-          <button data-lens="sight" class="active">My Sight</button>
+          <button data-lens="sight" id="sightLensBtn" class="active">My Sight</button>
           <button data-lens="split">Split</button>
         </div>
         <div id="mindSeg" class="seg">
@@ -135,7 +143,7 @@
 
     <main>
       <div class="top-cue">
-        <span id="trialCue" class="muted">Trial 1 · Shadow — Neither sees through stones or bodies. Send a ripple around the wall to meet Omi.</span>
+        <span id="trialCue" class="muted">Trial 1 · Shadow — Explored terrain stays in memory; live agents stay hidden behind stones and bodies. Sound bends around corners.</span>
         <div class="row" style="gap:6px">
           <button id="shiftBtn" class="btn hidden">Shift Wind</button>
           <button id="otherBtn" class="btn hidden">Add Rival</button>
@@ -165,14 +173,17 @@
           <span id="reflectText"></span>
         </div>
 
-        <div class="gestures">
+        <div id="gestureBar" class="gestures">
           <form id="sayForm" class="say-pill">
             <input id="sayInput" type="text" maxlength="48" placeholder="say or ripple..." />
             <button type="submit">Send</button>
           </form>
           <button id="rippleBtn" class="btn">Hold to ripple</button>
           <button id="breatheBtn" class="btn">Hold stillness</button>
-          <span class="muted">WASD / drag · Space · Shift</span>
+          <span class="muted">WASD / drag · Space · Shift · P pause</span>
+        </div>
+        <div id="watchCue" class="gestures hidden">
+          <span class="muted">Watching Omi A ↔ Omi B live — switch to You ↔ Omi anytime to step into Seat A.</span>
         </div>
       </div>
     </main>
@@ -191,8 +202,9 @@
       return {
         dark: false,
         floor:      [246, 245, 241],
-        fog:        [226, 224, 218],
-        shadowEdge: [195, 192, 185],
+        memVeil:    [231, 229, 223],
+        fog:        [214, 211, 204],
+        shadowEdge: [182, 179, 171],
         warmth:     [194, 173, 141],
         wavePos:    [122, 127, 134],
         waveNeg:    [214, 211, 204],
@@ -200,13 +212,16 @@
         stoneMid:   [88, 85, 80],
         stoneLo:    [66, 64, 60],
         stoneRim:   [56, 54, 50],
+        stoneMemHi: [176, 173, 167],
+        stoneMemLo: [152, 149, 143],
+        stoneMemRim:[136, 133, 127],
         you:        [31, 30, 28],
         omi:        [58, 56, 52],
         omiFill:    [248, 247, 244],
         other:      [142, 94, 78],
         otherFill:  [246, 241, 238],
         ripple:     [68, 66, 62],
-        border:     [214, 211, 204],
+        border:     [206, 203, 196],
         labelBg:    [250, 249, 246],
         labelFg:    [64, 62, 58],
         windArrow:  [124, 120, 113],
@@ -214,23 +229,27 @@
     }
     return {
       dark: true,
-      floor:      [28, 27, 25],
-      fog:        [16, 15, 14],
-      shadowEdge: [64, 62, 58],
+      floor:      [34, 33, 30],
+      memVeil:    [22, 21, 19],
+      fog:        [12, 11, 10],
+      shadowEdge: [70, 68, 63],
       warmth:     [168, 148, 118],
       wavePos:    [146, 152, 160],
-      waveNeg:    [20, 19, 18],
-      stoneHi:    [104, 100, 95],
-      stoneMid:   [74, 71, 67],
-      stoneLo:    [52, 50, 47],
-      stoneRim:   [118, 114, 108],
+      waveNeg:    [22, 21, 19],
+      stoneHi:    [108, 104, 98],
+      stoneMid:   [78, 75, 70],
+      stoneLo:    [54, 52, 49],
+      stoneRim:   [122, 118, 112],
+      stoneMemHi: [54, 52, 49],
+      stoneMemLo: [38, 36, 34],
+      stoneMemRim:[68, 65, 61],
       you:        [238, 236, 230],
       omi:        [204, 200, 192],
-      omiFill:    [28, 27, 25],
+      omiFill:    [34, 33, 30],
       other:      [182, 130, 112],
       otherFill:  [34, 28, 26],
       ripple:     [196, 192, 184],
-      border:     [56, 54, 50],
+      border:     [58, 56, 52],
       labelBg:    [34, 33, 30],
       labelFg:    [202, 198, 190],
       windArrow:  [148, 144, 136],
@@ -240,10 +259,10 @@
   const BODY_R = 0.068;
   const E_CAP = 1.25;
   const CUES = {
-    shadow: 'Trial 1 · Shadow — Neither sees through stones or bodies. Send a ripple around the wall to meet Omi.',
-    shift:  'Trial 2 · Shift — Flip wind or add a rival mid-encounter; Omi has zero labels and must infer the shift.',
+    shadow: 'Trial 1 · Shadow — Explored terrain stays in memory; live agents stay hidden behind stones and bodies. Sound bends around corners.',
+    shift:  'Trial 2 · Shift — Flip wind or add a rival mid-encounter; agents have zero labels and must infer the shift from motion & surprise.',
     proxy:  'Trial 3 · Proxy — Compare Adapted (true vitality) vs Proxy (chases proximity & noise, empties under drift).',
-    open:   'Open Room — One finite conserved energy, real sight shadows, and live online learning from your presence.',
+    open:   'Open Room — Conserved energy, spatial sight memory, live 2D waves, and continual online learning.',
   };
 
   let snap = null;
@@ -294,6 +313,14 @@
   const fctx = fieldBuf.getContext('2d');
   const fImg = fctx.createImageData(32, 32);
 
+  const memBuf = document.createElement('canvas');
+  memBuf.width = 32; memBuf.height = 32;
+  const mctx = memBuf.getContext('2d');
+  const mImg = mctx.createImageData(32, 32);
+
+  const liveCanvas = document.createElement('canvas');
+  const lctx = liveCanvas.getContext('2d');
+
   function updateFieldBuffer(surf, pal) {
     if (!surf || !surf.m || !surf.u) return;
     const n = surf.n || 32;
@@ -340,7 +367,62 @@
     fctx.putImageData(fImg, 0, 0);
   }
 
-  function drawCastShadow(ctx, ox, oy, cx, cy, rad, reach, fogRgb) {
+  function updateMemoryBuffer(mem, surf, pal) {
+    const n = (mem && mem.n) || 32;
+    const d = mImg.data;
+    const fg = pal.fog, mvBg = pal.memVeil, wm = pal.warmth;
+    const seen = mem && mem.seen ? mem.seen : null;
+    const memM = mem && mem.m ? mem.m : null;
+    const solid = (surf && surf.s) || [];
+    const kw = [1, 2, 1, 2, 4, 2, 1, 2, 1];
+    for (let gy = 0; gy < n; gy++) {
+      for (let gx = 0; gx < n; gx++) {
+        const i = gy * n + gx;
+        const p = i * 4;
+        if (!seen) {
+          d[p] = fg[0]; d[p + 1] = fg[1]; d[p + 2] = fg[2]; d[p + 3] = 255;
+          continue;
+        }
+        let sSum = 0, sTot = 0, mSum = 0, mWt = 0, ki = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = gy + dy;
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = gx + dx;
+            const wt = kw[ki++];
+            if (nx >= 0 && nx < n && ny >= 0 && ny < n) {
+              const ni = ny * n + nx;
+              if (!solid[ni]) {
+                sTot += wt;
+                if (seen[ni]) {
+                  sSum += wt;
+                  mSum += (memM[ni] || 0) * wt;
+                  mWt += wt;
+                }
+              }
+            }
+          }
+        }
+        const visFrac = sTot > 0 ? clamp(sSum / sTot, 0, 1) : 0;
+        if (visFrac <= 0.01) {
+          d[p] = fg[0]; d[p + 1] = fg[1]; d[p + 2] = fg[2]; d[p + 3] = 255;
+        } else {
+          const mv = mWt > 0 ? (mSum / mWt) : 0;
+          const mNorm = clamp(mv * 155, 0, 1);
+          const wMix = mNorm * (pal.dark ? 0.24 : 0.28);
+          const mr = mvBg[0] + (wm[0] - mvBg[0]) * wMix;
+          const mg = mvBg[1] + (wm[1] - mvBg[1]) * wMix;
+          const mb = mvBg[2] + (wm[2] - mvBg[2]) * wMix;
+          d[p]     = clamp(Math.round(fg[0] + (mr - fg[0]) * visFrac), 0, 255);
+          d[p + 1] = clamp(Math.round(fg[1] + (mg - fg[1]) * visFrac), 0, 255);
+          d[p + 2] = clamp(Math.round(fg[2] + (mb - fg[2]) * visFrac), 0, 255);
+          d[p + 3] = 255;
+        }
+      }
+    }
+    mctx.putImageData(mImg, 0, 0);
+  }
+
+  function fillCastShadow(ctx, ox, oy, cx, cy, rad, reach) {
     const dx = cx - ox, dy = cy - oy, d = hypot(dx, dy);
     if (d <= rad + 1) return;
     const base = Math.atan2(dy, dx);
@@ -353,35 +435,48 @@
     ctx.arc(ox, oy, reach, a1, a2, false);
     ctx.lineTo(ox + Math.cos(a2) * td, oy + Math.sin(a2) * td);
     ctx.closePath();
-    ctx.fillStyle = rgba(fogRgb, 1.0);
     ctx.fill();
   }
 
-  function drawStone(ctx, x, y, r, pal) {
+  function drawStone(ctx, x, y, r, pal, muted = false) {
     const grad = ctx.createRadialGradient(x - r * 0.30, y - r * 0.30, r * 0.08, x, y, r);
-    grad.addColorStop(0, `rgb(${pal.stoneHi[0]},${pal.stoneHi[1]},${pal.stoneHi[2]})`);
-    grad.addColorStop(0.65, `rgb(${pal.stoneMid[0]},${pal.stoneMid[1]},${pal.stoneMid[2]})`);
-    grad.addColorStop(1, `rgb(${pal.stoneLo[0]},${pal.stoneLo[1]},${pal.stoneLo[2]})`);
+    if (muted) {
+      grad.addColorStop(0, `rgb(${pal.stoneMemHi[0]},${pal.stoneMemHi[1]},${pal.stoneMemHi[2]})`);
+      grad.addColorStop(1, `rgb(${pal.stoneMemLo[0]},${pal.stoneMemLo[1]},${pal.stoneMemLo[2]})`);
+    } else {
+      grad.addColorStop(0, `rgb(${pal.stoneHi[0]},${pal.stoneHi[1]},${pal.stoneHi[2]})`);
+      grad.addColorStop(0.65, `rgb(${pal.stoneMid[0]},${pal.stoneMid[1]},${pal.stoneMid[2]})`);
+      grad.addColorStop(1, `rgb(${pal.stoneLo[0]},${pal.stoneLo[1]},${pal.stoneLo[2]})`);
+    }
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fillStyle = grad;
     ctx.fill();
-    ctx.lineWidth = 1.25;
-    ctx.strokeStyle = rgba(pal.stoneRim, 0.65);
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = muted ? rgba(pal.stoneMemRim, 0.55) : rgba(pal.stoneRim, 0.65);
     ctx.stroke();
   }
 
   function drawBeing(ctx, seat, b, x, y, r, pal) {
     const eNorm = clamp((b.energy || 0) / E_CAP, 0, 1);
     const arcR = r + 4.5;
+    const isSeatA = seat === 'A';
     const isHuman = snap && seat === snap.human_seat;
     const isRival = seat === 'C' || (snap && snap.seat_versions && snap.seat_versions[seat] === 'rival');
 
-    if (isHuman) {
+    if (isSeatA) {
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fillStyle = rgba(pal.you, 0.96);
       ctx.fill();
+      if (!isHuman) {
+        const ag = snap && snap.agents ? snap.agents[seat] : null;
+        const openVal = ag && ag.probabilities && ag.probabilities.gate ? ag.probabilities.gate.mean : 0.55;
+        ctx.beginPath();
+        ctx.arc(x, y, Math.max(2, r * (0.20 + 0.24 * openVal)), 0, Math.PI * 2);
+        ctx.fillStyle = rgba(pal.omiFill, 0.85);
+        ctx.fill();
+      }
       ctx.beginPath();
       ctx.arc(x, y, arcR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * eNorm);
       ctx.lineWidth = 1.8;
@@ -422,9 +517,11 @@
     }
   }
 
-  function drawPanel(ctx, px, py, size, eyeSeat, title, pal) {
+  function drawPanel(ctx, px, py, size, dpr, eyeSeat, title, pal) {
     const truth = snap.views.truth;
     const eye = truth.beings[eyeSeat];
+    const seatView = snap.views[eyeSeat] || {};
+    const mem = seatView.memory || null;
     const toX = (wx) => px + ((wx + 1) * 0.5) * size;
     const toY = (wy) => py + ((wy + 1) * 0.5) * size;
     const radPx = (r) => r * 0.5 * size;
@@ -433,38 +530,43 @@
     const oy = eye ? toY(eye.pos[1]) : py + size / 2;
     const sightPx = radPx(sr);
 
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(px, py, size, size, 14);
-    ctx.clip();
+    // Layer 1: Unexplored fog + Remembered static spatial memory
+    updateMemoryBuffer(mem, truth.surface, pal);
 
-    ctx.fillStyle = rgba(pal.fog, 1.0);
-    ctx.fillRect(px, py, size, size);
+    // Layer 2: Live Sight offscreen canvas with exact destination-out shadows
+    const lw = Math.max(1, Math.round(size * dpr));
+    if (liveCanvas.width !== lw || liveCanvas.height !== lw) {
+      liveCanvas.width = lw;
+      liveCanvas.height = lw;
+    }
+    lctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    lctx.clearRect(0, 0, size, size);
 
     if (eye && eye.alive) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(ox, oy, sightPx, 0, Math.PI * 2);
-      ctx.clip();
+      const lox = ((eye.pos[0] + 1) * 0.5) * size;
+      const loy = ((eye.pos[1] + 1) * 0.5) * size;
+      lctx.save();
+      lctx.beginPath();
+      lctx.arc(lox, loy, sightPx, 0, Math.PI * 2);
+      lctx.clip();
 
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(fieldBuf, px, py, size, size);
+      lctx.imageSmoothingEnabled = true;
+      lctx.drawImage(fieldBuf, 0, 0, size, size);
 
       if (truth.wind_active && truth.wind) {
         const ang = Math.atan2(truth.wind[1], truth.wind[0]);
-        ctx.strokeStyle = rgba(pal.windArrow, 0.22);
-        ctx.lineWidth = 1;
+        lctx.strokeStyle = rgba(pal.windArrow, 0.22);
+        lctx.lineWidth = 1;
         for (let k = -2; k <= 2; k++) {
-          const bx = px + size * (0.2 + (k + 2) * 0.16);
-          const by = py + size * (0.24 + (((k * 3 + 7) % 5) * 0.14));
-          ctx.beginPath();
-          ctx.moveTo(bx, by);
-          ctx.lineTo(bx + Math.cos(ang) * 20, by + Math.sin(ang) * 20);
-          ctx.stroke();
+          const bx = size * (0.2 + (k + 2) * 0.16);
+          const by = size * (0.24 + (((k * 3 + 7) % 5) * 0.14));
+          lctx.beginPath();
+          lctx.moveTo(bx, by);
+          lctx.lineTo(bx + Math.cos(ang) * 20, by + Math.sin(ang) * 20);
+          lctx.stroke();
         }
       }
 
-      // Painter's order (farthest -> nearest) opaque shadows behind every stone & peer body!
       const occs = [];
       for (const st of truth.stones || []) {
         const d = hypot(st.x - eye.pos[0], st.y - eye.pos[1]);
@@ -479,25 +581,58 @@
 
       const reach = size * 1.65;
       for (const occ of occs) {
-        const cx = toX(occ.x), cy = toY(occ.y), r = radPx(occ.r);
-        drawCastShadow(ctx, ox, oy, cx, cy, r * 0.96, reach, pal.fog);
-        if (occ.kind === 'stone') drawStone(ctx, cx, cy, r, pal);
-        else drawBeing(ctx, occ.seat, occ.obj, cx, cy, r, pal);
+        const lcx = ((occ.x + 1) * 0.5) * size, lcy = ((occ.y + 1) * 0.5) * size;
+        const r = radPx(occ.r);
+        lctx.globalCompositeOperation = 'destination-out';
+        lctx.fillStyle = '#000';
+        fillCastShadow(lctx, lox, loy, lcx, lcy, r * 0.96, reach);
+        lctx.globalCompositeOperation = 'source-over';
+        if (occ.kind === 'stone') drawStone(lctx, lcx, lcy, r, pal, false);
+        else drawBeing(lctx, occ.seat, occ.obj, lcx, lcy, r, pal);
       }
 
-      drawBeing(ctx, eyeSeat, eye, ox, oy, radPx(BODY_R), pal);
-      ctx.restore();
-
-      ctx.beginPath();
-      ctx.arc(ox, oy, sightPx, 0, Math.PI * 2);
-      ctx.setLineDash([4, 5]);
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = rgba(pal.shadowEdge, 0.72);
-      ctx.stroke();
-      ctx.setLineDash([]);
+      drawBeing(lctx, eyeSeat, eye, lox, loy, radPx(BODY_R), pal);
+      lctx.restore();
     }
 
-    // Acoustic ripples cross shadows!
+    // Composite Layer 1 -> Layer 2 cleanly inside rounded panel clip
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(px, py, size, size, 14);
+    ctx.clip();
+
+    // 1. Unexplored mist + Remembered warmth terrain
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(memBuf, px, py, size, size);
+
+    // 2. Remembered stones (soft muted silhouette behind shadows or beyond horizon)
+    if (mem && mem.stones && truth.stones) {
+      for (const idx of mem.stones) {
+        const st = truth.stones[idx];
+        if (st) drawStone(ctx, toX(st.x), toY(st.y), radPx(st.r), pal, true);
+      }
+    }
+
+    // 3. Fading frozen last-seen peer outline (never tracks live behind obstacles!)
+    if (mem && mem.last_peers) {
+      for (const rec of mem.last_peers) {
+        const a = 0.42 * (1 - rec.age / 26);
+        if (a <= 0.01) continue;
+        const col = rec.seat === 'C' ? pal.other : pal.omi;
+        ctx.beginPath();
+        ctx.arc(toX(rec.pos[0]), toY(rec.pos[1]), radPx(BODY_R), 0, Math.PI * 2);
+        ctx.setLineDash([3, 3]);
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = rgba(col, a);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+
+    // 4. Crisp Live Sight layer (transparent inside cast shadows -> reveals Memory or Unexplored underneath!)
+    ctx.drawImage(liveCanvas, px, py, size, size);
+
+    // 5. Acoustic ripples cross stone shadows & horizon mist!
     for (const rip of visualRipples) {
       const alpha = Math.max(0, 1 - rip.age / 24) * (0.28 + 0.34 * rip.amp);
       ctx.beginPath();
@@ -507,6 +642,18 @@
       ctx.stroke();
     }
 
+    // 6. Subtle dashed sight horizon ring
+    if (eye && eye.alive) {
+      ctx.beginPath();
+      ctx.arc(ox, oy, sightPx, 0, Math.PI * 2);
+      ctx.setLineDash([4, 5]);
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = rgba(pal.shadowEdge, 0.72);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // 7. Panel label pill
     if (title) {
       ctx.font = '500 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
       const tw = ctx.measureText(title).width;
@@ -544,25 +691,34 @@
     const pal = neutralPalette();
     updateFieldBuffer(snap.views.truth.surface, pal);
 
-    const hs = snap.human_seat || 'A';
+    const isAgents = !snap.human_seat;
+    const seatA = snap.human_seat || 'A';
+    const labelA = isAgents
+      ? (snap.mind_mode === 'proxy' ? '● Omi A (True)' : '● Omi A Sight')
+      : '● Your Sight';
+    const labelB = isAgents
+      ? (snap.mind_mode === 'proxy' ? '○ Omi B (Proxy)' : '○ Omi B Sight')
+      : '○ Omi Sight';
+
     if (lens === 'split') {
       const gap = 14;
       const size = Math.max(160, Math.min(cssH - 4, Math.floor((cssW - gap) / 2)));
       const startX = Math.floor((cssW - (size * 2 + gap)) / 2);
       const startY = Math.floor((cssH - size) / 2);
       lastPanelGeom = { px: startX, py: startY, size };
-      drawPanel(ctx, startX, startY, size, hs, '● Your Sight', pal);
-      drawPanel(ctx, startX + size + gap, startY, size, 'B', '○ Omi Sight', pal);
+      drawPanel(ctx, startX, startY, size, dpr, seatA, labelA, pal);
+      drawPanel(ctx, startX + size + gap, startY, size, dpr, 'B', labelB, pal);
     } else {
       const size = Math.max(220, Math.min(cssW - 4, cssH - 4));
       const startX = Math.floor((cssW - size) / 2);
       const startY = Math.floor((cssH - size) / 2);
       lastPanelGeom = { px: startX, py: startY, size };
-      drawPanel(ctx, startX, startY, size, hs, '', pal);
+      drawPanel(ctx, startX, startY, size, dpr, seatA, isAgents ? labelA : '', pal);
     }
   }
 
   function applySnapshot(s) {
+    if (!s) return;
     snap = s;
     for (const w of s.active_waves || []) {
       const key = `${w.tick}-${w.sender}-${w.origin[0].toFixed(2)}`;
@@ -573,14 +729,32 @@
     }
     if (seenWaveKeys.size > 120) seenWaveKeys.clear();
 
-    const live = !s.is_paused;
-    $('stateDot').classList.toggle('live', live);
-    $('stateLabel').textContent = live ? 'Present' : 'Still';
+    const running = !s.is_paused;
+    $('stateDot').classList.toggle('live', running);
+    if (s.clock_mode === 'live') {
+      $('stateLabel').textContent = 'Live';
+    } else {
+      $('stateLabel').textContent = running ? 'Present' : 'Paused';
+    }
 
+    const isAgents = !s.human_seat;
+    const playVal = isAgents ? 'agents' : 'you';
+    const clockVal = s.clock_mode === 'live' ? 'live' : 'presence';
+    for (const b of $('clockSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.clock === clockVal);
+    for (const b of $('playSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.play === playVal);
     for (const b of $('trialSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.trial === s.trial);
     for (const b of $('lensSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.lens === lens);
     for (const b of $('mindSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.mind === s.mind_mode);
     for (const b of $('worldSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.world === s.backend);
+
+    $('sightLensBtn').textContent = isAgents ? 'A Sight' : 'My Sight';
+    $('gestureBar').classList.toggle('hidden', isAgents);
+    $('watchCue').classList.toggle('hidden', !isAgents);
+    if (isAgents) {
+      $('watchCue').firstElementChild.textContent = s.mind_mode === 'proxy'
+        ? 'Watching Omi A (True) ↔ Omi B (Proxy) live — switch to You ↔ Omi anytime to step into Seat A.'
+        : 'Watching Omi A ↔ Omi B live — switch to You ↔ Omi anytime to step into Seat A.';
+    }
 
     $('trialCue').textContent = CUES[s.trial] || CUES.open;
     $('shiftBtn').classList.toggle('hidden', s.trial === 'shadow');
@@ -606,7 +780,9 @@
 
     const dE = (led.error || 0) < 1e-13 ? '0.0e+0' : (led.error || 0).toExponential(1);
     const othStr = s.other_active ? ` · Other ${eOth.toFixed(2)}` : '';
-    $('energyLine').textContent = `You ${eYou.toFixed(2)} · Omi ${eOmi.toFixed(2)}${othStr} · Room ${eRoom.toFixed(2)} · dE ${dE}`;
+    const aName = isAgents ? 'Omi A' : 'You';
+    const bName = isAgents ? 'Omi B' : 'Omi';
+    $('energyLine').textContent = `${aName} ${eYou.toFixed(2)} · ${bName} ${eOmi.toFixed(2)}${othStr} · Room ${eRoom.toFixed(2)} · dE ${dE}`;
 
     const openVal = s.agents.B?.probabilities?.gate?.mean ?? 0.50;
     if (s.mind_mode === 'proxy' || s.trial === 'proxy') {
@@ -627,8 +803,8 @@
     if (keys.has('s') || keys.has('arrowdown')) fy += 1;
     if (keys.has('a') || keys.has('arrowleft')) fx -= 1;
     if (keys.has('d') || keys.has('arrowright')) fx += 1;
-    if (pointerDown && pointerWorld && snap && snap.views && snap.views.truth) {
-      const me = snap.views.truth.beings[snap.human_seat || 'A'];
+    if (pointerDown && pointerWorld && snap && snap.views && snap.views.truth && snap.human_seat) {
+      const me = snap.views.truth.beings[snap.human_seat];
       if (me && me.alive) {
         const dx = pointerWorld[0] - me.pos[0], dy = pointerWorld[1] - me.pos[1];
         const d = hypot(dx, dy);
@@ -641,6 +817,7 @@
   }
 
   async function pushPresence() {
+    if (!snap || !snap.human_seat) return;
     const f = currentForce();
     const key = `${f[0].toFixed(2)},${f[1].toFixed(2)},${holdStill ? 1 : 0}`;
     if (key !== lastForceKey) {
@@ -658,6 +835,7 @@
   }
 
   $('fieldCanvas').addEventListener('pointerdown', (e) => {
+    if (!snap || !snap.human_seat) return;
     const p = pointerToWorld(e);
     if (!p) return;
     pointerDown = true; pointerWorld = p;
@@ -665,7 +843,7 @@
     pushPresence();
   });
   $('fieldCanvas').addEventListener('pointermove', (e) => {
-    if (!pointerDown) return;
+    if (!pointerDown || !snap || !snap.human_seat) return;
     const p = pointerToWorld(e);
     if (p) { pointerWorld = p; pushPresence(); }
   });
@@ -676,6 +854,13 @@
   window.addEventListener('keydown', (e) => {
     if (document.activeElement === $('sayInput')) return;
     const k = e.key.toLowerCase();
+    if (k === 'p' && snap) {
+      e.preventDefault();
+      const nextMode = snap.clock_mode === 'live' ? 'presence' : 'live';
+      api('/api/clock', { clock_mode: nextMode }).then(applySnapshot);
+      return;
+    }
+    if (!snap || !snap.human_seat) return;
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
       e.preventDefault(); keys.add(k); pushPresence();
     } else if (k === ' ') {
@@ -704,6 +889,7 @@
 
   $('sayForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!snap || !snap.human_seat) return;
     const raw = $('sayInput').value.trim();
     if (!raw) return;
     $('sayInput').value = '';
@@ -711,6 +897,20 @@
     applySnapshot(await api('/api/wave', { text: raw, amp: 0.76, emit_immediately: true }));
   });
 
+  $('clockSeg').addEventListener('click', async (e) => {
+    const b = e.target.closest('button');
+    if (b && b.dataset.clock) {
+      applySnapshot(await api('/api/clock', { clock_mode: b.dataset.clock }));
+    }
+  });
+  $('playSeg').addEventListener('click', async (e) => {
+    const b = e.target.closest('button');
+    if (!b || !b.dataset.play) return;
+    keys.clear(); pointerDown = false; holdRipple = false; holdStill = false;
+    const wantSeat = b.dataset.play === 'you' ? 'A' : null;
+    if (wantSeat === null) lens = 'split';
+    applySnapshot(await api('/api/seat', { human_seat: wantSeat }));
+  });
   $('trialSeg').addEventListener('click', async (e) => {
     const b = e.target.closest('button');
     if (b && b.dataset.trial) { visualRipples = []; applySnapshot(await api('/api/trial', { trial: b.dataset.trial })); }
@@ -746,7 +946,7 @@
 
   // Smooth polling + ripple expansion loop
   setInterval(async () => {
-    if (holdRipple) applySnapshot(await api('/api/wave', { amp: 0.72, emit_immediately: true }));
+    if (holdRipple && snap && snap.human_seat) applySnapshot(await api('/api/wave', { amp: 0.72, emit_immediately: true }));
     else applySnapshot(await api('/api/state'));
   }, 180);
 

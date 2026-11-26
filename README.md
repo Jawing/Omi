@@ -9,8 +9,8 @@ No extra currencies, object classes, pre-shared vocabularies, or role labels. Ev
 1. **One Finite Conserved Energy** — every joule spent moving, listening, colliding, or rippling returns verbatim to the room's Float64 warmth field `m(x,y)`:
    $$E_{\text{total}} = \sum_{\text{beings}} E_s + E_{\text{waves}} + \sum_{x,y} m(x,y) = \text{const} \quad (\Delta E < 10^{-14})$$
 2. **2D Wave PDE + Solid Stones** — a 9-point isotropic 2D wave PDE with vectorized Neumann reflection off arena walls and solid stones (real cylinders in MuJoCo). Waves bounce off stones and **diffract around corners**.
-3. **True Line-of-Sight Shadows (Stones AND Bodies)** — neither humans nor agents can see through solid stones **or through other agents' bodies** ([`has_line_of_sight`](worlds/field.py#L209-L225), [`sense_wave_36d`](worlds/field.py#L40-L100)). Partial observability makes acoustic ripples necessary rather than decorative.
-4. **Presence-Bound Time** — spacetime pauses strictly (`dt = 0`, zero drift, zero AFK drain) whenever you give zero input, flowing smoothly only while you move, ripple, speak, or hold stillness (`Shift`).
+3. **True Line-of-Sight Shadows + Spatial Memory** — neither humans nor agents can see through solid stones **or through other agents' bodies** ([`has_line_of_sight`](worlds/field.py#L209-L225), [`update_spatial_memories`](worlds/field.py#L236-L318)). Previously explored static layout and last-seen warmth remain softly remembered behind obstacles while live dynamic state (moving agents, fresh waves) stays genuinely occluded.
+4. **Continuous Live Play + Optional Idle-Pause & Agent ↔ Agent Play** — runs continuously by default across **You ↔ Omi** and **Agent ↔ Agent** (`Omi-A ↔ Omi-B` live self-play or `True` vs `Proxy` contrast), with a one-click **`Pause idle`** (`P`) toggle that pauses strictly (`dt = 0`) whenever you are not present.
 
 ## Quiet Surprise-Gated Reflective Voice
 

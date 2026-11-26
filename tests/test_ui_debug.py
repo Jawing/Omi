@@ -20,6 +20,7 @@ def test_flask_api_end_to_end(tmp_path: Path) -> None:
     r_home = client.get("/")
     assert r_home.status_code == 200
     assert b"fieldCanvas" in r_home.data and b"breatheBtn" in r_home.data and b"reflectText" in r_home.data
+    assert b"clockSeg" in r_home.data and b"playSeg" in r_home.data
 
     st = client.get("/api/state").get_json()
     assert st["trial"] == "shadow" and st["n_agents"] == 2 and st["human_seat"] == "A"
@@ -29,6 +30,18 @@ def test_flask_api_end_to_end(tmp_path: Path) -> None:
     assert len(st["raw_obs"]["B"]) == 36
     surf = st["views"]["truth"]["surface"]
     assert surf["n"] == 32 and len(surf["u"]) == 1024 and len(surf["m"]) == 1024
+    mem_a = st["views"]["A"]["memory"]
+    assert mem_a["n"] == 32 and len(mem_a["seen"]) == 1024 and sum(mem_a["seen"]) > 100
+
+    # Clock mode (live <-> presence) & Agent <-> Agent seat switching
+    st_live = client.post("/api/clock", json={"clock_mode": "live"}).get_json()
+    assert st_live["clock_mode"] == "live" and st_live["is_paused"] is False
+    st_ag = client.post("/api/seat", json={"human_seat": None}).get_json()
+    assert st_ag["human_seat"] is None
+    st_you = client.post("/api/seat", json={"human_seat": "A"}).get_json()
+    assert st_you["human_seat"] == "A"
+    st_pr = client.post("/api/clock", json={"clock_mode": "presence"}).get_json()
+    assert st_pr["clock_mode"] == "presence" and st_pr["is_paused"] is True
 
     # Presence force + holding_still + phrase ripple
     r_f = client.post("/api/force", json={"force": [0.5, -0.4], "holding_still": True}).get_json()

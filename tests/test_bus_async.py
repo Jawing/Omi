@@ -76,3 +76,37 @@ def test_presence_bound_time_pauses_on_no_input_and_flows_on_presence(tmp_path: 
         assert room.snapshot()["tick"] == s2["tick"], "Must immediately re-pause after releasing presence"
     finally:
         room.close()
+
+
+def test_continuous_live_default_and_agent_vs_agent_play(tmp_path: Path) -> None:
+    room = LiveRoom(
+        world_cfg=WorldConfig(backend="field", trial="shadow", n_agents=2, seed=13),
+        kernel_cfg=KernelConfig(tick_interval_ms=85, log_dir=str(tmp_path)),
+        human_seat="A",
+        online_learn=True,
+    )
+    try:
+        # 1. Default clock_mode is continuous 'live' (ticks without user input)
+        s0 = room.snapshot()
+        assert s0["clock_mode"] == "live" and s0["is_paused"] is False
+        time.sleep(0.32)
+        s1 = room.snapshot()
+        assert s1["tick"] >= 2 and s1["energy_ledger"]["error"] < 1e-11
+
+        # 2. Switch to Agent <-> Agent (human_seat=None) -> both Omi-A and Omi-B update live
+        s_ag0 = room.set_human_seat(None)
+        assert s_ag0["human_seat"] is None and s_ag0["is_paused"] is False
+        time.sleep(0.32)
+        s_ag1 = room.snapshot()
+        assert s_ag1["tick"] > s_ag0["tick"]
+        assert s_ag1["agents"]["A"]["updates"] >= 1 and s_ag1["agents"]["B"]["updates"] >= 2
+        assert s_ag1["energy_ledger"]["error"] < 1e-11
+
+        # 3. Switch to Idle-Pause ('presence') -> strictly pauses when user is absent
+        s_p0 = room.set_clock_mode("presence")
+        assert s_p0["clock_mode"] == "presence" and s_p0["is_paused"] is True
+        time.sleep(0.26)
+        assert room.snapshot()["tick"] == s_p0["tick"]
+    finally:
+        room.close()
+

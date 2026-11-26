@@ -146,6 +146,10 @@ class LivingFieldWorld:
         self.contacts: dict[str, bool] = {}
         self.last_forces: dict[str, np.ndarray] = {}
         self.last_emitted: dict[str, bool] = {}
+        self.mem_seen: dict[str, np.ndarray] = {}
+        self.mem_m: dict[str, np.ndarray] = {}
+        self.mem_stones: dict[str, set[int]] = {}
+        self.mem_peers: dict[str, dict[str, dict[str, Any]]] = {}
 
         self.total_energy_target: float = 0.0
         self.wind = np.zeros(2, dtype=np.float32)
@@ -222,6 +226,94 @@ class LivingFieldWorld:
             if _seg_hits_circle(ex, ey, tx, ty, bx, by, BODY_RADIUS * 0.94):
                 return False
         return True
+
+    def _reset_seat_memory(self, seat: str) -> None:
+        self.mem_seen[seat] = np.zeros((self.grid_n, self.grid_n), dtype=bool)
+        self.mem_m[seat] = np.zeros((self.grid_n, self.grid_n), dtype=np.float32)
+        self.mem_stones[seat] = set()
+        self.mem_peers[seat] = {}
+
+    def update_spatial_memories(self) -> None:
+        """Update per-seat spatial memory strictly from current unoccluded line-of-sight.
+
+        Previously explored static layout & last-seen warmth remain remembered behind obstacles,
+        while occluded cells freeze (zero leaking of live field changes or live hidden peer positions).
+        """
+        r_lim2 = (self.sense_radius + 0.02) ** 2
+        open_mask = ~self.solid_mask
+        for seat in self.seats:
+            if not self.alive.get(seat, False):
+                continue
+            if seat not in self.mem_seen:
+                self._reset_seat_memory(seat)
+            ex, ey = float(self.pos[seat][0]), float(self.pos[seat][1])
+            dx = self._gx - ex
+            dy = self._gy - ey
+            l2 = dx * dx + dy * dy
+            vis = open_mask & (l2 <= r_lim2)
+            inv_l2 = 1.0 / np.maximum(l2, 1e-8)
+
+            # Occlude cells behind every stone AND every other living body (exact match to has_line_of_sight)
+            for st in self.stones:
+                cx, cy = float(st["x"]), float(st["y"])
+                rad2 = (float(st["r"]) * 0.97) ** 2
+                t = ((cx - ex) * dx + (cy - ey) * dy) * inv_l2
+                hit = (t > 0.02) & (t < 0.98)
+                px = ex + t * dx - cx
+                py = ey + t * dy - cy
+                vis &= ~(hit & ((px * px + py * py) < rad2))
+
+            body_rad2 = (BODY_RADIUS * 0.94) ** 2
+            for o in self.seats:
+                if o == seat or not self.alive.get(o, False):
+                    continue
+                bx, by = float(self.pos[o][0]), float(self.pos[o][1])
+                t = ((bx - ex) * dx + (by - ey) * dy) * inv_l2
+                hit = (t > 0.02) & (t < 0.98)
+                px = ex + t * dx - bx
+                py = ey + t * dy - by
+                vis &= ~(hit & ((px * px + py * py) < body_rad2))
+
+            self.mem_seen[seat] |= vis
+            self.mem_m[seat] = np.where(vis, self.m_field.astype(np.float32), self.mem_m[seat])
+
+            # Remember stones once their facing surface enters unoccluded sight
+            for k, st in enumerate(self.stones):
+                if k in self.mem_stones[seat]:
+                    continue
+                sx, sy, sr = float(st["x"]), float(st["y"]), float(st["r"])
+                sd = math.hypot(sx - ex, sy - ey)
+                if sd - sr > self.sense_radius + 0.03:
+                    continue
+                inv_d = 1.0 / max(1e-5, sd)
+                fx = sx - (sx - ex) * inv_d * sr * 0.96
+                fy = sy - (sy - ey) * inv_d * sr * 0.96
+                blocked = False
+                for j, o_st in enumerate(self.stones):
+                    if j == k:
+                        continue
+                    if _seg_hits_circle(ex, ey, fx, fy, float(o_st["x"]), float(o_st["y"]), float(o_st["r"]) * 0.97):
+                        blocked = True
+                        break
+                if not blocked:
+                    self.mem_stones[seat].add(k)
+
+            # Track fading frozen last-seen marker for peers that slip behind obstacles
+            peers_mem = self.mem_peers[seat]
+            for o in self.seats:
+                if o == seat:
+                    continue
+                if not self.alive.get(o, False):
+                    peers_mem.pop(o, None)
+                    continue
+                ox, oy = float(self.pos[o][0]), float(self.pos[o][1])
+                if self.has_line_of_sight(seat, ox, oy, target_seat=o):
+                    peers_mem[o] = {"pos": [round(ox, 4), round(oy, 4)], "age": 0, "visible": True}
+                elif o in peers_mem:
+                    peers_mem[o]["visible"] = False
+                    peers_mem[o]["age"] = int(peers_mem[o]["age"]) + 1
+                    if peers_mem[o]["age"] > 26:
+                        peers_mem.pop(o, None)
 
     def _build_solid_mask(self) -> None:
         self.solid_mask.fill(False)
@@ -419,6 +511,8 @@ class LivingFieldWorld:
             self.alive[seat] = False
             self.vel[seat] = np.zeros(2, dtype=np.float32)
             self.deposit_to_medium(float(self.pos[seat][0]), float(self.pos[seat][1]), e_ret, sigma_cells=3.2)
+            for s in self.seats:
+                self.mem_peers.get(s, {}).pop(seat, None)
             return False
         return self.embody_seat(seat)
 
@@ -435,6 +529,8 @@ class LivingFieldWorld:
         self.alive[seat] = True
         self.contacts[seat] = False
         self.generations[seat] = self.generations.get(seat, 0) + 1
+        self._reset_seat_memory(seat)
+        self.update_spatial_memories()
         return True
 
     def trigger_shift(self, shift_type: str | None = None) -> str:
@@ -524,6 +620,7 @@ class LivingFieldWorld:
             self.generations[s] = 0
             self.last_forces[s] = np.zeros(2, dtype=np.float32)
             self.last_emitted[s] = False
+            self._reset_seat_memory(s)
 
         # Seed conserved room warmth organically (exact 3.20 energy in room)
         room_target = 3.20
@@ -535,6 +632,7 @@ class LivingFieldWorld:
         self.m_field = m_raw * (room_target / max(float(np.sum(m_raw)), 1e-12))
 
         self.total_energy_target = self.total_energy(0.0)
+        self.update_spatial_memories()
         obs = {s: self.get_obs(s) for s in self.seats}
         info = self._build_info(wave_energy=0.0, field_echoes=[], dissolved=[])
         return obs, info
@@ -697,6 +795,7 @@ class LivingFieldWorld:
                 dissolved.append(s)
                 self.episode_deaths += 1
 
+        self.update_spatial_memories()
         return absorbed, field_echoes, dissolved
 
     def _compute_rewards(
@@ -904,9 +1003,31 @@ class LivingFieldWorld:
             "s": [1 if bool(v) else 0 for v in s_sub.ravel()],
         }
 
-    def get_seat_view(self, seat: str) -> dict[str, Any]:
+    def _serialize_memory(self, seat: str) -> dict[str, Any]:
+        n_out = 32
+        idx = np.linspace(0, self.grid_n - 1, n_out).astype(int)
+        seen = self.mem_seen.get(seat)
+        mem_m = self.mem_m.get(seat)
+        if seen is None or mem_m is None:
+            return {"n": n_out, "seen": [0] * (n_out * n_out), "m": [0.0] * (n_out * n_out), "stones": [], "last_peers": []}
+        s_sub = seen[np.ix_(idx, idx)]
+        m_sub = mem_m[np.ix_(idx, idx)]
+        last_peers = [
+            {"seat": o, "pos": rec["pos"], "age": int(rec["age"]), "visible": bool(rec["visible"])}
+            for o, rec in self.mem_peers.get(seat, {}).items()
+            if not rec.get("visible", False) and 0 < int(rec.get("age", 0)) <= 26
+        ]
+        return {
+            "n": n_out,
+            "seen": [1 if bool(v) else 0 for v in s_sub.ravel()],
+            "m": [round(float(v), 5) for v in m_sub.ravel()],
+            "stones": sorted(int(k) for k in self.mem_stones.get(seat, set())),
+            "last_peers": last_peers,
+        }
+
+    def get_seat_view(self, seat: str, *, include_memory: bool = False) -> dict[str, Any]:
         if not self.alive.get(seat, False):
-            return {
+            out: dict[str, Any] = {
                 "seat": seat,
                 "alive": False,
                 "sense_radius": round(self.sense_radius, 3),
@@ -917,6 +1038,9 @@ class LivingFieldWorld:
                 "warm_dir": [0.0, 0.0],
                 "local_m_grad": [0.0, 0.0],
             }
+            if include_memory:
+                out["memory"] = self._serialize_memory(seat)
+            return out
         px, py = float(self.pos[seat][0]), float(self.pos[seat][1])
         r_sense = self.sense_radius
         peers: dict[str, Any] = {}
@@ -937,7 +1061,7 @@ class LivingFieldWorld:
         ]
         mgx, mgy = self.sample_grad(self.m_field, px, py, h=0.14)
         wd = _unit_vec(np.array([mgx, mgy], dtype=np.float32))
-        return {
+        out = {
             "seat": seat,
             "alive": True,
             "sense_radius": round(r_sense, 3),
@@ -949,9 +1073,12 @@ class LivingFieldWorld:
             "warm_dir": [round(float(wd[0]), 3), round(float(wd[1]), 3)],
             "local_m_grad": [round(float(mgx), 5), round(float(mgy), 5)],
         }
+        if include_memory:
+            out["memory"] = self._serialize_memory(seat)
+        return out
 
     def get_views(self) -> dict[str, Any]:
-        views: dict[str, Any] = {s: self.get_seat_view(s) for s in self.seats}
+        views: dict[str, Any] = {s: self.get_seat_view(s, include_memory=self.alive.get(s, False)) for s in self.seats}
         views["truth"] = {
             "backend": self.config.backend,
             "trial": self.trial,

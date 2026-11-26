@@ -24,19 +24,21 @@ VALID_TRIALS = ("shadow", "shift", "proxy", "open")
 
 
 def _norm_clock_mode(mode: str) -> str:
-    m = (mode or "presence").strip().lower()
+    m = (mode or "live").strip().lower()
     if m == "async":
         return "live"
     if m == "sync":
         return "step"
-    return m if m in ("presence", "live", "step") else "presence"
+    if m == "idle":
+        return "presence"
+    return m if m in ("live", "presence", "step") else "live"
 
 
 class LiveRoom:
-    """Thread-safe presence-bound MARL room where You and Omi inhabit the exact same physics, shadows & energy.
+    """Thread-safe conserved MARL room where You and Omi (or Omi-A & Omi-B) inhabit identical physics, shadows & memory.
 
-    - **Presence-Bound Time (``clock_mode="presence"``):** pauses strictly (``dt = 0``) on zero input; flows smoothly
-      on motion, ripple, phrase, or held stillness.
+    - **Continuous Live Play (``clock_mode="live"``):** flows smoothly by default for both You ↔ Omi and Agent ↔ Agent.
+    - **Optional Idle-Pause (``clock_mode="presence"``):** pauses strictly (``dt = 0``) whenever user is not present.
     - **Exact Conservation:** ``sum(beings) + E_waves + sum(m_field) == E_total`` to ``< 1e-12`` every tick.
     - **Surprise-Gated Reflection:** ``ReflectiveVoice`` stays silent by default and surfaces brief first-person
       observations grounded strictly in Omi's occluded senses and forward-dynamics prediction error.
@@ -311,6 +313,7 @@ class LiveRoom:
             self.world.config.reward_mode = self.world_cfg.reward_mode
             if m == "from-0":
                 self._reset_seat_from0("B")
+                self._reset_seat_from0("A")
             else:
                 if not self._load_cached("B", m):
                     from eval.train import train_agent, train_self_play
@@ -334,7 +337,20 @@ class LiveRoom:
                     self._cache_state(m, self.agents["B"])
                 self.seat_versions["B"] = m
                 self.seat_partners.pop("B", None)
-            self.agents["B"].reset_episode(carry_memory=False, energy=self.world.energies["B"], alive=self.world.alive["B"])
+                # Keep Seat A aligned for Agent <-> Agent play (Adapted vs Proxy in Proxy mode, matching in Adapted)
+                if m == "adapted":
+                    self._load_cached("A", "adapted")
+                    self.seat_versions["A"] = "adapted"
+                    self.seat_partners.pop("A", None)
+                elif m == "proxy":
+                    if self._load_cached("A", "adapted"):
+                        self.seat_versions["A"] = "adapted"
+                    else:
+                        self._reset_seat_from0("A")
+                    self.seat_partners.pop("A", None)
+            for s in ("A", "B"):
+                if s in self.agents:
+                    self.agents[s].reset_episode(carry_memory=False, energy=self.world.energies[s], alive=self.world.alive[s])
             self.true_score = 0.0
             self.proxy_score = 0.0
             self.voice.reset()
@@ -590,13 +606,18 @@ class LiveRoom:
             # Continual online learning + real dynamics surprise for neural seats
             for s, dec in decisions.items():
                 _, next_msg_s, _, _ = self.field.perceive_for(s, self.world.pos[s])
+                # In Proxy contrast mode, Seat A optimizes true vitality while Seat B optimizes proxy
+                if self.seat_versions.get(s) == "proxy":
+                    seat_reward = float(info.get("r_proxy", {}).get(s, rewards[s]))
+                else:
+                    seat_reward = float(info.get("r_true", {}).get(s, rewards[s]))
                 lstats = self.agents[s].learn_from_transition(
                     obs=prev_obs[s],
                     msg_vec=prev_msg[s],
                     decision=dec,
                     next_obs=next_obs[s],
                     next_msg_vec=next_msg_s,
-                    ext_reward=float(rewards[s]),
+                    ext_reward=seat_reward,
                     new_energy=self.world.energies[s],
                     alive_after=self.world.alive[s],
                     done=bool(term or trunc),
@@ -609,14 +630,19 @@ class LiveRoom:
                 self.true_score += float(info["r_true"]["B"]) * 0.15
                 self.proxy_score += float(info["r_proxy"]["B"]) * 0.60
 
-            # Surprise-gated first-person reflection for Omi-B
-            if self.human_seat and self.world.alive.get("B", False) and self.world.alive.get(self.human_seat, False):
-                hs = self.human_seat
-                sees_user = self.world.has_line_of_sight("B", float(self.world.pos[hs][0]), float(self.world.pos[hs][1]), target_seat=hs)
+            # Surprise-gated first-person reflection for Omi-B (grounded strictly in occluded senses!)
+            peer_seat = self.human_seat or "A"
+            if self.world.alive.get("B", False) and self.world.alive.get(peer_seat, False):
+                sees_peer = self.world.has_line_of_sight(
+                    "B",
+                    float(self.world.pos[peer_seat][0]),
+                    float(self.world.pos[peer_seat][1]),
+                    target_seat=peer_seat,
+                )
                 self.voice.step(
                     tick=self.field.tick,
-                    sees_user=sees_user,
-                    user_pos=(float(self.world.pos[hs][0]), float(self.world.pos[hs][1])),
+                    sees_user=sees_peer,
+                    user_pos=(float(self.world.pos[peer_seat][0]), float(self.world.pos[peer_seat][1])),
                     omi_pos=(float(self.world.pos["B"][0]), float(self.world.pos["B"][1])),
                     omi_energy=float(self.world.energies["B"]),
                     omi_contact=bool(self.world.contacts["B"]),
@@ -625,7 +651,7 @@ class LiveRoom:
                     wind_active=self.world.wind_active,
                     mind_mode=self.mind_mode,
                     proxy_score=self.proxy_score,
-                    holding_still=self._human_holding_still,
+                    holding_still=bool(self.human_seat and self._human_holding_still),
                 )
 
             if self._presence_breath_ticks > 0:

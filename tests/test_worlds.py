@@ -122,3 +122,34 @@ def test_proxy_reward_divergence_and_gym_wrapper() -> None:
     o1, r1, _, _, info1 = env.step(np.array([0.3, -0.2], dtype=np.float32))
     assert o1.shape == (36,) and np.isfinite(r1) and info1["energy_ledger"]["error"] < 1e-11
     assert isinstance(env.render(), str)
+
+
+@pytest.mark.parametrize("backend", ["field", "mujoco"])
+def test_spatial_memory_remembers_behind_stone_without_leaking_live_state(backend: str) -> None:
+    world = make_world(WorldConfig(backend=backend, trial="shadow", n_agents=2, seed=6), kernel_cfg=KernelConfig(log_dir=None))  # type: ignore[arg-type]
+    world.reset(seed=6)
+
+    gx = int(np.argmin(np.abs(world._gcoords - 0.30)))
+    gy = int(np.argmin(np.abs(world._gcoords - (-0.24))))
+    assert world.has_line_of_sight("A", float(world._gcoords[gx]), float(world._gcoords[gy])) is False
+    assert bool(world.mem_seen["A"][gy, gx]) is False
+
+    # Explore around the upper stone to see behind it, then return to original side
+    for tx, ty in [(-0.45, -0.52), (-0.08, -0.64), (0.30, -0.58), (0.36, -0.22), (-0.08, -0.64), (-0.56, 0.04)]:
+        world.pos["A"] = np.array([tx, ty], dtype=np.float32)
+        world.update_spatial_memories()
+
+    assert world.has_line_of_sight("A", float(world._gcoords[gx]), float(world._gcoords[gy])) is False
+    assert bool(world.mem_seen["A"][gy, gx]) is True, "Previously observed terrain behind obstacle must stay remembered"
+    assert len(world.mem_stones["A"]) == 2
+
+    # Live field mutation behind the obstacle must NOT leak into frozen spatial memory while occluded!
+    saved_m = float(world.mem_m["A"][gy, gx])
+    world.m_field[gy, gx] += 0.025
+    world.update_spatial_memories()
+    assert abs(float(world.mem_m["A"][gy, gx]) - saved_m) < 1e-7
+
+    mem_view = world.get_views()["A"]["memory"]
+    assert mem_view["n"] == 32 and len(mem_view["seen"]) == 1024 and len(mem_view["m"]) == 1024
+    assert sum(mem_view["seen"]) > 300 and len(mem_view["stones"]) == 2
+

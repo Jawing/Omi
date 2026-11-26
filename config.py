@@ -14,10 +14,10 @@ TrialName = Literal["shadow", "shift", "proxy", "open"]
 
 @dataclass
 class KernelConfig:
-    """Presence-bound clock, conserved vitality metabolism & compact session tracing."""
+    """Continuous living clock (with optional idle-pause 'presence' mode), conserved vitality & compact tracing."""
 
-    clock_mode: ClockMode = "presence"  # Pauses strictly (dt = 0) whenever user gives zero input
-    tick_interval_ms: int = 120         # Calm living rhythm (~8 Hz when present)
+    clock_mode: ClockMode = "live"      # Continuous live play by default; set 'presence' to pause when user is idle
+    tick_interval_ms: int = 120         # Calm living rhythm (~8 Hz)
     ripple_ttl: int = 8                 # Relational wave carrier lifetime in SharedField
     hear_radius_min: float = 0.62       # Local whisper reach in normalized [-1, 1]^2 room
     hear_radius_max: float = 2.40       # Room-wide acoustic ripple reach across shadows
