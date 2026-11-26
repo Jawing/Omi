@@ -1,4 +1,4 @@
-"""Minimal terminal room for Omi 6.0 (unified procedural mystery room, vitality & Grid/MuJoCo twin)."""
+"""Minimal terminal room for Omi 7.0 (4 irreducible physical laws, unbounded rooms & non-verbal reciprocal expression)."""
 
 from __future__ import annotations
 
@@ -12,11 +12,12 @@ def _fmt_agent(seat: str, ag: dict[str, Any]) -> str:
     p = ag.get("probabilities") or {}
     ver = ag.get("version", "from-0")
     en = ag.get("energy", 0.0)
+    br = " [BRACED]" if ag.get("braced") else ""
     if not p or "move" not in p:
-        return f"Omi-{seat} ({ver}): E={en:.0f}%"
+        return f"Omi-{seat} ({ver}): E={en:.0f}%{br}"
     mv, pg, gp = p["move"], p["ping"], p.get("gate_peer", 0.5)
-    ping_s = "PING" if pg.get("emitted") else f"QUIET ({pg.get('still_prob', 0.0)*100:.0f}%)"
-    return f"Omi-{seat} ({ver}) Move=({mv['mean'][0]:+.2f},{mv['mean'][1]:+.2f}) | {ping_s} | Trust={gp:.2f} | E={en:.0f}%"
+    ping_s = f"TONE({pg['tone'][0]:+.2f},{pg['tone'][1]:+.2f})" if pg.get("emitted") else f"STILL ({pg.get('still_prob', 0.0)*100:.0f}%)"
+    return f"Omi-{seat} ({ver}) Move=({mv['mean'][0]:+.2f},{mv['mean'][1]:+.2f}) | {ping_s} | g_peer={gp:.2f} | E={en:.0f}%{br}"
 
 
 def _render(snap: dict[str, Any]) -> None:
@@ -27,19 +28,23 @@ def _render(snap: dict[str, Any]) -> None:
             print("  " + _fmt_agent(s, snap["agents"][s]))
     es = snap.get("energies", {})
     e_s = " ".join(f"{k}={v:.0f}%" for k, v in es.items())
-    shift_s = " [SHIFTED]" if snap.get("shift_active") else ""
+    expr = snap.get("expression") or {}
+    sa = (expr.get("seats") or {}).get("A", {})
+    sb = (expr.get("seats") or {}).get("B", {})
     print(
-        f"t={snap['tick']} {snap['backend']} · Room {snap['depth']} (#{snap['room_seed']}){shift_s} · "
+        f"t={snap['tick']} {snap['backend']} · Room {snap['depth']} (#{snap['room_seed']}) · "
         f"Cleared={snap['rooms_cleared']} ({e_s}) | Surprise={snap.get('surprise', 0.0):.2f}"
     )
-    ref = (snap.get("reflection") or {}).get("text", "")
-    if ref:
-        print(f'  omi: "{ref}"')
+    print(
+        f"  Expr A={sa.get('stance', 'still')} {sa.get('tone', [0, 0])} ↔ "
+        f"B={sb.get('stance', 'still')} {sb.get('tone', [0, 0])} | "
+        f"Attune={expr.get('attunement', 0.0):+.2f} | Bal={expr.get('balance', 0.0):+.2f} | g_peer={expr.get('gate_peer', 0.5):.2f}"
+    )
 
 
 def run_cli_room(room: LiveRoom) -> int:
-    print("omi 6.0 — unified procedural mystery room (every room shuffles layout & glyph meanings)")
-    print("Move: w/a/s/d/x [phrase] | depth <1-6> | new | world <grid|mujoco> | mind <from-0|adapted|proxy> | mirror | q")
+    print("omi 7.0 — 4 irreducible physical laws: Move (push/siphon) · Stop (brace/share) · Gate · 2D Reciprocal Tone")
+    print("Move: w/a/s/d/x [signal] | call / echo / guard | depth <1..> | new | world <grid|mujoco> | mind <from-0|partner|rival> | q")
     _render(room.snapshot())
 
     fkeys = {"x": [0.0, 0.0], "w": [0.0, -0.85], "s": [0.0, 0.85], "a": [-0.85, 0.0], "d": [0.85, 0.0]}
@@ -63,11 +68,14 @@ def run_cli_room(room: LiveRoom) -> int:
             if low == "reset":
                 _render(room.reset(reset_agent=True))
                 continue
+            if low in ("call", "echo", "guard"):
+                _render(room.emit_human_ping(preset=low, emit_immediately=True))
+                continue
             if low.startswith("depth "):
                 try:
                     _render(room.set_depth(int(low.split(maxsplit=1)[1].strip())))
                 except ValueError:
-                    print("Usage: depth <1..6>")
+                    print("Usage: depth <1..>")
                 continue
             if low.startswith("world "):
                 _render(room.set_backend(low.split(maxsplit=1)[1].strip()))
@@ -76,7 +84,7 @@ def run_cli_room(room: LiveRoom) -> int:
                 _render(room.set_mind_mode(low.split(maxsplit=1)[1].strip()))
                 continue
             if low == "mirror":
-                print(json.dumps(room.snapshot()["mirror"], indent=2))
+                print(json.dumps(room.snapshot()["expression"], indent=2))
                 continue
 
             parts = raw.split(maxsplit=1)

@@ -1,4 +1,4 @@
-"""Flask API for Omi 6.0: unified procedural mystery room (Grid & MuJoCo twin), depth, fresh seeds & pings."""
+"""Flask API for Omi 7.0: 4 irreducible physical laws, unbounded procedural rooms (Grid & MuJoCo twin) & reciprocal expression."""
 
 from __future__ import annotations
 
@@ -78,7 +78,14 @@ def create_app(
     @app.post("/api/step")
     def post_step() -> Any:
         b = request.get_json(silent=True) or {}
-        return jsonify(room.tick(human_force=b.get("force"), human_tone=b.get("tone"), human_text=str(b.get("text", ""))))
+        return jsonify(
+            room.tick(
+                human_force=b.get("force"),
+                human_tone=b.get("tone"),
+                human_preset=str(b.get("preset", "")),
+                human_text=str(b.get("text", "")),
+            )
+        )
 
     @app.post("/api/ping")
     @app.post("/api/wave")
@@ -87,6 +94,7 @@ def create_app(
         return jsonify(
             room.emit_human_ping(
                 tone=b.get("tone"),
+                preset=str(b.get("preset", "")),
                 text=str(b.get("text", "")),
                 emit_immediately=bool(b.get("emit_immediately", True)),
             )
@@ -152,7 +160,7 @@ def create_app(
     def post_train() -> Any:
         b = request.get_json(silent=True) or {}
         steps = max(256, min(int(b.get("steps", 1024)), 8192))
-        mode = str(b.get("mode", "self_play"))
+        mode = str(b.get("mode", "partner"))
         return jsonify(room.quick_train(steps=steps, mode=mode, reward_mode=b.get("reward_mode")))
 
     @app.post("/api/eval")

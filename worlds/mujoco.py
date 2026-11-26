@@ -1,7 +1,8 @@
-"""Omi 6.0 MuJoCoTwinWorld: exact continuous rigid-body MuJoCo twin of every procedurally generated mystery room."""
+"""Omi 7.0 MuJoCoTwinWorld: exact continuous rigid-body MuJoCo twin of every unbounded procedural room + contact physics."""
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import mujoco
@@ -18,7 +19,6 @@ SEAT_COLORS = {
 
 
 def _build_mjcf(size: int, seats: tuple[str, ...], active_walls: list[tuple[int, int]]) -> str:
-    """Procedurally compile exact 1-to-1 rigid-body MuJoCo room (1 tile = 1.0 m) for any generated layout."""
     s_f = float(size)
     half = s_f * 0.5
     wall_xml = "\n".join(
@@ -39,7 +39,7 @@ def _build_mjcf(size: int, seats: tuple[str, ...], active_walls: list[tuple[int,
     <motor name="{s}_fy" joint="{s}_y" gear="26.0" ctrllimited="true" ctrlrange="-1 1"/>"""
         for s in seats
     )
-    return f"""<mujoco model="omi_procedural_twin_mujoco">
+    return f"""<mujoco model="omi_expressive_twin_mujoco">
   <option timestep="0.02" gravity="0 0 -9.81" integrator="Euler"/>
   <worldbody>
     <light pos="{half:.2f} {half:.2f} 8" dir="0 0 -1" diffuse="0.85 0.85 0.85"/>
@@ -59,11 +59,7 @@ def _build_mjcf(size: int, seats: tuple[str, ...], active_walls: list[tuple[int,
 
 
 class MuJoCoTwinWorld(ProceduralGridWorld):
-    """Exact continuous rigid-body MuJoCo twin compiled live from every procedurally generated room.
-
-    Shares identical connected walls, in-world gate toggling, mystery glyph permutations, 8-ray occlusion,
-    static spatial memory, vitality laws, and 32-dim observation space -> zero-shot Grid -> MuJoCo transfer!
-    """
+    """Exact continuous rigid-body MuJoCo twin sharing identical walls, hinged gates, nodes, sight & contact clash/share."""
 
     def __init__(self, config: WorldConfig | None = None, kernel_cfg: KernelConfig | None = None, frame_skip: int = 10) -> None:
         cfg = config or WorldConfig(backend="mujoco")
@@ -103,25 +99,29 @@ class MuJoCoTwinWorld(ProceduralGridWorld):
         actions: dict[str, Any],
         *,
         pinged: dict[str, bool] | None = None,
+        attuned_ping: dict[str, bool] | None = None,
     ) -> tuple[dict[str, np.ndarray], dict[str, float], bool, bool, dict[str, Any]]:
         assert self.model is not None and self.data is not None
         self.step_count += 1
         p_map = pinged or {}
+        at_map = attuned_ping or {}
 
         if self.outcome_cooldown > 0:
             self.outcome_cooldown -= 1
             self.last_popups = []
             if self.outcome_cooldown == 0:
                 self.round_count += 1
-                if self.rules.outcome and self.rules.outcome.get("kind") == "shared":
-                    self.config.depth = min(6, self.depth + 1)
+                if self.rules.outcome and self.rules.outcome.get("kind") == "joint":
+                    self.config.depth = self.depth + 1
                 self.reset(seed=None)
             obs = {s: self.get_obs(s) for s in self.seats}
             zeros = {s: 0.0 for s in self.seats}
-            return obs, zeros, False, False, self._build_info(r_true=zeros, r_proxy=zeros, ended=False)
+            return obs, zeros, False, False, self._build_info(r_partner=zeros, r_rival=zeros, ended=False)
 
         prev_pos = {s: self.pos_cont[s].copy() for s in self.seats}
-        sign = -1.0 if self.shift_active else 1.0
+        ctrl_vec: dict[str, tuple[float, float]] = {}
+        braced: dict[str, bool] = {}
+
         for idx, s in enumerate(self.seats):
             raw = actions.get(s)
             if raw is None:
@@ -133,9 +133,10 @@ class MuJoCoTwinWorld(ProceduralGridWorld):
                 arr = np.asarray(raw, dtype=np.float32).reshape(-1)
                 fx = float(np.clip(arr[0], -1.0, 1.0)) if arr.size >= 1 else 0.0
                 fy = float(np.clip(arr[1], -1.0, 1.0)) if arr.size >= 2 else 0.0
-            self.prev_act[s] = np.array([fx, fy], dtype=np.float32)
-            self.data.ctrl[idx * 2] = sign * fx
-            self.data.ctrl[idx * 2 + 1] = sign * fy
+            ctrl_vec[s] = (fx, fy)
+            braced[s] = (max(abs(fx), abs(fy)) < 0.25)
+            self.data.ctrl[idx * 2] = fx
+            self.data.ctrl[idx * 2 + 1] = fy
 
         for _ in range(self.frame_skip):
             mujoco.mj_step(self.model, self.data)
@@ -152,4 +153,30 @@ class MuJoCoTwinWorld(ProceduralGridWorld):
             moved[s] = (dx * dx + dy * dy) > 0.015
             self._sync_norm_pos(s)
 
-        return self._finalize_step(moved=moved, pinged=p_map)
+        # Detect physical sphere-sphere clashes away from Joint Resonance tiles (matching Grid clash/siphon 1-to-1!)
+        joint_nodes = [nd for nd in self.nodes if nd.role == "joint" and not nd.consumed]
+        clash_pairs: list[tuple[str, str]] = []
+        seats = list(self.seats)
+        for i in range(len(seats)):
+            for j in range(i + 1, len(seats)):
+                sa, sb = seats[i], seats[j]
+                dx = float(self.pos_cont[sb][0] - self.pos_cont[sa][0])
+                dy = float(self.pos_cont[sb][1] - self.pos_cont[sa][1])
+                dist = math.hypot(dx, dy)
+                if dist <= 0.72:
+                    near_joint = any(
+                        math.hypot(float(self.pos_cont[sa][0]) - (nd.pos[0] + 0.5), float(self.pos_cont[sa][1]) - (nd.pos[1] + 0.5)) <= 1.15
+                        for nd in joint_nodes
+                    )
+                    if near_joint:
+                        continue
+                    inv = 1.0 / max(1e-5, dist)
+                    # Determine who drove aggressively into the other!
+                    a_drive = ctrl_vec[sa][0] * (dx * inv) + ctrl_vec[sa][1] * (dy * inv)
+                    b_drive = ctrl_vec[sb][0] * (-dx * inv) + ctrl_vec[sb][1] * (-dy * inv)
+                    if a_drive > 0.35:
+                        clash_pairs.append((sa, sb))
+                    if b_drive > 0.35:
+                        clash_pairs.append((sb, sa))
+
+        return self._finalize_step(moved=moved, braced=braced, pinged=p_map, attuned_ping=at_map, clash_pairs=clash_pairs)

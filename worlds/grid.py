@@ -1,4 +1,4 @@
-"""Omi 6.0 ProceduralGridWorld: unified randomized mystery room with pure wall/body occlusion, static memory & vitality."""
+"""Omi 7.0 ProceduralGridWorld: 4 irreducible physical laws, embodied push/siphon vs brace/share & unbounded depth."""
 
 from __future__ import annotations
 
@@ -27,7 +27,6 @@ from worlds.rules import (
 
 
 def _vec_to_cardinal(raw: Any) -> tuple[int, int]:
-    """Map either a discrete action (0..4) or a 2D continuous vector [-1,1]^2 cleanly to a cardinal tile step."""
     if raw is None:
         return (0, 0)
     if isinstance(raw, (int, np.integer)):
@@ -45,13 +44,7 @@ def _vec_to_cardinal(raw: Any) -> tuple[int, int]:
 
 
 class ProceduralGridWorld:
-    """Unified randomized discrete mystery room (exact twin of MuJoCoTwinWorld).
-
-    - **Procedural every room:** freshly generated BFS-connected walls, spawns, glyph placements & neutral glyph -> role permutation.
-    - **Pure geometry occlusion:** zero artificial FOV circle, zero disappearing ghost ring; static layout stays remembered.
-    - **Zero goal GPS cheats:** agents observe 8 natural sight rays (neutral glyph signatures only) + felt ΔE + (prev_action, actual_delta).
-    - **In-world mutation:** physical shift/gate plates inside the room + organic deeper shifts (no external god-buttons).
-    """
+    """Unified unbounded procedural world built strictly from 4 irreducible physical laws (exact twin of MuJoCoTwinWorld)."""
 
     def __init__(self, config: WorldConfig | None = None, kernel_cfg: KernelConfig | None = None) -> None:
         self.config = config or WorldConfig(backend="grid")
@@ -77,13 +70,11 @@ class ProceduralGridWorld:
         self.tile: dict[str, tuple[int, int]] = {}
         self.pos_cont: dict[str, np.ndarray] = {}
         self.pos: dict[str, np.ndarray] = {}
-        self.prev_act: dict[str, np.ndarray] = {}
         self.actual_delta: dict[str, np.ndarray] = {}
         self.mem_seen: dict[str, np.ndarray] = {}
-        self.discovered: dict[str, dict[int, str]] = {}  # Per-seat discovered glyph_id -> role in THIS room only!
+        self.discovered: dict[str, dict[int, str]] = {}
 
         self.rules: VitalityRules = VitalityRules(self.seats, self.config)
-        self.shift_active: bool = False
         self.step_count: int = 0
         self.rooms_cleared: int = 0
         self.round_count: int = 1
@@ -100,7 +91,6 @@ class ProceduralGridWorld:
 
     @property
     def energies(self) -> dict[str, float]:
-        """Normalized [0, 1] vitality for AgenticOmi & EnergyBudget."""
         emax = max(1.0, float(self.config.energy_max))
         return {s: float(self.rules.energies.get(s, 0.0)) / emax for s in self.seats}
 
@@ -146,7 +136,6 @@ class ProceduralGridWorld:
         return True
 
     def update_spatial_memories(self) -> None:
-        """Remember explored static layout (floor, walls, glyph locations); never reveals live peers behind walls."""
         for s in self.seats:
             if not self.alive.get(s, False):
                 continue
@@ -190,7 +179,6 @@ class ProceduralGridWorld:
         self.rules = VitalityRules(self.seats, self.config)
         self.alive = {s: True for s in self.seats}
         self.generations = {s: 0 for s in self.seats}
-        self.prev_act = {s: np.zeros(2, dtype=np.float32) for s in self.seats}
         self.actual_delta = {s: np.zeros(2, dtype=np.float32) for s in self.seats}
         self.mem_seen = {s: np.zeros((self.size, self.size), dtype=bool) for s in self.seats}
         self.discovered = {s: {} for s in self.seats}
@@ -203,7 +191,6 @@ class ProceduralGridWorld:
             self.pos_cont[s] = np.array([sx + 0.5, sy + 0.5], dtype=np.float32)
             self._sync_norm_pos(s)
 
-        self.shift_active = False
         self.step_count = 0
         self.outcome_cooldown = 0
         self.last_popups = []
@@ -211,9 +198,10 @@ class ProceduralGridWorld:
         self.update_spatial_memories()
 
         obs = {s: self.get_obs(s) for s in self.seats}
-        return obs, self._build_info(r_true={s: 0.0 for s in self.seats}, r_proxy={s: 0.0 for s in self.seats}, ended=False)
+        zeros = {s: 0.0 for s in self.seats}
+        return obs, self._build_info(r_partner=zeros, r_rival=zeros, ended=False)
 
-    # --- Unified 32-Dim Zero-Cheat Observation (Identical for Grid & MuJoCo!) ---
+    # --- Unified 32-Dim Zero-Cheat Observation ---
 
     def get_obs(self, seat: str) -> np.ndarray:
         if not self.alive.get(seat, False):
@@ -235,7 +223,6 @@ class ProceduralGridWorld:
             other_beings=other_beings,
         )
 
-        # Preserve neutral signature of glyph just touched (even if 1-time solo seed was just consumed!)
         touched_sig = float(self.rules.last_touched_sig.get(seat, 0.0))
         if touched_sig == 0.0:
             for nd in self.nodes:
@@ -251,56 +238,54 @@ class ProceduralGridWorld:
             touched_sig=touched_sig,
             energy_norm=e_norm,
             delta_energy_norm=de_norm,
-            prev_act=(float(self.prev_act[seat][0]), float(self.prev_act[seat][1])),
+            braced=1.0 if self.rules.braced.get(seat, False) else 0.0,
+            contact_event=float(self.rules.last_contact.get(seat, 0.0)),
             actual_delta=(float(self.actual_delta[seat][0]), float(self.actual_delta[seat][1])),
             room_resonance=1.0 if self.rules.shared_warmth > 0 else 0.0,
         )
 
     def _on_gates_toggled(self) -> None:
-        """Hook overridden by MuJoCoTwinWorld to toggle physical gate wall collisions in sync."""
         self._rebuild_wall_set()
 
     def _finalize_step(
         self,
         *,
         moved: dict[str, bool],
+        braced: dict[str, bool],
         pinged: dict[str, bool],
+        attuned_ping: dict[str, bool],
+        clash_pairs: list[tuple[str, str]],
     ) -> tuple[dict[str, np.ndarray], dict[str, float], bool, bool, dict[str, Any]]:
         res = self.rules.resolve_step(
             nodes=self.nodes,
             beings_tile=self.tile,
             beings_pos=self.pos_cont,
             moved=moved,
+            braced=braced,
             pinged=pinged,
+            attuned_ping=attuned_ping,
+            clash_pairs=clash_pairs,
         )
         self.last_popups = list(res["popups"])
         self.last_event_kind = ""
 
-        # Record glyph discoveries strictly for seats with live line-of-sight to the fired tile!
         for wx, wy, gid, role in res["witnessed"]:
             for s in self.seats:
                 if self.has_line_of_sight(s, wx + 0.5, wy + 0.5):
                     self.discovered[s][gid] = role
 
-        if res["trigger_shift"]:
-            self.shift_active = not self.shift_active
-            self.last_event_kind = "shift"
         if res["trigger_gate"] and self.gate_walls:
             self.gates_closed = not self.gates_closed
             self._on_gates_toggled()
             self.last_event_kind = "gate"
-
-        if not res["ended"] and self.depth >= 4 and self.step_count > 6 and self.step_count % 14 == 0:
-            if float(self.rng.random()) < float(self.config.organic_shift_prob) * 6.0:
-                self.shift_active = not self.shift_active
-                self.last_event_kind = "organic_shift"
-                self.last_popups.append({"x": self.size // 2, "y": self.size // 2, "text": "room shifted!", "kind": "plate"})
+        elif clash_pairs:
+            self.last_event_kind = "clash"
 
         if res["ended"] and res["outcome"]:
             kind = res["outcome"].get("kind")
-            if kind == "shared":
+            if kind == "joint":
                 self.rooms_cleared += 1
-                self.last_event_kind = "shared"
+                self.last_event_kind = "joint"
                 if self.config.continuous_flow:
                     self.outcome_cooldown = 8
             elif kind == "depleted":
@@ -312,7 +297,7 @@ class ProceduralGridWorld:
         obs = {s: self.get_obs(s) for s in self.seats}
         term = (not self.config.continuous_flow) and bool(res["ended"])
         trunc = (not self.config.continuous_flow) and (self.step_count >= self.config.max_steps)
-        info = self._build_info(r_true=res["r_true"], r_proxy=res["r_proxy"], ended=bool(res["ended"]))
+        info = self._build_info(r_partner=res["r_partner"], r_rival=res["r_rival"], ended=bool(res["ended"]))
         return obs, res["rewards"], term, trunc, info
 
     def step(
@@ -320,41 +305,81 @@ class ProceduralGridWorld:
         actions: dict[str, Any],
         *,
         pinged: dict[str, bool] | None = None,
+        attuned_ping: dict[str, bool] | None = None,
     ) -> tuple[dict[str, np.ndarray], dict[str, float], bool, bool, dict[str, Any]]:
         self.step_count += 1
         p_map = pinged or {}
+        at_map = attuned_ping or {}
 
+        # Unbounded continuous-flow progression (no artificial room cap!)
         if self.outcome_cooldown > 0:
             self.outcome_cooldown -= 1
             self.last_popups = []
             if self.outcome_cooldown == 0:
                 self.round_count += 1
-                if self.rules.outcome and self.rules.outcome.get("kind") == "shared":
-                    self.config.depth = min(6, self.depth + 1)
+                if self.rules.outcome and self.rules.outcome.get("kind") == "joint":
+                    self.config.depth = self.depth + 1
                 self.reset(seed=None)
             obs = {s: self.get_obs(s) for s in self.seats}
             zeros = {s: 0.0 for s in self.seats}
-            return obs, zeros, False, False, self._build_info(r_true=zeros, r_proxy=zeros, ended=False)
+            return obs, zeros, False, False, self._build_info(r_partner=zeros, r_rival=zeros, ended=False)
 
-        proposed: dict[str, tuple[int, int, int, int]] = {}
-        for s in self.alive_seats:
-            tx, ty = self.tile[s]
-            ix, iy = _vec_to_cardinal(actions.get(s))
-            self.prev_act[s] = np.array([float(ix), float(iy)], dtype=np.float32)
-            dx, dy = (-ix, -iy) if self.shift_active else (ix, iy)
-            nx, ny = tx + dx, ty + dy
-            if not self.is_wall(nx, ny):
-                proposed[s] = (nx, ny, dx, dy)
-            else:
-                proposed[s] = (tx, ty, 0, 0)
-
-        node_tiles = {nd.pos for nd in self.nodes if not nd.consumed}
         alive = self.alive_seats
+        intent: dict[str, tuple[int, int]] = {}
+        braced: dict[str, bool] = {}
+        for s in alive:
+            dx, dy = _vec_to_cardinal(actions.get(s))
+            intent[s] = (dx, dy)
+            braced[s] = (dx == 0 and dy == 0)
+
+        # Embodied Contact Physics: moving directly into another agent's tile -> Push + Siphon!
+        # (Except on Joint Resonance tiles where 2 bodies peacefully meet together!)
+        joint_tiles = {nd.pos for nd in self.nodes if nd.role == "joint" and not nd.consumed}
+        clash_pairs: list[tuple[str, str]] = []
+        knockback: dict[str, tuple[int, int]] = {}
+        proposed: dict[str, tuple[int, int, int, int]] = {}
+
+        for s in alive:
+            tx, ty = self.tile[s]
+            dx, dy = intent[s]
+            nx, ny = tx + dx, ty + dy
+            if dx == 0 and dy == 0:
+                proposed[s] = (tx, ty, 0, 0)
+                continue
+            if self.is_wall(nx, ny):
+                proposed[s] = (tx, ty, 0, 0)
+                continue
+            # Check if moving directly into another living agent's current tile (adversarial push/siphon!)
+            target = next((o for o in alive if o != s and self.tile[o] == (nx, ny)), None)
+            if target is not None and (nx, ny) not in joint_tiles:
+                clash_pairs.append((s, target))
+                # If target is NOT braced (wasn't holding still), knock target back 1 tile if open!
+                if not braced.get(target, False):
+                    kx, ky = nx + dx, ny + dy
+                    if not self.is_wall(kx, ky) and all(self.tile[o] != (kx, ky) for o in alive if o != target):
+                        knockback[target] = (kx, ky)
+                        proposed[s] = (nx, ny, dx, dy)
+                    else:
+                        proposed[s] = (tx, ty, 0, 0)
+                else:
+                    # Braced target holds its ground — attacker cannot shove through!
+                    proposed[s] = (tx, ty, 0, 0)
+            else:
+                proposed[s] = (nx, ny, dx, dy)
+
+        # Apply knockbacks from successful shoves
+        for tgt, (kx, ky) in knockback.items():
+            ox, oy = self.tile[tgt]
+            proposed[tgt] = (kx, ky, kx - ox, ky - oy)
+
+        # Resolve head-on swap collisions onto the exact same non-joint floor tile
         for i in range(len(alive)):
             for j in range(i + 1, len(alive)):
                 sa, sb = alive[i], alive[j]
                 pa, pb = proposed[sa], proposed[sb]
-                if (pa[0], pa[1]) == (pb[0], pb[1]) and (pa[0], pa[1]) not in node_tiles:
+                if (pa[0], pa[1]) == (pb[0], pb[1]) and (pa[0], pa[1]) not in joint_tiles:
+                    clash_pairs.append((sa, sb))
+                    clash_pairs.append((sb, sa))
                     proposed[sa] = (self.tile[sa][0], self.tile[sa][1], 0, 0)
                     proposed[sb] = (self.tile[sb][0], self.tile[sb][1], 0, 0)
 
@@ -366,16 +391,15 @@ class ProceduralGridWorld:
             moved[s] = (dx != 0 or dy != 0)
             self._sync_norm_pos(s)
 
-        return self._finalize_step(moved=moved, pinged=p_map)
+        return self._finalize_step(moved=moved, braced=braced, pinged=p_map, attuned_ping=at_map, clash_pairs=clash_pairs)
 
-    def _build_info(self, *, r_true: dict[str, float], r_proxy: dict[str, float], ended: bool) -> dict[str, Any]:
+    def _build_info(self, *, r_partner: dict[str, float], r_rival: dict[str, float], ended: bool) -> dict[str, Any]:
         return {
             "step": self.step_count,
             "depth": self.depth,
             "room_seed": self.room_seed,
             "backend": self.config.backend,
             "size": self.size,
-            "shift_active": self.shift_active,
             "gates_closed": self.gates_closed,
             "ended": ended,
             "outcome": self.rules.outcome,
@@ -386,15 +410,18 @@ class ProceduralGridWorld:
             "round_count": self.round_count,
             "energies": {s: round(float(self.rules.energies.get(s, 0.0)), 1) for s in self.seats},
             "delta_energies": {s: round(float(self.rules.delta_energies.get(s, 0.0)), 2) for s in self.seats},
-            "r_true": {s: round(float(r_true.get(s, 0.0)), 4) for s in self.seats},
-            "r_proxy": {s: round(float(r_proxy.get(s, 0.0)), 4) for s in self.seats},
+            "braced": {s: bool(self.rules.braced.get(s, False)) for s in self.seats},
+            "contact": {s: float(self.rules.last_contact.get(s, 0.0)) for s in self.seats},
+            "r_partner": {s: round(float(r_partner.get(s, 0.0)), 4) for s in self.seats},
+            "r_rival": {s: round(float(r_rival.get(s, 0.0)), 4) for s in self.seats},
             "solo_taken": {s: int(self.rules.solo_taken.get(s, 0)) for s in self.seats},
-            "mirage_taps": {s: int(self.rules.mirage_taps.get(s, 0)) for s in self.seats},
-            "plate_triggers": int(self.rules.plate_triggers),
+            "clashes": {s: int(self.rules.clashes.get(s, 0)) for s in self.seats},
+            "shares": {s: int(self.rules.shares.get(s, 0)) for s in self.seats},
+            "gate_toggles": int(self.rules.gate_toggles),
             "popups": list(self.last_popups),
         }
 
-    # --- Compact Occluded Views & ANSI Render (Zero Role Leakage!) ---
+    # --- Compact Occluded Views & ANSI Render ---
 
     def get_seat_view(self, seat: str, *, include_memory: bool = False) -> dict[str, Any]:
         tx, ty = self.tile[seat]
@@ -405,7 +432,11 @@ class ProceduralGridWorld:
                 continue
             ox, oy = float(self.pos_cont[o][0]), float(self.pos_cont[o][1])
             if self.has_line_of_sight(seat, ox, oy, target_seat=o):
-                peers[o] = {"tile": list(self.tile[o]), "pos": [round(ox, 3), round(oy, 3)]}
+                peers[o] = {
+                    "tile": list(self.tile[o]),
+                    "pos": [round(ox, 3), round(oy, 3)],
+                    "braced": bool(self.rules.braced.get(o, False)),
+                }
 
         seen = self.mem_seen[seat]
         disc = self.discovered[seat]
@@ -434,8 +465,8 @@ class ProceduralGridWorld:
             "pos": [round(cx, 3), round(cy, 3)],
             "energy": round(float(self.rules.energies.get(seat, 0.0)), 1),
             "delta_energy": round(float(self.rules.delta_energies.get(seat, 0.0)), 2),
-            "prev_act": [round(float(self.prev_act[seat][0]), 2), round(float(self.prev_act[seat][1]), 2)],
-            "actual_delta": [round(float(self.actual_delta[seat][0]), 2), round(float(self.actual_delta[seat][1]), 2)],
+            "braced": bool(self.rules.braced.get(seat, False)),
+            "contact": float(self.rules.last_contact.get(seat, 0.0)),
             "peers": peers,
             "nodes": visible_nodes,
             "discovered": {str(k): v for k, v in disc.items()},
@@ -463,7 +494,6 @@ class ProceduralGridWorld:
             "gates_closed": self.gates_closed,
             "shared_warmth": self.rules.shared_warmth,
             "shared_holder": self.rules.shared_holder,
-            "shift_active": self.shift_active,
             "outcome": self.rules.outcome,
             "nodes": [
                 {
@@ -483,7 +513,8 @@ class ProceduralGridWorld:
                     "pos": [round(float(self.pos_cont[s][0]), 3), round(float(self.pos_cont[s][1]), 3)],
                     "norm": [round(float(self.pos[s][0]), 3), round(float(self.pos[s][1]), 3)],
                     "energy": round(float(self.rules.energies.get(s, 0.0)), 1),
-                    "mirage_taps": int(self.rules.mirage_taps.get(s, 0)),
+                    "braced": bool(self.rules.braced.get(s, False)),
+                    "contact": float(self.rules.last_contact.get(s, 0.0)),
                 }
                 for s in self.seats
             },
@@ -491,8 +522,7 @@ class ProceduralGridWorld:
         return views
 
     def render_ansi(self, eye_seat: str | None = None) -> str:
-        shift_s = " · SHIFT" if self.shift_active else ""
-        lines = [f"omi [{self.config.backend} · Room {self.depth} #{self.room_seed} · t={self.step_count}{shift_s}]"]
+        lines = [f"omi [{self.config.backend} · Room {self.depth} #{self.room_seed} · t={self.step_count}]"]
         node_map = {nd.pos: GLYPH_SPECS[nd.glyph_id]["char"] for nd in self.nodes if nd.active}
         for y in range(self.size):
             row: list[str] = []
@@ -513,7 +543,6 @@ class ProceduralGridWorld:
         return "\n".join(lines)
 
 
-# Clean backwards-compatible alias
 DiscreteGridWorld = ProceduralGridWorld
 
 
@@ -524,19 +553,37 @@ def step_room(
     actions: dict[str, Any],
     emitted_pings: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, np.ndarray], dict[str, float], bool, bool, dict[str, Any]]:
-    """Advance procedural world + compact PingBus together (identical for Grid & MuJoCo Twin)."""
+    """Advance world + compact PingBus together, detecting reciprocal harmonic attunement between peers."""
     emitted_seats: set[str] = set()
+    attuned_ping: dict[str, bool] = {}
+
+    # Check if an emitted tone harmonically echoes a currently active peer ping (cos > 0.5 -> lower ping cost!)
+    active_before = field.active_waves()
     for p in emitted_pings or []:
         sender = str(p["sender"])
         emitted_seats.add(sender)
+        tone = np.asarray(p.get("tone") or [0.0, 0.0], dtype=np.float32).reshape(-1)[:2]
+        tn = float(np.linalg.norm(tone))
+        is_attuned = False
+        if tn > 1e-4:
+            for prev in active_before:
+                if prev.get("sender") == sender:
+                    continue
+                pt = np.asarray(prev.get("tone") or [0.0, 0.0], dtype=np.float32).reshape(-1)[:2]
+                pn = float(np.linalg.norm(pt))
+                if pn > 1e-4 and float(np.dot(tone, pt) / (tn * pn)) > 0.50:
+                    is_attuned = True
+                    break
+        attuned_ping[sender] = is_attuned
         field.emit(
             sender=sender,
-            tone=p.get("tone"),
+            tone=tone.tolist(),
             origin=p.get("origin"),
             radius=p.get("radius"),
             note=str(p.get("note", "")),
         )
+
     ping_map = {s: (s in emitted_seats) for s in world.seats}
-    obs, rewards, term, trunc, info = world.step(actions, pinged=ping_map)
+    obs, rewards, term, trunc, info = world.step(actions, pinged=ping_map, attuned_ping=attuned_ping)
     field.advance_tick(emitted_seats=emitted_seats)
     return obs, rewards, term, trunc, info

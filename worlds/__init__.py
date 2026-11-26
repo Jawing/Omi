@@ -1,4 +1,4 @@
-"""Omi 6.0 unified procedural mystery worlds (Discrete Grid primary + exact continuous MuJoCo twin)."""
+"""Omi 7.0 unified procedural worlds (4 irreducible laws: Discrete Grid primary + exact continuous MuJoCo twin)."""
 
 from __future__ import annotations
 

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "omi-ai"
-version = "6.0.0"
-description = "Omi 6.0 — Unified procedural mystery room (Discrete Grid + exact continuous MuJoCo twin), pure wall/body occlusion, zero-cheat 8-ray meta-RL, and vitality discovery."
+version = "7.0.0"
+description = "Omi 7.0 — 4 irreducible physical laws (Discrete Grid + exact continuous MuJoCo twin): solid walls/gates, finite vitality, embodied push/siphon vs brace/share & reciprocal non-verbal expression."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

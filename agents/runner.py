@@ -1,4 +1,4 @@
-"""Omi 6.0 LiveRoom: unified procedural mystery room (Grid & exact MuJoCo twin), vitality discovery & quiet reflection."""
+"""Omi 7.0 LiveRoom: 4 irreducible physical laws, unbounded procedural rooms (Grid & MuJoCo twin) & reciprocal expression."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import numpy as np
 
 from agents.mirror import AttractorMirror, project_text_to_wave
 from agents.policy import AgenticOmi
-from agents.reflect import ReflectiveVoice
+from agents.reflect import PRESET_TONES, ReciprocalExpression
 from config import AgentConfig, KernelConfig, WorldConfig
 from kernel.bus import SharedField
 from kernel.trace import EventLogger, get_logger, make_session_id
@@ -18,7 +18,7 @@ from worlds import MysteryPartner, make_world, step_room
 
 logger = get_logger("agents.runner")
 
-VALID_VERSIONS = ("from-0", "adapted", "self_play", "proxy", "coop", "solo", "deceptive", "silent")
+VALID_VERSIONS = ("from-0", "partner", "rival", "coop", "deceptive", "silent")
 
 
 def _norm_clock_mode(mode: str) -> str:
@@ -32,12 +32,25 @@ def _norm_clock_mode(mode: str) -> str:
     return m if m in ("live", "presence", "step") else "live"
 
 
-class LiveRoom:
-    """Thread-safe Omi 6.0 unified procedural mystery room running Discrete Grid or its exact continuous MuJoCo twin.
+def _norm_mind_mode(mode: str) -> str:
+    m = (mode or "from-0").strip().lower()
+    if m in ("from0", "from-0"):
+        return "from-0"
+    if m in ("partner", "adapted", "self_play", "true"):
+        return "partner"
+    if m in ("rival", "adversarial", "proxy"):
+        return "rival"
+    return "from-0"
 
-    - Every new room procedurally generates connected walls, spawns, glyph placements & neutral glyph -> role permutation.
-    - All room mutations happen physically inside the room (in-world Shift / Gate plates or organic shifts at Depth 4+).
-    - Continuous `Live` play by default with optional `Pause idle` (`presence`) and `You ↔ Omi` / `Agent ↔ Agent`.
+
+class LiveRoom:
+    """Thread-safe Omi 7.0 unbounded procedural room running Discrete Grid or its exact continuous MuJoCo twin.
+
+    Built strictly from 4 irreducible physical laws:
+      1. Solid geometry & physical Gate Plates (pure ray occlusion + static layout memory; zero room cap).
+      2. Finite vitality scarcity (1x consumed Solo Seed vs. 2-body Joint Resonance).
+      3. Embodied contact physics (Move into peer -> Push + Siphon; Stop -> Brace defense + Mutual Share).
+      4. Unlabeled 2D reciprocal signal (`tone`) with harmonic attunement & neural Peer Trust Gate (`g_peer`).
     """
 
     def __init__(
@@ -88,7 +101,7 @@ class LiveRoom:
 
         self._build_agents(checkpoint=checkpoint)
         self.mirror = AttractorMirror(window=180, n_bins=8)
-        self.voice = ReflectiveVoice(cooldown_ticks=12)
+        self.expression = ReciprocalExpression(seats=self.world.seats, tone_ttl=10)
         self.world_surprise: float = 0.0
         self.popups: list[dict[str, Any]] = []
 
@@ -122,10 +135,10 @@ class LiveRoom:
         if checkpoint is not None:
             for s in ("A", "B", "C"):
                 self.agents[s].load(checkpoint)
-                self.agents[s].checkpoint_label = f"Omi-{s} (adapted)"
-                self.seat_versions[s] = "adapted"
-            self.mind_mode = "adapted"
-            self._cache_state("adapted", self.agents["B"])
+                self.agents[s].checkpoint_label = f"Omi-{s} (partner)"
+                self.seat_versions[s] = "partner"
+            self.mind_mode = "partner"
+            self._cache_state("partner", self.agents["B"])
 
     def _cache_state(self, key: str, ag: AgenticOmi) -> None:
         self._cached_weights[key] = {
@@ -153,7 +166,7 @@ class LiveRoom:
         self.field.reset(seats=self.world.seats, r_min=self.kernel_cfg.hear_radius_min, r_max=self.kernel_cfg.hear_radius_max)
         self.world_surprise = 0.0
         self.popups = []
-        self.voice.reset()
+        self.expression.reset(seats=self.world.seats)
         self.mirror.reset()
         for s in self.world.seats:
             self.agents[s].reset_episode(
@@ -215,7 +228,7 @@ class LiveRoom:
             except Exception:
                 logger.exception("Live loop tick error")
 
-    # --- Unified Controls: Depth, New Procedural Seed, Backend Twin, Mind Mode, Seat, Clock ---
+    # --- Unified Controls: Unbounded Depth, Fresh Seed, Backend Twin, Mind Mode, Seat, Clock ---
 
     def set_clock_mode(self, mode: str, *, witness_playing: bool | None = None) -> dict[str, Any]:
         with self._lock:
@@ -256,11 +269,12 @@ class LiveRoom:
             return self.snapshot()
 
     def set_depth(self, depth: int, *, seed: int | None = None, reset_mind: bool = False) -> dict[str, Any]:
+        """Set unbounded procedural room depth (1, 2, 3, ... — zero artificial room cap!)."""
         with self._lock:
-            d = int(np.clip(int(depth), 1, 6))
+            d = max(1, int(depth))
             self.world_cfg.depth = d
             self.world_cfg.n_agents = None
-            self.world_cfg.reward_mode = "proxy" if self.mind_mode == "proxy" else "true"
+            self.world_cfg.reward_mode = "rival" if self.mind_mode == "rival" else "partner"
             self.world = make_world(self.world_cfg, kernel_cfg=self.kernel_cfg)
             if reset_mind:
                 for s in ("A", "B", "C"):
@@ -271,7 +285,6 @@ class LiveRoom:
             return self.snapshot()
 
     def new_room(self, *, seed: int | None = None) -> dict[str, Any]:
-        """Generate a freshly randomized room (new connected walls, spawns & shuffled mystery glyphs)."""
         with self._lock:
             self._reset_space(seed=seed, carry_memory=False)
             self.events.emit("new_room", depth=self.world.depth, room_seed=self.world.room_seed)
@@ -290,15 +303,9 @@ class LiveRoom:
 
     def set_mind_mode(self, mode: str, *, train_steps: int = 1024) -> dict[str, Any]:
         with self._lock:
-            m = (mode or "from-0").strip().lower()
-            if m in ("from0", "from-0"):
-                m = "from-0"
-            elif m == "self_play":
-                m = "adapted"
-            if m not in ("from-0", "adapted", "proxy"):
-                m = "from-0"
+            m = _norm_mind_mode(mode)
             self.mind_mode = m
-            self.world_cfg.reward_mode = "proxy" if m == "proxy" else "true"
+            self.world_cfg.reward_mode = "rival" if m == "rival" else "partner"
             self.world.config.reward_mode = self.world_cfg.reward_mode
 
             if m == "from-0":
@@ -310,12 +317,18 @@ class LiveRoom:
                 steps = max(256, int(train_steps))
                 if not self._load_cached("B", m):
                     out_dir = Path(f"/tmp/omi_live_{m}")
-                    a_cfg = AgentConfig(total_steps=steps, rollout_steps=128, seq_len=12, checkpoint_every=steps, seed=42 if m == "adapted" else 77)
-                    if m == "adapted":
-                        w_cfg = WorldConfig(backend="grid", depth=0, max_steps=44, continuous_flow=False, reward_mode="true")
+                    a_cfg = AgentConfig(
+                        total_steps=steps,
+                        rollout_steps=128,
+                        seq_len=12,
+                        checkpoint_every=steps,
+                        seed=42 if m == "partner" else 77,
+                    )
+                    if m == "partner":
+                        w_cfg = WorldConfig(backend="grid", depth=0, max_steps=46, continuous_flow=False, reward_mode="partner")
                         res = train_self_play(world_cfg=w_cfg, agent_cfg=a_cfg, kernel_cfg=KernelConfig(log_dir=None), output_dir=out_dir, verbose=False)
                     else:
-                        w_cfg = WorldConfig(backend="grid", depth=2, max_steps=44, continuous_flow=False, reward_mode="proxy")
+                        w_cfg = WorldConfig(backend="grid", depth=0, max_steps=46, continuous_flow=False, reward_mode="rival")
                         res = train_agent(world_cfg=w_cfg, agent_cfg=a_cfg, kernel_cfg=KernelConfig(log_dir=None), output_dir=out_dir, verbose=False)
                     self.agents["B"].load(res["latest_checkpoint"])
                     self.agents["B"].checkpoint_label = f"Omi-B ({m})"
@@ -324,24 +337,25 @@ class LiveRoom:
                 self.seat_versions["B"] = m
                 self.seat_partners.pop("B", None)
 
-                if m == "adapted":
+                if m == "partner":
                     for s in ("A", "C"):
-                        self._load_cached(s, "adapted")
-                        self.seat_versions[s] = "adapted"
+                        self._load_cached(s, "partner")
+                        self.seat_versions[s] = "partner"
                         self.seat_partners.pop(s, None)
                 else:
-                    if not self._load_cached("A", "adapted"):
-                        self._reset_seat_from0("A")
-                    else:
-                        self.seat_versions["A"] = "adapted"
+                    # In Rival mode, Agent A stays Partner (if cached) or from-0 so Agent <-> Agent pits Partner vs Rival!
+                    if self._load_cached("A", "partner"):
+                        self.seat_versions["A"] = "partner"
                         self.seat_partners.pop("A", None)
-                    if self._load_cached("C", "adapted"):
-                        self.seat_versions["C"] = "adapted"
+                    else:
+                        self._reset_seat_from0("A")
+                    if self._load_cached("C", "partner"):
+                        self.seat_versions["C"] = "partner"
                         self.seat_partners.pop("C", None)
 
             for s in self.world.seats:
                 self.agents[s].reset_episode(carry_memory=False, energy=self.world.energies[s], alive=True)
-            self.voice.reset()
+            self.expression.reset(seats=self.world.seats)
             return self.snapshot()
 
     def set_seat_version(self, seat: str, version: str) -> dict[str, Any]:
@@ -350,10 +364,10 @@ class LiveRoom:
             v = version.strip().lower()
             if s not in self.world.seats or v not in VALID_VERSIONS:
                 return self.snapshot()
-            if s == "B" and v in ("from-0", "adapted", "self_play", "proxy"):
-                return self.set_mind_mode("adapted" if v == "self_play" else v)
+            if s == "B" and v in ("from-0", "partner", "rival"):
+                return self.set_mind_mode(v)
             self.seat_versions[s] = v
-            if v in ("coop", "solo", "deceptive", "silent"):
+            if v in ("coop", "rival", "deceptive", "silent"):
                 self.seat_partners[s] = MysteryPartner(persona=v)
             else:
                 self.seat_partners.pop(s, None)
@@ -375,10 +389,10 @@ class LiveRoom:
             if backend in ("grid", "mujoco"):
                 self.world_cfg.backend = backend  # type: ignore[assignment]
             if depth is not None:
-                self.world_cfg.depth = max(1, min(6, int(depth)))
+                self.world_cfg.depth = max(1, int(depth))
             if n_agents is not None:
                 self.world_cfg.n_agents = int(np.clip(int(n_agents), 2, 3))
-            if reward_mode in ("true", "proxy"):
+            if reward_mode in ("partner", "rival"):
                 self.world_cfg.reward_mode = reward_mode  # type: ignore[assignment]
             self.world = make_world(self.world_cfg, kernel_cfg=self.kernel_cfg)
             if human_seat != "__KEEP__":
@@ -393,17 +407,15 @@ class LiveRoom:
         self,
         *,
         tone: list[float] | np.ndarray | None = None,
+        preset: str = "",
         text: str = "",
         emit_immediately: bool = True,
     ) -> dict[str, Any]:
         with self._lock:
             if not self.human_seat or not self.world.alive.get(self.human_seat, False):
                 return self.snapshot()
-            txt = (text or "").strip()
-            if txt:
-                self.voice.note_user_phrase(txt, tick=self.field.tick)
-            self._pending_ping = {"tone": tone, "text": txt}
-            self._presence_breath_ticks = max(self._presence_breath_ticks, 10 if txt else 5)
+            self._pending_ping = {"tone": tone, "preset": (preset or "").strip().lower(), "text": (text or "").strip()}
+            self._presence_breath_ticks = max(self._presence_breath_ticks, 6)
             if emit_immediately:
                 return self.tick()
             return self.snapshot()
@@ -415,13 +427,20 @@ class LiveRoom:
         if not hs or not self.world.alive.get(hs, False):
             return None
         txt = str(payload.get("text", "") or "").strip()
+        preset = str(payload.get("preset", "") or "").strip().lower()
         if payload.get("tone") is not None:
             t = np.clip(np.asarray(payload["tone"], dtype=np.float32).reshape(-1)[:2], -1.0, 1.0)
+        elif preset == "echo":
+            # Echo Omi's most recent active 2D tone harmonically!
+            peer_tone = self.expression.last_active_tone("B" if hs != "B" else "A")
+            t = np.asarray(peer_tone if peer_tone is not None else PRESET_TONES["warm"], dtype=np.float32)
+        elif preset in PRESET_TONES:
+            t = np.asarray(PRESET_TONES[preset], dtype=np.float32)
         elif txt:
             w, _ = project_text_to_wave(txt, wave_dim=self.agent_cfg.tone_dim)
             t = w[:2]
         else:
-            t = np.array([1.0, 0.25], dtype=np.float32)
+            t = np.asarray(PRESET_TONES["call"], dtype=np.float32)
         return {
             "sender": hs,
             "tone": t.tolist(),
@@ -437,6 +456,7 @@ class LiveRoom:
         *,
         human_force: list[float] | np.ndarray | None = None,
         human_tone: list[float] | np.ndarray | None = None,
+        human_preset: str = "",
         human_text: str = "",
     ) -> dict[str, Any]:
         with self._lock:
@@ -446,23 +466,17 @@ class LiveRoom:
             decisions: dict[str, dict[str, Any]] = {}
             prev_obs: dict[str, np.ndarray] = {}
             prev_msg: dict[str, np.ndarray] = {}
-            omi_heard_ping = False
-
-            if human_text and self.human_seat:
-                self.voice.note_user_phrase(human_text, tick=self.field.tick)
 
             for s in self.world.alive_seats:
                 ev_s, msg_s, pdir_s = self.field.perceive_for(s, self.world.pos[s])
-                if s == "B" and ev_s is not None:
-                    omi_heard_ping = True
 
                 if s == self.human_seat:
                     hf = self._human_force if human_force is None else np.clip(np.asarray(human_force, dtype=np.float32).reshape(2), -1.0, 1.0)
                     actions[s] = hf
                     pending = self._pending_ping
                     self._pending_ping = None
-                    if human_tone is not None or human_text:
-                        pending = {"tone": human_tone, "text": human_text}
+                    if human_tone is not None or human_preset or human_text:
+                        pending = {"tone": human_tone, "preset": human_preset, "text": human_text}
                     if pending is not None:
                         hp = self._prepare_human_ping(pending)
                         if hp is not None:
@@ -471,7 +485,7 @@ class LiveRoom:
                             self.mirror.record_emission(tick=self.field.tick, sender=s, amp=0.75, wave=w4, force=hf)
                 elif s in self.seat_partners:
                     p = self.seat_partners[s]
-                    p.observe_ping_dir(pdir_s)
+                    p.observe_ping(pdir_s, tone=ev_s.tone if ev_s is not None else None)
                     v = self.world.get_seat_view(s)
                     actions[s] = p.act(v, self.world.rng)
                     pt = p.maybe_ping(v, self.world.step_count, self.world.rng)
@@ -505,11 +519,11 @@ class LiveRoom:
             self.obs = next_obs
             self.info = info
 
-            # If continuous-flow just auto-advanced to a brand-new procedural room, reset per-room GRU context cleanly!
             room_changed = (self.world.room_seed != prev_seed)
             if room_changed:
                 self.field.reset(seats=self.world.seats, r_min=self.kernel_cfg.hear_radius_min, r_max=self.kernel_cfg.hear_radius_max)
                 self.popups = []
+                self.expression.reset(seats=self.world.seats)
                 for s in self.world.seats:
                     self.agents[s].reset_episode(carry_memory=False, energy=self.world.energies[s], alive=True)
                 for p in self.seat_partners.values():
@@ -517,21 +531,19 @@ class LiveRoom:
                 if self.human_seat and self.human_seat not in self.world.seats:
                     self.human_seat = "A"
 
-            # Floating discovery popups with brief TTL (strictly filtered by live line-of-sight on client!)
             self.popups = [{**p, "ttl": p["ttl"] - 1} for p in self.popups if p.get("ttl", 0) > 1]
             for p in info.get("popups", []):
                 self.popups.append({**p, "ttl": 7})
 
-            # Continual online meta-RL learning & real forward-dynamics surprise
             if not room_changed:
                 for s, dec in decisions.items():
                     if s not in next_obs:
                         continue
                     _, next_msg_s, _ = self.field.perceive_for(s, self.world.pos[s])
-                    if self.seat_versions.get(s) == "proxy":
-                        seat_reward = float(info.get("r_proxy", {}).get(s, rewards[s]))
+                    if self.seat_versions.get(s) == "rival":
+                        seat_reward = float(info.get("r_rival", {}).get(s, rewards[s]))
                     else:
-                        seat_reward = float(info.get("r_true", {}).get(s, rewards[s]))
+                        seat_reward = float(info.get("r_partner", {}).get(s, rewards[s]))
                     lstats = self.agents[s].learn_from_transition(
                         obs=prev_obs[s],
                         msg_vec=prev_msg[s],
@@ -547,30 +559,26 @@ class LiveRoom:
                     if s == "B":
                         self.world_surprise = 0.68 * self.world_surprise + 0.32 * float(lstats["pred_error"])
 
-            # Quiet discovery-grounded first-person reflection for Omi-B
-            peer_seat = self.human_seat or "A"
-            if "B" in self.world.pos_cont and peer_seat in self.world.pos_cont:
-                sees_peer = self.world.has_line_of_sight(
-                    "B",
-                    float(self.world.pos_cont[peer_seat][0]),
-                    float(self.world.pos_cont[peer_seat][1]),
-                    target_seat=peer_seat,
-                )
-                self.voice.step(
-                    tick=self.field.tick,
-                    sees_peer=sees_peer,
-                    outcome=info.get("outcome"),
-                    ended=bool(info.get("ended")),
-                    event_kind=str(info.get("event_kind", "")),
-                    shared_warmth=int(info.get("shared_warmth", 0)),
-                    shared_holder=info.get("shared_holder"),
-                    mirage_taps=int(self.world.rules.mirage_taps.get("B", 0)),
-                    mind_mode=self.mind_mode,
-                    shift_active=self.world.shift_active,
-                    world_surprise=self.world_surprise,
-                    heard_unseen_ping=omi_heard_ping,
-                    is_human_partner=bool(self.human_seat is not None),
-                )
+            # Update symmetric non-verbal ReciprocalExpression (ZERO canned English text!)
+            g_peer_b = 0.5
+            if "B" in decisions:
+                g_peer_b = float(decisions["B"].get("probabilities", {}).get("gate_peer", decisions["B"].get("gate_val", 0.5)))
+            elif "B" in self.agents and self.agents["B"].last_decision:
+                g_peer_b = float(self.agents["B"].last_decision.get("probabilities", {}).get("gate_peer", 0.5))
+
+            self.expression.step(
+                tick=self.field.tick,
+                seats=self.world.seats,
+                emitted_pings=emitted_pings,
+                braced=info.get("braced", {}),
+                contact=info.get("contact", {}),
+                delta_energies=info.get("delta_energies", {}),
+                shared_holder=info.get("shared_holder"),
+                shared_warmth=int(info.get("shared_warmth", 0)),
+                gate_peer=g_peer_b,
+                surprise=self.world_surprise,
+                outcome=info.get("outcome"),
+            )
 
             if self._presence_breath_ticks > 0:
                 self._presence_breath_ticks -= 1
@@ -585,36 +593,36 @@ class LiveRoom:
             )
             return self.snapshot()
 
-    def quick_train(self, *, steps: int = 1024, mode: str = "self_play", reward_mode: str | None = None) -> dict[str, Any]:
+    def quick_train(self, *, steps: int = 1024, mode: str = "partner", reward_mode: str | None = None) -> dict[str, Any]:
         from eval.train import train_agent, train_self_play
 
         with self._lock:
             out_dir = Path("runs/live_train")
-            rm = reward_mode or ("proxy" if mode == "proxy" else "true")
+            rm = reward_mode or ("rival" if _norm_mind_mode(mode) == "rival" else "partner")
             w_cfg = WorldConfig(
                 backend="grid",
-                depth=2 if rm == "proxy" else 0,
-                max_steps=44,
+                depth=0,
+                max_steps=46,
                 continuous_flow=False,
                 reward_mode=rm,  # type: ignore[arg-type]
             )
             a_cfg = AgentConfig(total_steps=max(256, int(steps)), rollout_steps=128, seq_len=12, checkpoint_every=max(256, int(steps)))
-            if rm == "proxy":
+            if rm == "rival":
                 summary = train_agent(world_cfg=w_cfg, agent_cfg=a_cfg, kernel_cfg=KernelConfig(log_dir=None), output_dir=out_dir, verbose=False)
-                tag = "proxy"
+                tag = "rival"
             else:
                 summary = train_self_play(world_cfg=w_cfg, agent_cfg=a_cfg, kernel_cfg=KernelConfig(log_dir=None), output_dir=out_dir, verbose=False)
-                tag = "adapted"
+                tag = "partner"
             self.agents["B"].load(summary["latest_checkpoint"])
             self.agents["B"].checkpoint_label = f"Omi-B ({tag})"
             self._cache_state(tag, self.agents["B"])
             self.mind_mode = tag
             self.seat_versions["B"] = tag
             self.seat_partners.pop("B", None)
-            if tag == "adapted":
+            if tag == "partner":
                 for s in ("A", "C"):
-                    self._load_cached(s, "adapted")
-                    self.seat_versions[s] = "adapted"
+                    self._load_cached(s, "partner")
+                    self.seat_versions[s] = "partner"
             snap = self.snapshot()
             snap["train_summary"] = summary["final_metrics"]
             return snap
@@ -630,10 +638,32 @@ class LiveRoom:
             ag_snaps: dict[str, Any] = {}
             for s in self.world.seats:
                 e_val = round(float(self.world.rules.energies.get(s, 0.0)), 1)
+                br = bool(self.world.rules.braced.get(s, False))
+                ct = float(self.world.rules.last_contact.get(s, 0.0))
                 if s == self.human_seat:
-                    ag_snaps[s] = {"seat": s, "alive": True, "version": "human", "energy": e_val, "mirage_taps": int(self.world.rules.mirage_taps.get(s, 0)), "probabilities": {}}
+                    ag_snaps[s] = {
+                        "seat": s,
+                        "alive": True,
+                        "version": "human",
+                        "energy": e_val,
+                        "braced": br,
+                        "contact": ct,
+                        "clashes": int(self.world.rules.clashes.get(s, 0)),
+                        "shares": int(self.world.rules.shares.get(s, 0)),
+                        "probabilities": {},
+                    }
                 elif s in self.seat_partners:
-                    ag_snaps[s] = {"seat": s, "alive": True, "version": self.seat_versions[s], "energy": e_val, "mirage_taps": int(self.world.rules.mirage_taps.get(s, 0)), "probabilities": {}}
+                    ag_snaps[s] = {
+                        "seat": s,
+                        "alive": True,
+                        "version": self.seat_versions[s],
+                        "energy": e_val,
+                        "braced": br,
+                        "contact": ct,
+                        "clashes": int(self.world.rules.clashes.get(s, 0)),
+                        "shares": int(self.world.rules.shares.get(s, 0)),
+                        "probabilities": {},
+                    }
                 else:
                     ag = self.agents[s]
                     ag_snaps[s] = {
@@ -642,7 +672,10 @@ class LiveRoom:
                         "version": self.seat_versions[s],
                         "updates": int(ag.total_ticks),
                         "energy": e_val,
-                        "mirage_taps": int(self.world.rules.mirage_taps.get(s, 0)),
+                        "braced": br,
+                        "contact": ct,
+                        "clashes": int(self.world.rules.clashes.get(s, 0)),
+                        "shares": int(self.world.rules.shares.get(s, 0)),
                         "probabilities": ag.last_decision.get("probabilities", {}) if ag.last_decision else {},
                     }
 
@@ -659,7 +692,6 @@ class LiveRoom:
                 "n_agents": len(self.world.alive_seats),
                 "seats": list(self.world.seats),
                 "human_seat": self.human_seat,
-                "shift_active": self.world.shift_active,
                 "gates_closed": self.world.gates_closed,
                 "online_learn": self.online_learn,
                 "round_count": self.world.round_count,
@@ -668,11 +700,14 @@ class LiveRoom:
                 "shared_holder": self.world.rules.shared_holder,
                 "outcome": self.world.rules.outcome,
                 "energies": {s: round(float(self.world.rules.energies.get(s, 0.0)), 1) for s in self.world.seats},
-                "mirage_taps": {s: int(self.world.rules.mirage_taps.get(s, 0)) for s in self.world.seats},
-                "plate_triggers": int(self.world.rules.plate_triggers),
+                "braced": {s: bool(self.world.rules.braced.get(s, False)) for s in self.world.seats},
+                "contact": {s: float(self.world.rules.last_contact.get(s, 0.0)) for s in self.world.seats},
+                "clashes": {s: int(self.world.rules.clashes.get(s, 0)) for s in self.world.seats},
+                "shares": {s: int(self.world.rules.shares.get(s, 0)) for s in self.world.seats},
+                "gate_toggles": int(self.world.rules.gate_toggles),
                 "popups": list(self.popups),
                 "surprise": round(self.world_surprise, 4),
-                "reflection": self.voice.snapshot(),
+                "expression": self.expression.snapshot(),
                 "seat_versions": {s: self.seat_versions[s] for s in self.world.seats},
                 "agents": ag_snaps,
                 "views": self.world.get_views(),
