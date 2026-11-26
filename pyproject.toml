@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "omi-ai"
-version = "2.0.0"
-description = "Omi 2.0 — Strictly conserved energy-wave spacetime, unified generalized Form continuum, echolocation & sympathetic resonance, thermodynamic birth/death, presence-bound time, and recurrent multi-agent self-play."
+version = "3.0.0"
+description = "Omi 3.0 (O) — Coupled 2D isotropic wave PDE, strictly conserved Chladni energy-density continuum, gradual local budding/dissolution, presence-bound time, and recurrent multi-agent self-play."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

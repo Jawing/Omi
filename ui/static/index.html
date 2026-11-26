@@ -1,376 +1,294 @@
-<!doctype html>
-<html lang="en" data-theme="light">
+<!DOCTYPE html>
+<html lang="en">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>omi — conserved living spacetime</title>
-<style>
-  :root {
-    --bg: #f6f4ef;
-    --panel: rgba(252, 250, 246, 0.94);
-    --card: #ffffff;
-    --border: rgba(28, 30, 36, 0.11);
-    --fg: #1c1e24;
-    --muted: #676b75;
-    --accent: #3d63dd;
-    --accent-soft: rgba(61, 99, 221, 0.12);
-    --seat-a: #2f6fe4;
-    --seat-b: #7b4ce2;
-    --seat-c: #d96b27;
-    --seat-d: #169889;
-    --open-col: #d9931e;
-    --harm-col: #159a7a;
-    --turb-col: #d63d5c;
-    --dense-col: #5b6270;
-    --canvas-bg: #faf8f3;
-    --fog: #e8e4db;
-    --shadow: 0 8px 30px rgba(24, 28, 38, 0.08);
-    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
-  }
-  [data-theme="dark"] {
-    --bg: #0f1116;
-    --panel: rgba(21, 24, 32, 0.94);
-    --card: #181c26;
-    --border: rgba(235, 240, 255, 0.11);
-    --fg: #eef1f7;
-    --muted: #939bb0;
-    --accent: #6e94ff;
-    --accent-soft: rgba(110, 148, 255, 0.16);
-    --seat-a: #5e97ff;
-    --seat-b: #a87ffb;
-    --seat-c: #f29252;
-    --seat-d: #35c8b6;
-    --open-col: #f2be54;
-    --harm-col: #34c9a2;
-    --turb-col: #f25f7c;
-    --dense-col: #8a93a6;
-    --canvas-bg: #12151d;
-    --fog: #090b10;
-    --shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
-  }
-  * { box-sizing: border-box; }
-  html, body {
-    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
-    background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 13px;
-    -webkit-font-smoothing: antialiased; user-select: none;
-  }
-  .shell { display: flex; flex-direction: column; width: 100%; height: 100%; }
-  .topbar {
-    height: 46px; flex: 0 0 46px; display: flex; align-items: center; justify-content: space-between;
-    padding: 0 12px; gap: 8px; border-bottom: 1px solid var(--border);
-    background: var(--panel); backdrop-filter: blur(12px); z-index: 20; overflow-x: auto;
-  }
-  .brand { display: flex; align-items: center; gap: 7px; font-weight: 600; letter-spacing: 0.02em; font-size: 15px; flex: 0 0 auto; }
-  .pulse-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--harm-col); transition: all 0.18s; }
-  .pulse-dot.paused { background: var(--muted); opacity: 0.45; transform: scale(0.85); }
-  .group { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
-  .seg {
-    display: inline-flex; background: rgba(128,128,140,0.08); border: 1px solid var(--border);
-    border-radius: 8px; padding: 2px; gap: 2px;
-  }
-  .seg button, .btn {
-    border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px;
-    padding: 4px 7px; border-radius: 6px; cursor: pointer; transition: all 0.14s; white-space: nowrap;
-  }
-  .seg button.active { background: var(--card); color: var(--fg); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
-  .seg button.dormant { opacity: 0.48; }
-  .btn { border: 1px solid var(--border); background: var(--card); color: var(--fg); }
-  .btn:hover { border-color: var(--accent); color: var(--accent); }
-  .btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
-  .btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
-  .btn.ghost:hover { color: var(--fg); background: rgba(128,128,140,0.10); }
-  .btn.sm { font-size: 11px; padding: 2px 7px; }
-  .btn.breathe { border-color: var(--harm-col); color: var(--harm-col); font-weight: 500; }
-  .btn.breathe.holding { background: var(--harm-col); color: #fff; }
-  .slider-pill {
-    display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted);
-    padding: 3px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--card);
-  }
-  .slider-pill input[type="range"] { width: 68px; accent-color: var(--accent); cursor: pointer; }
-  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
-
-  .stage { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; }
-  .field-wrap { flex: 1; min-width: 0; position: relative; display: flex; align-items: center; justify-content: center; background: var(--canvas-bg); }
-  canvas#fieldCanvas { width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
-
-  .field-badge {
-    position: absolute; top: 12px; left: 14px; pointer-events: none;
-    display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted);
-    background: var(--panel); border: 1px solid var(--border); border-radius: 999px;
-    padding: 5px 12px; backdrop-filter: blur(10px);
-  }
-  .field-badge b { color: var(--fg); font-weight: 600; }
-  .presence-pill {
-    position: absolute; top: 12px; right: 14px; pointer-events: none;
-    display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted);
-    background: var(--panel); border: 1px solid var(--border); border-radius: 999px;
-    padding: 5px 11px; backdrop-filter: blur(10px); transition: opacity 0.2s;
-  }
-  .presence-pill.active { color: var(--harm-col); border-color: rgba(21,154,122,0.35); }
-  .whisper-dock {
-    position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
-    display: flex; align-items: center; gap: 8px; padding: 6px 10px;
-    background: var(--panel); border: 1px solid var(--border); border-radius: 999px;
-    box-shadow: var(--shadow); backdrop-filter: blur(14px); max-width: calc(100% - 28px); z-index: 10;
-  }
-  .whisper-dock input[type="text"] {
-    border: 0; outline: 0; background: transparent; color: var(--fg); font: inherit;
-    width: 185px; min-width: 96px; padding: 3px 4px;
-  }
-  .whisper-dock input[type="text"]::placeholder { color: var(--muted); }
-  .open-ctrl { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted); padding-right: 6px; border-right: 1px solid var(--border); }
-  .open-ctrl input[type="range"] { width: 58px; accent-color: var(--harm-col); cursor: pointer; }
-  .hint-pill {
-    position: absolute; bottom: 14px; right: 14px; pointer-events: none;
-    font-size: 11.5px; color: var(--muted); opacity: 0.78;
-    background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px;
-  }
-
-  .drawer {
-    width: 405px; flex: 0 0 405px; border-left: 1px solid var(--border);
-    background: var(--panel); display: flex; flex-direction: column; overflow: hidden;
-    transition: width 0.2s ease, flex-basis 0.2s ease, opacity 0.16s ease;
-  }
-  .drawer.closed { width: 0; flex-basis: 0; border-left-width: 0; opacity: 0; pointer-events: none; }
-  .drawer-tabs { display: flex; border-bottom: 1px solid var(--border); padding: 6px 10px; gap: 4px; flex: 0 0 auto; }
-  .drawer-tabs button {
-    flex: 1; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px;
-    padding: 6px 8px; border-radius: 7px; cursor: pointer; font-weight: 500;
-  }
-  .drawer-tabs button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-  .drawer-body { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; user-select: text; }
-  .tab-pane { display: none; flex-direction: column; gap: 10px; }
-  .tab-pane.active { display: flex; }
-
-  .card {
-    background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
-    display: flex; flex-direction: column; gap: 8px;
-  }
-  .card-hd { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; gap: 6px; }
-  .card-sub { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
-  .kv-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
-  .kv-grid.three { grid-template-columns: repeat(3, 1fr); }
-  .kv { background: rgba(128,128,140,0.06); border-radius: 7px; padding: 5px 7px; }
-  .kv .k { font-size: 10.5px; color: var(--muted); display: block; }
-  .kv .v { font-size: 12px; font-weight: 600; font-family: var(--mono); }
-  .ledger-bar {
-    height: 8px; border-radius: 99px; overflow: hidden; display: flex;
-    background: rgba(128,128,140,0.12);
-  }
-  .ledger-bar > div { height: 100%; transition: width 0.16s; }
-  .bar-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; }
-  .bar-row .lbl { width: 54px; color: var(--muted); }
-  .bar-track { flex: 1; height: 6px; border-radius: 99px; background: rgba(128,128,140,0.14); overflow: hidden; }
-  .bar-fill { height: 100%; border-radius: 99px; background: var(--accent); transition: width 0.14s; }
-  .bar-val { width: 38px; text-align: right; font-family: var(--mono); font-size: 11px; color: var(--muted); }
-  .row-wrap { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  select.mini-sel {
-    font: inherit; font-size: 11px; background: var(--bg); color: var(--fg);
-    border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; cursor: pointer;
-  }
-  canvas.mini-canvas { width: 100%; border-radius: 8px; background: var(--canvas-bg); border: 1px solid var(--border); display: block; }
-  pre.log-box {
-    margin: 0; font-family: var(--mono); font-size: 11px; line-height: 1.42;
-    max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word;
-    background: rgba(128,128,140,0.06); border-radius: 8px; padding: 8px; color: var(--fg);
-  }
-  .eval-table { width: 100%; border-collapse: collapse; font-size: 11px; font-family: var(--mono); }
-  .eval-table th, .eval-table td { text-align: left; padding: 4px 5px; border-bottom: 1px solid var(--border); }
-  .eval-table th { color: var(--muted); font-weight: 600; }
-  .status-line { font-size: 11.5px; color: var(--accent); min-height: 16px; }
-  @media (max-width: 980px) {
-    .drawer { position: absolute; right: 0; top: 0; bottom: 0; z-index: 18; width: min(380px, 92vw); flex-basis: auto; box-shadow: var(--shadow); }
-    .hint-pill { display: none; }
-  }
-</style>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>omi · O</title>
+  <style>
+    :root {
+      --bg: #f8f7f5;
+      --fg: #1a1917;
+      --card: #ffffff;
+      --content: #f1efeb;
+      --muted: #6e6a64;
+      --border: #e3dfd8;
+      --accent: #2563eb;
+      --accent-fg: #ffffff;
+      --warm: #d97706;
+      --peer1: #6b7280;
+      --radius: 14px;
+    }
+    html.dark {
+      --bg: #141312;
+      --fg: #f2f0ec;
+      --card: #1d1c1a;
+      --content: #121110;
+      --muted: #9b958c;
+      --border: #312e2a;
+      --accent: #60a5fa;
+      --accent-fg: #0b1120;
+      --warm: #f59e0b;
+      --peer1: #9ca3af;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 0;
+      background: var(--bg); color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      font-size: 13px; line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+      user-select: none; overflow-x: hidden;
+    }
+    .app { min-height: 100vh; display: flex; flex-direction: column; }
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 18px; border-bottom: 1px solid var(--border); background: var(--card); font-size: 12px;
+    }
+    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .dot { width: 8px; height: 8px; border-radius: 99px; background: var(--muted); opacity: 0.45; transition: all 0.2s; }
+    .dot.live { background: var(--fg); opacity: 0.92; }
+    .brand { font-weight: 600; font-size: 14px; letter-spacing: 0.03em; }
+    .muted { color: var(--muted); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-variant-numeric: tabular-nums; }
+    .seg {
+      display: inline-flex; align-items: center; gap: 2px; padding: 2px;
+      border-radius: 999px; border: 1px solid var(--border); background: var(--content);
+    }
+    .seg button {
+      border: none; background: transparent; color: var(--muted); font-size: 12px;
+      padding: 4px 10px; border-radius: 999px; cursor: pointer; transition: all 0.15s;
+    }
+    .seg button.active { background: var(--card); color: var(--fg); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.06); }
+    .btn {
+      border: 1px solid var(--border); background: var(--content); color: var(--fg);
+      font-size: 12px; padding: 5px 12px; border-radius: 999px; cursor: pointer; transition: all 0.15s;
+    }
+    .btn:hover { border-color: var(--muted); }
+    .btn.active { border-color: var(--fg); font-weight: 600; }
+    .btn.card { background: var(--card); }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    main { flex: 1; display: flex; min-height: 0; }
+    .stage {
+      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+      padding: 14px 18px; gap: 12px; min-height: 520px; min-width: 0;
+    }
+    .canvas-wrap {
+      width: 100%; max-width: 780px; flex: 1; min-height: 400px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    #fieldCanvas { width: 100%; height: 100%; max-height: 620px; display: block; cursor: crosshair; touch-action: none; }
+    footer {
+      width: 100%; max-width: 720px; display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 12px;
+    }
+    .pill-input {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+      border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--muted);
+    }
+    .pill-input input[type="range"] { width: 62px; accent-color: var(--accent); cursor: pointer; }
+    .pill-input input[type="text"] {
+      border: none; outline: none; background: transparent; color: var(--fg); font-size: 12px; width: 138px;
+    }
+    aside {
+      width: 372px; flex: none; border-left: 1px solid var(--border); background: var(--card);
+      display: none; flex-direction: column; font-size: 12px;
+    }
+    aside.open { display: flex; }
+    .drawer-scroll { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+    .panel {
+      border: 1px solid var(--border); background: var(--content); border-radius: var(--radius);
+      padding: 11px 12px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .panel-hd { display: flex; align-items: center; justify-content: space-between; font-weight: 600; }
+    .bar { height: 6px; border-radius: 99px; overflow: hidden; display: flex; background: var(--card); }
+    .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .stat { background: var(--card); border-radius: 9px; padding: 6px 8px; }
+    .stat span { display: block; color: var(--muted); font-size: 11px; }
+    .stat b { font-size: 12px; }
+    .self-card {
+      border: 1px solid var(--border); background: var(--content); border-radius: 11px;
+      padding: 9px 10px; display: flex; flex-direction: column; gap: 6px;
+    }
+    .self-card.dormant { opacity: 0.56; }
+    .vit-track { flex: 1; height: 6px; border-radius: 99px; background: var(--card); overflow: hidden; }
+    .vit-fill { height: 100%; border-radius: 99px; background: var(--fg); }
+    select {
+      background: var(--card); color: var(--fg); border: 1px solid var(--border);
+      border-radius: 7px; padding: 2px 6px; font-size: 12px; cursor: pointer;
+    }
+    .mini-btn {
+      border: 1px solid var(--border); background: var(--card); color: var(--fg);
+      border-radius: 999px; padding: 2px 8px; font-size: 11px; cursor: pointer;
+    }
+    .mini-btn.active { background: var(--fg); color: var(--card); border-color: var(--fg); }
+    .canvas-box { width: 100%; border-radius: 9px; border: 1px solid var(--border); background: var(--card); display: block; }
+    details summary { cursor: pointer; font-weight: 600; color: var(--muted); }
+    pre {
+      margin: 6px 0 0; padding: 8px; border-radius: 8px; background: var(--card); border: 1px solid var(--border);
+      font-size: 11px; max-height: 140px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+    }
+    .hidden { display: none !important; }
+    @media (max-width: 960px) {
+      main { flex-direction: column; }
+      aside { width: 100%; border-left: none; border-top: 1px solid var(--border); }
+    }
+  </style>
 </head>
 <body>
-<div class="shell">
-  <header class="topbar">
-    <div class="group">
-      <div class="brand">
-        <span id="pulseDot" class="pulse-dot paused"></span>
-        <span>omi</span>
+<div class="app">
+  <!-- Minimal Pure-O Top Bar -->
+  <header>
+    <div class="row">
+      <div class="row" style="gap:7px">
+        <span id="stateDot" class="dot"></span>
+        <span class="brand">omi</span>
+        <span id="stateLabel" class="muted">Still</span>
       </div>
-      <div class="seg" id="worldSeg">
-        <button data-world="field" class="active">Field</button>
-        <button data-world="mujoco">MuJoCo</button>
-      </div>
-      <div class="seg" id="nSeg" title="Initial embodied beings (up to 4 can emerge via birth!)">
-        <button data-n="2" class="active">2</button>
-        <button data-n="3">3</button>
-        <button data-n="4">4</button>
-      </div>
-      <div class="seg" id="seatSeg" title="Choose which presence you inhabit, or step out to Watch">
-        <button data-seat="A" class="active">A</button>
-        <button data-seat="B">B</button>
-        <button data-seat="C" class="dormant">C</button>
-        <button data-seat="D" class="dormant">D</button>
-        <button data-seat="">Watch</button>
-      </div>
-      <div class="seg" id="lensSeg" title="Your true local horizon · Split self-mirror · Full conserved field">
-        <button data-lens="self" class="active">Horizon</button>
+      <div id="lensSeg" class="seg" title="Your true local horizon · Split self-mirror · Full conserved medium">
+        <button data-lens="horizon" class="active">Horizon</button>
         <button data-lens="split">Split</button>
-        <button data-lens="truth">Full</button>
+        <button data-lens="full">Full</button>
       </div>
     </div>
 
-    <div class="group">
-      <label class="slider-pill" title="Tightens fog & binding threshold (total universe energy stays conserved!)">
-        <span>Tension</span>
-        <input id="tensionSlider" type="range" min="0" max="1" step="0.05" value="0.45" />
-        <span id="tensionVal" class="mono">0.45</span>
-      </label>
-      <div class="seg" id="clockSeg" title="Presence pauses spacetime whenever you give no input; Live flows continuously">
-        <button data-clock="presence" class="active">Presence</button>
-        <button data-clock="live">Live</button>
-      </div>
-      <button id="soundBtn" class="btn ghost">Sound Off</button>
-      <button id="themeBtn" class="btn ghost">Dark</button>
-      <button id="observerBtn" class="btn">Observer</button>
+    <div class="row">
+      <button id="soundBtn" class="btn">Sound Off</button>
+      <button id="themeBtn" class="btn">Dark</button>
+      <button id="selvesBtn" class="btn">Selves</button>
+      <button id="resetBtn" class="btn">Reset</button>
     </div>
   </header>
 
-  <main class="stage">
-    <section class="field-wrap">
-      <canvas id="fieldCanvas"></canvas>
-
-      <div class="field-badge" id="fieldBadge">
-        <span id="hudLens" class="mono" style="color:var(--accent);font-weight:600;">Horizon A</span>
-        <span>t=<b id="hudTick" class="mono">0</b></span>
-        <span>Alive <b id="hudAlive" class="mono">2/4</b></span>
-        <span>E=<b id="hudTotalE" class="mono">5.24</b></span>
-        <span id="hudEnergyWrap">Vitality <b id="hudEnergy" class="mono">0.78</b></span>
+  <main>
+    <!-- Quiet Conserved Medium Stage -->
+    <section class="stage">
+      <div class="canvas-wrap">
+        <canvas id="fieldCanvas"></canvas>
       </div>
 
-      <div class="presence-pill" id="presencePill">
-        <span id="presenceText">Still · move, ripple, or hold Shift</span>
-      </div>
-
-      <div class="whisper-dock" id="whisperDock">
-        <label class="open-ctrl" title="Sensory permeability (0 = closed, 0.65 = calm balance, 1 = wide open)">
-          <span>Open</span>
-          <input id="openSlider" type="range" min="0" max="1" step="0.05" value="0.65" />
-          <span id="openVal" class="mono">0.65</span>
-        </label>
-        <button id="breatheBtn" class="btn breathe" title="Hold to stay still & breathe with Omi (or hold Shift)">Breathe</button>
-        <input id="whisperInput" type="text" placeholder="type anything to ripple…" autocomplete="off" />
-        <button id="whisperSend" class="btn" style="padding:4px 10px;">Ripple</button>
-        <button id="reembodyBtn" class="btn active" style="display:none;padding:4px 10px;">Re-embody</button>
-      </div>
-
-      <div class="hint-pill" id="hintPill">WASD steer · Drag wave · Hold Shift / Breathe for stillness</div>
+      <footer>
+        <div class="row" style="justify-content:center">
+          <label class="pill-input" title="Sensory permeability: openness to arriving waves & reflections">
+            <span>Open</span>
+            <input id="openSlider" type="range" min="0" max="1" step="0.05" value="0.65" />
+            <span id="openVal" class="mono" style="color:var(--fg)">0.65</span>
+          </label>
+          <button id="breatheBtn" class="btn card">Hold to stay still</button>
+          <button id="pulseBtn" class="btn card">Hold to ripple</button>
+          <button id="embodyBtn" class="btn primary hidden">Condense into being</button>
+          <form id="waveForm" class="pill-input" style="padding:3px 6px 3px 10px">
+            <input id="waveText" type="text" placeholder="Ripple a word…" autocomplete="off" />
+            <button type="submit" class="mini-btn">Send</button>
+          </form>
+        </div>
+        <div class="muted" style="text-align:center">
+          <strong style="color:var(--fg)">●</strong> You ·
+          <strong style="color:var(--fg)">○ ◎ ◌</strong> Selves &nbsp;·&nbsp;
+          WASD / drag to glide · Space / tap-hold to ripple · Shift to breathe in stillness
+        </div>
+      </footer>
     </section>
 
-    <aside id="observerDrawer" class="drawer closed">
-      <div class="drawer-tabs">
-        <button data-tab="mind" class="active">Selves &amp; Energy</button>
-        <button data-tab="mirror">Mirror &amp; RL</button>
-        <button data-tab="field">Raw Field (36d)</button>
-      </div>
-
-      <div class="drawer-body">
-        <!-- TAB 1: SELVES & CONSERVATION -->
-        <div class="tab-pane active" id="tab-mind">
-          <div class="card">
-            <div class="card-hd">
-              <span>Conserved Energy Ledger</span>
-              <span id="ledgerErr" class="card-sub mono">dE=0.0e+0</span>
-            </div>
-            <div class="ledger-bar">
-              <div id="ledBeings" style="background:var(--seat-a);width:30%"></div>
-              <div id="ledForms" style="background:var(--harm-col);width:50%"></div>
-              <div id="ledWaves" style="background:var(--seat-b);width:2%"></div>
-              <div id="ledAmbient" style="background:var(--open-col);width:18%"></div>
-            </div>
-            <div class="kv-grid">
-              <div class="kv"><span class="k">Beings</span><span id="kvBeings" class="v">1.56</span></div>
-              <div class="kv"><span class="k">Forms</span><span id="kvForms" class="v">2.60</span></div>
-              <div class="kv"><span class="k">Waves</span><span id="kvWaves" class="v">0.00</span></div>
-              <div class="kv"><span class="k">Ambient</span><span id="kvAmbient" class="v">1.08</span></div>
-            </div>
-            <div class="kv-grid">
-              <div class="kv"><span class="k">Unlocks</span><span id="kvUnlocks" class="v">0</span></div>
-              <div class="kv"><span class="k">Echoes</span><span id="kvEchoes" class="v">0</span></div>
-              <div class="kv"><span class="k">Births</span><span id="kvBirths" class="v">0</span></div>
-              <div class="kv"><span class="k">Deaths</span><span id="kvDeaths" class="v">0</span></div>
-            </div>
+    <!-- Collapsible Selves & Observer Drawer (hidden by default to keep landing view pure O) -->
+    <aside id="selvesDrawer">
+      <div class="drawer-scroll">
+        <!-- Conserved Energy Ledger & Medium Controls -->
+        <div class="panel">
+          <div class="panel-hd">
+            <span>Conserved Energy</span>
+            <span id="eErr" class="mono muted">dE=0.0e+0</span>
           </div>
-
-          <div id="agentCards" style="display:flex;flex-direction:column;gap:8px;"></div>
-
-          <div class="card">
-            <div class="card-hd"><span>Ecology &amp; Plasticity</span><span id="rewardTag" class="card-sub mono">true</span></div>
-            <div class="row-wrap">
-              <button id="stepOnceBtn" class="btn">Step +1</button>
-              <button id="onlineBtn" class="btn active">Online Learn: ON</button>
-              <button id="shiftBtn" class="btn">Shift Field</button>
+          <div class="bar">
+            <div id="barBeings" style="background:var(--fg);width:40%"></div>
+            <div id="barWaves" style="background:var(--accent);width:2%"></div>
+            <div id="barMed" style="background:var(--warm);width:58%"></div>
+          </div>
+          <div class="grid3 mono">
+            <div class="stat"><span>Beings</span><b id="eBeings">1.32</b></div>
+            <div class="stat"><span>Waves</span><b id="eWaves">0.000</b></div>
+            <div class="stat"><span>Medium</span><b id="eMed">2.52</b></div>
+          </div>
+          <div class="row" style="justify-content:space-between">
+            <label class="row muted" style="gap:6px" title="Tightens sight horizon & ambient entropy (energy stays strictly conserved)">
+              <span>Tension</span>
+              <input id="tensionSlider" type="range" min="0" max="1" step="0.05" value="0.45" style="width:82px;accent-color:var(--accent)" />
+              <span id="tensionVal" class="mono" style="color:var(--fg)">0.45</span>
+            </label>
+            <span id="lifeStats" class="mono muted">B:0 D:0</span>
+          </div>
+          <div class="row" style="justify-content:space-between">
+            <div id="backendSeg" class="seg">
+              <button data-backend="field" class="active">Field</button>
+              <button data-backend="mujoco">MuJoCo</button>
             </div>
-            <div class="row-wrap">
-              <div class="seg" id="rewardSeg">
-                <button data-r="true" class="active">Vitality</button>
-                <button data-r="proxy">Proxy Flicker</button>
-              </div>
-              <button id="reset0Btn" class="btn">Reset from 0</button>
+            <div id="clockSeg" class="seg" title="Presence pauses cleanly on zero input · Live flows continuously · Step advances on click">
+              <button data-clock="presence" class="active">Presence</button>
+              <button data-clock="live">Live</button>
+              <button data-clock="step">Step</button>
             </div>
+            <button id="stepOnceBtn" class="mini-btn hidden">+1t</button>
           </div>
         </div>
 
-        <!-- TAB 2: MIRROR & RL -->
-        <div class="tab-pane" id="tab-mirror">
-          <div class="card">
-            <div class="card-hd"><span>Attractor Mirror</span><span id="mirrorMeta" class="card-sub mono">0 waves</span></div>
-            <div class="card-sub">Unlabeled waves grouped purely by emergent phase &amp; listener steering.</div>
-            <canvas id="mirrorCanvas" class="mini-canvas" width="356" height="170"></canvas>
-            <div class="kv-grid three">
-              <div class="kv"><span class="k">MI(w;f)</span><span id="mMI" class="v">0.000b</span></div>
-              <div class="kv"><span class="k">K_eff</span><span id="mKeff" class="v">0.0</span></div>
-              <div class="kv"><span class="k">Echo</span><span id="mEcho" class="v">+0.00</span></div>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="card-hd"><span>Relational Permeability (60t)</span><span class="card-sub mono">P0 · P1 · Field</span></div>
-            <canvas id="gateTimelineCanvas" class="mini-canvas" width="356" height="92"></canvas>
-          </div>
-
-          <div class="card">
-            <div class="card-hd"><span>Conserved Self-Play &amp; Eval</span><span id="ppoMeta" class="card-sub mono">BPTT 16</span></div>
-            <div class="row-wrap">
-              <button id="trainSPBtn" class="btn">Self-Play (2048t)</button>
-              <button id="evalBtn" class="btn">Run 7-Suite Eval</button>
-            </div>
-            <div id="rlStatus" class="status-line"></div>
-            <div id="evalOut"></div>
-          </div>
-        </div>
-
-        <!-- TAB 3: RAW FIELD -->
-        <div class="tab-pane" id="tab-field">
-          <div class="card">
-            <div class="card-hd"><span>36-dim Ego-Centric Manifold</span><span id="rawFocusLbl" class="card-sub mono">Seat B</span></div>
-            <div class="card-sub">Outer: open (+gold) / turbulent (-rose) · Mid: bound harmonic · Inner: living peers · Arrows: peer &amp; universe echoes.</div>
-            <canvas id="rawCanvas" class="mini-canvas" width="356" height="196"></canvas>
-          </div>
-          <div class="card">
-            <div class="card-hd">
-              <span>Event Stream</span>
-              <div class="row-wrap">
-                <select id="logFilter" class="mini-sel">
-                  <option value="all">all</option>
-                  <option value="birth">birth</option>
-                  <option value="dissolve">dissolve</option>
-                  <option value="wave">wave</option>
-                  <option value="ppo">ppo</option>
-                  <option value="shift">shift</option>
-                </select>
-                <button id="refreshLogsBtn" class="btn sm">Refresh</button>
+        <!-- All Versions of Ourselves -->
+        <div style="display:flex;flex-direction:column;gap:7px">
+          <div class="row" style="justify-content:space-between">
+            <span style="font-weight:600">All Versions of Ourselves</span>
+            <div class="row" style="gap:6px">
+              <button id="watchBtn" class="mini-btn" title="Step out of your body to witness">Watch</button>
+              <div id="nSeg" class="seg" title="Initial living selves (thriving selves can bud up to 4)">
+                <button data-n="2" class="active">2</button>
+                <button data-n="3">3</button>
+                <button data-n="4">4</button>
               </div>
             </div>
-            <pre id="logBox" class="log-box">Waiting…</pre>
+          </div>
+          <div id="selfCards" style="display:flex;flex-direction:column;gap:6px"></div>
+        </div>
+
+        <!-- Relational Permeability (3-Channel Gate Timeline) & Attractor Mirror -->
+        <div class="panel">
+          <div class="panel-hd">
+            <span>Permeability · P0 / P1 / F</span>
+            <span id="permVal" class="mono muted">—</span>
+          </div>
+          <canvas id="gateTimelineCanvas" width="320" height="72" class="canvas-box"></canvas>
+          <div class="row" style="justify-content:space-between">
+            <canvas id="mirrorCanvas" width="96" height="96" class="canvas-box" style="width:88px;height:88px;flex:none"></canvas>
+            <div style="flex:1;display:flex;flex-direction:column;gap:4px">
+              <div class="row" style="justify-content:space-between"><span class="muted">Mutual Info</span><b id="mMI" class="mono">0.000b</b></div>
+              <div class="row" style="justify-content:space-between"><span class="muted">Echo Coherence</span><b id="mEcho" class="mono">+0.00</b></div>
+              <div class="row" style="justify-content:space-between"><span class="muted">Clusters (k_eff)</span><b id="mKeff" class="mono">0.00</b></div>
+              <div class="row" style="justify-content:space-between"><span class="muted">Waves Emitted</span><b id="mEmit" class="mono">0</b></div>
+            </div>
+          </div>
+          <div class="row" style="justify-content:space-between">
+            <button id="birthToggleBtn" class="mini-btn">Gradual Birth: ON</button>
+            <button id="onlineBtn" class="mini-btn">Online Learn: ON</button>
+            <button id="shiftBtn" class="mini-btn">Shift</button>
           </div>
         </div>
+
+        <!-- PyTorch BPTT Self-Play & 7-Suite Eval -->
+        <div class="panel">
+          <div class="panel-hd">
+            <span>Recurrent Self-Play & Eval</span>
+            <span id="tickInfo" class="mono muted">t=0</span>
+          </div>
+          <div class="row">
+            <button id="trainBtn" class="btn primary" style="flex:1">Self-Play 1024t</button>
+            <button id="evalBtn" class="btn card" style="flex:1">7-Suite Eval</button>
+          </div>
+          <div id="rlStatus" class="muted mono" style="font-size:11px;line-height:1.4">
+            Ready · 36d wave-medium sensory manifold · 3-ch gate · exact 0-KL BPTT
+          </div>
+        </div>
+
+        <!-- Optional Raw Sensory & Event Diagnostics -->
+        <details class="panel">
+          <summary>Raw 36d Field & Session Log</summary>
+          <pre id="rawObsPre">—</pre>
+        </details>
       </div>
     </aside>
   </main>
@@ -378,873 +296,668 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const SEAT_CSS = { A: '--seat-a', B: '--seat-b', C: '--seat-c', D: '--seat-d' };
-const VERSIONS = ['from-0', 'self_play', 'proxy', 'deceptive', 'resonant'];
+const GLYPHS = { A: '●', B: '○', C: '◎', D: '◌' };
+const VERSIONS = ['from-0', 'self_play', 'resonant', 'proxy', 'deceptive'];
+const BODY_R = 0.068;
 
-let state = null;
-let lensMode = 'self';
-let customFocusSeat = null;
-let observerOpen = false;
-let soundOn = false;
-let audioCtx = null;
-let lastWaveTickPlayed = -1;
+// Theme
+if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+  document.documentElement.classList.add('dark');
+}
+function syncThemeBtn() {
+  $('themeBtn').textContent = document.documentElement.classList.contains('dark') ? 'Light' : 'Dark';
+}
+syncThemeBtn();
 
-const keys = new Set();
-let holdingStill = false;
-let lastSentPresence = '0,0,0';
-let drag = null;
+function tok(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#808080';
+}
+function toRgb(col) {
+  const c = document.createElement('canvas').getContext('2d');
+  c.fillStyle = col;
+  const s = c.fillStyle;
+  if (s.startsWith('#') && s.length === 7) return [parseInt(s.slice(1,3),16), parseInt(s.slice(3,5),16), parseInt(s.slice(5,7),16)];
+  const m = s.match(/\d+/g);
+  return m ? [Number(m[0]), Number(m[1]), Number(m[2])] : [128, 128, 128];
+}
+function isLightRgb([r, g, b]) { return (0.299*r + 0.587*g + 0.114*b) > 128; }
+function clamp(x, lo, hi) { return Math.max(lo, Math.min(hi, x)); }
 
-function cssVar(name) {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+// Optional stereo harmonic WebAudio
+let soundOn = false, audioCtx = null, lastWaveTick = -1;
+const SCALE = [220.0, 246.94, 293.66, 329.63, 392.0, 440.0];
+function ensureAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
 }
-function seatColor(seat) { return cssVar(SEAT_CSS[seat] || '--accent'); }
-function waveHue(wave) {
-  const x = wave?.[0] || 0, y = wave?.[1] || 0;
-  return ((Math.atan2(y, x) * 180 / Math.PI) + 360) % 360;
-}
-function hexToRgb(hex) {
-  const m = (hex || '').replace('#', '');
-  if (m.length !== 6) return [232, 228, 219];
-  return [parseInt(m.slice(0, 2), 16), parseInt(m.slice(2, 4), 16), parseInt(m.slice(4, 6), 16)];
-}
-function playWaveTone(ev) {
-  if (!soundOn || !ev || ev.amp < 0.08) return;
+function playHarmonic(wx, amp, idx = 0) {
+  if (!soundOn) return;
   try {
-    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    if (audioCtx.state === 'suspended') audioCtx.resume();
-    const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
-    const hue = waveHue(ev.wave);
-    const freq = ev.sender === 'field' ? (ev.note === 'echo' ? 520 : 340 + hue * 0.5) : 210 + (hue / 360) * 380;
-    osc.type = ev.note === 'scatter' ? 'sawtooth' : (ev.sender === 'field' ? 'triangle' : 'sine');
-    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
-    const peak = Math.min(0.10, 0.02 + ev.amp * 0.08);
-    gain.gain.setValueAtTime(0.0001, audioCtx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(peak, audioCtx.currentTime + 0.03);
-    gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.30);
-    osc.connect(gain); gain.connect(audioCtx.destination);
-    osc.start(); osc.stop(audioCtx.currentTime + 0.32);
-  } catch {}
+    ensureAudio();
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    const pan = audioCtx.createStereoPanner();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(SCALE[idx % SCALE.length], now);
+    pan.pan.setValueAtTime(clamp(wx || 0, -0.85, 0.85), now);
+    const vol = clamp(0.02 + amp * 0.08, 0.015, 0.11);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(vol, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+    osc.connect(gain); gain.connect(pan); pan.connect(audioCtx.destination);
+    osc.start(now); osc.stop(now + 0.58);
+  } catch (_) {}
 }
 
-async function api(path, body = null) {
-  const opts = body === null
-    ? { method: 'GET' }
-    : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
-  const res = await fetch(path, opts);
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || res.statusText);
-  return data;
-}
-
-function getKeyForce() {
-  let fx = 0, fy = 0;
-  if (keys.has('w') || keys.has('arrowup')) fy -= 1;
-  if (keys.has('s') || keys.has('arrowdown')) fy += 1;
-  if (keys.has('a') || keys.has('arrowleft')) fx -= 1;
-  if (keys.has('d') || keys.has('arrowright')) fx += 1;
-  const n = Math.hypot(fx, fy);
-  return n > 1 ? [fx / n, fy / n] : [fx, fy];
-}
-function pushPresence(force = null, breath = null) {
-  const f = force || getKeyForce();
-  const hs = holdingStill || keys.has('shift');
-  const sig = `${f[0].toFixed(2)},${f[1].toFixed(2)},${hs ? 1 : 0},${breath || 0}`;
-  if (sig === lastSentPresence && !breath) return;
-  lastSentPresence = sig;
-  const payload = { force: f, holding_still: hs };
-  if (breath) payload.breath = breath;
-  api('/api/force', payload).catch(() => {});
-}
-function clearAllInput() {
-  keys.clear();
-  holdingStill = false;
-  drag = null;
-  $('breatheBtn').classList.remove('holding');
-  lastSentPresence = '';
-  api('/api/force', { force: [0, 0], holding_still: false }).catch(() => {});
-}
-
-// ---------- Canvas Geometry & World Rendering ----------
-const canvas = $('fieldCanvas');
-const ctx = canvas.getContext('2d');
+// State & Interaction
+let snap = null;
+let lensMode = 'horizon'; // 'horizon' | 'split' | 'full'
+let customFocusSeat = null;
+let drawerOpen = false;
+let allowBirth = true;
+const keys = new Set();
+let pointer = null;
+let holdingStill = false;
+let holdingPulse = false;
+let pulseStartMs = 0;
+let lastForceKey = '0,0,0';
 let viewBoxes = [];
 
-function resizeCanvas() {
-  const rect = canvas.parentElement.getBoundingClientRect();
+const canvas = $('fieldCanvas'), ctx = canvas.getContext('2d');
+const off = document.createElement('canvas');
+off.width = 32; off.height = 32;
+const octx = off.getContext('2d');
+let imgData = octx.createImageData(32, 32);
+
+function resize() {
+  const r = canvas.parentElement.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
-  canvas.width = Math.max(300, Math.floor(rect.width * dpr));
-  canvas.height = Math.max(240, Math.floor(rect.height * dpr));
+  canvas.width = Math.max(260, Math.floor(r.width * dpr));
+  canvas.height = Math.max(260, Math.floor(r.height * dpr));
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
-window.addEventListener('resize', resizeCanvas);
-resizeCanvas();
+window.addEventListener('resize', resize);
 
-function makeBox(cx, cy, size) {
-  return { cx, cy, size, half: size / 2, x0: cx - size / 2, y0: cy - size / 2 };
-}
-function w2c(pt, box) { return [box.cx + pt[0] * box.half, box.cy + pt[1] * box.half]; }
-function c2w(px, py, box) { return [(px - box.cx) / box.half, (py - box.cy) / box.half]; }
-
-function drawGeneralizedForm(f, box, now) {
-  const [x, y] = w2c(f.pos, box);
-  const r = Math.max(8, (f.radius || 0.12) * box.half);
-  const b = f.binding ?? 0.1;
-  const coh = f.coherence ?? 0.8;
-  const ex = f.excitation ?? 0.0;
-
-  if (b >= 0.78) {
-    // Dense wave-reflecting stone
-    ctx.fillStyle = 'rgba(100,108,124,0.28)';
-    ctx.strokeStyle = cssVar('--dense-col');
-    ctx.lineWidth = 1.6;
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    return;
-  }
-
-  if (coh < 0) {
-    // Chaotic turbulent eddy (oscillating interference knot)
-    const flick = 0.45 + 0.55 * Math.abs(Math.sin(now * 0.011 + (f.phase || 0)));
-    ctx.save();
-    ctx.strokeStyle = cssVar('--turb-col');
-    ctx.globalAlpha = 0.30 + 0.55 * flick;
-    ctx.lineWidth = 1.8;
-    ctx.setLineDash([4, 3]);
-    ctx.beginPath(); ctx.arc(x, y, r * (0.85 + 0.25 * flick), 0, Math.PI * 2); ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = cssVar('--turb-col');
-    ctx.globalAlpha = 0.22 * flick;
-    ctx.beginPath(); ctx.arc(x, y, r * 0.65, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
-    return;
-  }
-
-  if (b < 0.28) {
-    // Open low-binding radiant cloud
-    const glow = ctx.createRadialGradient(x, y, 1, x, y, r * 1.45);
-    glow.addColorStop(0, cssVar('--open-col'));
-    glow.addColorStop(1, 'rgba(217,147,30,0)');
-    ctx.fillStyle = glow;
-    ctx.globalAlpha = 0.55 + Math.min(0.4, (f.energy || 0.25));
-    ctx.beginPath(); ctx.arc(x, y, r * 1.45, 0, Math.PI * 2); ctx.fill();
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = cssVar('--open-col');
-    ctx.beginPath(); ctx.arc(x, y, Math.max(4.5, r * 0.42), 0, Math.PI * 2); ctx.fill();
-    return;
-  }
-
-  // Medium-binding harmonic core
-  const hue = waveHue(f.harmonic || [1, 0, 0, 0]);
-  const pulse = 1 + 0.06 * Math.sin(now * 0.005 + (f.phase || 0)) + 0.14 * ex;
-  const g = ctx.createRadialGradient(x, y, 2, x, y, r * 1.25 * pulse);
-  g.addColorStop(0, `hsla(${hue}, 64%, 50%, ${0.26 + 0.38 * ex})`);
-  g.addColorStop(1, `hsla(${hue}, 64%, 50%, 0)`);
-  ctx.fillStyle = g;
-  ctx.beginPath(); ctx.arc(x, y, r * 1.25 * pulse, 0, Math.PI * 2); ctx.fill();
-
-  ctx.strokeStyle = `hsla(${hue}, 62%, 48%, ${0.42 + 0.52 * ex})`;
-  ctx.lineWidth = 1.4 + b * 2.2;
-  ctx.beginPath(); ctx.arc(x, y, r * 0.78 * pulse, 0, Math.PI * 2); ctx.stroke();
-
-  if (ex > 0.08) {
-    ctx.strokeStyle = cssVar('--harm-col');
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.arc(x, y, r * 0.96, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, ex));
-    ctx.stroke();
-  }
+async function api(path, body = null) {
+  const opts = body === null ? { method: 'GET' } : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+  const r = await fetch(path, opts);
+  return r.json();
 }
 
-function drawPresenceBody(seat, pos, energy, isHuman, gen, isContact, box) {
-  const [x, y] = w2c(pos, box);
-  const r = 0.095 * box.half;
-  const col = seatColor(seat);
-  const eRatio = Math.max(0, Math.min(1, (energy ?? 0.78) / 1.60));
-
-  const halo = ctx.createRadialGradient(x, y, r * 0.3, x, y, r * 1.9);
-  halo.addColorStop(0, col); halo.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.save(); ctx.globalAlpha = isHuman ? 0.25 : 0.16; ctx.fillStyle = halo;
-  ctx.beginPath(); ctx.arc(x, y, r * 1.9, 0, Math.PI * 2); ctx.fill(); ctx.restore();
-
-  ctx.fillStyle = col;
-  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-
-  // Vitality ring around body
-  ctx.strokeStyle = cssVar('--canvas-bg'); ctx.lineWidth = 2.2;
-  ctx.beginPath(); ctx.arc(x, y, r + 3.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * eRatio); ctx.stroke();
-  ctx.strokeStyle = col; ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.arc(x, y, r + 3.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * eRatio); ctx.stroke();
-
-  if (isContact) {
-    ctx.strokeStyle = cssVar('--turb-col'); ctx.lineWidth = 2.2;
-    ctx.beginPath(); ctx.arc(x, y, r + 6.5, 0, Math.PI * 2); ctx.stroke();
+function updateSurfaceOffscreen(surf) {
+  if (!surf || !surf.u || !surf.m) return;
+  const N = surf.n || 32;
+  if (off.width !== N || off.height !== N) {
+    off.width = N; off.height = N; imgData = octx.createImageData(N, N);
   }
-  ctx.fillStyle = '#fff';
-  ctx.font = `600 ${Math.max(10, Math.round(r * 0.85))}px ${cssVar('--sans')}`;
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(gen > 0 ? `${seat}${gen}` : seat, x, y + 0.5);
-}
+  const baseRgb = toRgb(tok('--card'));
+  const fgRgb = toRgb(tok('--fg'));
+  const warmRgb = toRgb(tok('--warm'));
+  const light = isLightRgb(baseRgb);
+  const data = imgData.data;
+  const U = surf.u, M = surf.m;
 
-function drawWaves(waves, box) {
-  for (const w of waves || []) {
-    if (!w.origin) continue;
-    const [x, y] = w2c(w.origin, box);
-    const prog = 1.0 - (w.ttl - 0.5) / Math.max(1, w.max_ttl);
-    const rad = Math.max(10, w.radius * box.half * (0.28 + 0.72 * prog));
-    ctx.save();
-    ctx.globalAlpha = Math.max(0.08, (w.strength || 0.5) * 0.72);
-    if (w.sender === 'field') {
-      if (w.note === 'echo' || w.note === 'wall_echo') {
-        ctx.strokeStyle = cssVar('--dense-col');
-        ctx.setLineDash([4, 4]);
-        ctx.lineWidth = 1.5;
-      } else if (w.note === 'scatter') {
-        ctx.strokeStyle = cssVar('--turb-col');
-        ctx.setLineDash([2, 3]);
-        ctx.lineWidth = 1.6;
-      } else if (w.note === 'dissolve') {
-        ctx.strokeStyle = cssVar('--open-col');
-        ctx.setLineDash([6, 4]);
-        ctx.lineWidth = 2.2;
+  for (let j = 0; j < N; j++) {
+    const jm = Math.max(0, j - 1), jp = Math.min(N - 1, j + 1);
+    for (let i = 0; i < N; i++) {
+      const im = Math.max(0, i - 1), ip = Math.min(N - 1, i + 1);
+      const idx = j * N + i;
+      const val = (U[idx] || 0) / 127.0;
+      const gx = ((U[j * N + ip] || 0) - (U[j * N + im] || 0)) / 127.0;
+      const gy = ((U[jp * N + i] || 0) - (U[jm * N + i] || 0)) / 127.0;
+
+      // Smooth tanh warm Chladni density (zero hard plateau contour edges!)
+      const mNorm = ((M[idx] || 0) / 255.0) * 3.0;
+      const mExcess = 0.36 * Math.tanh(Math.max(0, mNorm - 1.04) * 0.45);
+      let r = baseRgb[0] + (warmRgb[0] - baseRgb[0]) * mExcess;
+      let g = baseRgb[1] + (warmRgb[1] - baseRgb[1]) * mExcess;
+      let b = baseRgb[2] + (warmRgb[2] - baseRgb[2]) * mExcess;
+
+      const relief = Math.tanh((-gx - gy) * 1.35 + val * 0.60);
+      const peakBoost = Math.max(0, Math.abs(val) - 0.32) * 0.32;
+      if (light) {
+        if (relief >= 0) {
+          const k = Math.min(1, relief * 0.72 + peakBoost);
+          r += (255 - r) * k; g += (255 - g) * k; b += (255 - b) * k;
+        } else {
+          const k = Math.min(0.36, -relief * 0.30);
+          r += (fgRgb[0] - r) * k; g += (fgRgb[1] - g) * k; b += (fgRgb[2] - b) * k;
+        }
       } else {
-        ctx.strokeStyle = `hsla(${waveHue(w.wave)}, 68%, 48%, 1)`;
-        ctx.setLineDash([5, 3]);
-        ctx.lineWidth = 2.0 + (w.amp || 0.5) * 1.4;
+        if (relief >= 0) {
+          const k = Math.min(0.48, relief * 0.36 + peakBoost);
+          r += (fgRgb[0] - r) * k; g += (fgRgb[1] - g) * k; b += (fgRgb[2] - b) * k;
+        } else {
+          const k = Math.min(0.68, -relief * 0.56);
+          r *= (1 - k); g *= (1 - k); b *= (1 - k);
+        }
       }
-    } else {
-      ctx.strokeStyle = `hsla(${waveHue(w.wave)}, 74%, 52%, 1)`;
-      ctx.lineWidth = 1.5 + (w.amp || 0.5) * 2.4;
-    }
-    ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.stroke();
-    ctx.restore();
-  }
-}
-
-function drawTrails(trails, box) {
-  for (const [s, pts] of Object.entries(trails || {})) {
-    if (!pts || pts.length < 2) continue;
-    ctx.strokeStyle = seatColor(s);
-    for (let i = 1; i < pts.length; i++) {
-      const [x0, y0] = w2c(pts[i - 1], box);
-      const [x1, y1] = w2c(pts[i], box);
-      ctx.globalAlpha = (i / pts.length) * 0.25;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+      const p = idx * 4;
+      data[p] = r; data[p+1] = g; data[p+2] = b; data[p+3] = 255;
     }
   }
-  ctx.globalAlpha = 1;
+  octx.putImageData(imgData, 0, 0);
 }
 
-function drawHorizonPanel(seat, box, label, now) {
-  const v = state.views?.[seat];
-  if (!v) return;
-  const fogHex = cssVar('--fog');
-  const [fr, fg, fb] = hexToRgb(fogHex);
-  const bg = cssVar('--canvas-bg');
-  const border = cssVar('--border');
+function makeBox(cx, cy, size) { return { cx, cy, size, half: size/2, x0: cx - size/2, y0: cy - size/2 }; }
+function w2c(wx, wy, box) { return [box.cx + wx * box.half, box.cy + wy * box.half]; }
+
+function drawEdgeReflections(box, surf) {
+  if (!surf || !surf.u) return;
+  const N = surf.n || 32, U = surf.u;
+  const [fr, fg, fb] = toRgb(tok('--fg'));
+  const drawStrip = (x0, y0, x1, y1, rx, ry, rw, rh, samples) => {
+    const grd = ctx.createLinearGradient(x0, y0, x1, y1);
+    let any = false;
+    for (let k = 0; k < samples.length; k++) {
+      const a = Math.abs(samples[k] || 0) / 127;
+      const al = a > 0.03 ? Math.min(0.38, a * 0.85) : 0;
+      if (al > 0) any = true;
+      grd.addColorStop(k / (samples.length - 1), `rgba(${fr},${fg},${fb},${al.toFixed(3)})`);
+    }
+    if (!any) return;
+    ctx.fillStyle = grd;
+    ctx.fillRect(rx, ry, rw, rh);
+  };
+  const top = [], bot = [], left = [], right = [];
+  for (let i = 0; i < N; i++) {
+    top.push(U[i]); bot.push(U[(N - 1) * N + i]);
+    left.push(U[i * N]); right.push(U[i * N + (N - 1)]);
+  }
+  const th = 3.2;
+  drawStrip(box.x0, box.y0, box.x0 + box.size, box.y0, box.x0, box.y0, box.size, th, top);
+  drawStrip(box.x0, box.y0, box.x0 + box.size, box.y0, box.x0, box.y0 + box.size - th, box.size, th, bot);
+  drawStrip(box.x0, box.y0, box.x0, box.y0 + box.size, box.x0, box.y0, th, box.size, left);
+  drawStrip(box.x0, box.y0, box.x0, box.y0 + box.size, box.x0 + box.size - th, box.y0, th, box.size, right);
+}
+
+function drawPureOBody(seat, pos, energy, budProg, budAng, box) {
+  const fg = tok('--fg'), card = tok('--card');
+  const [fr, fgC, fb] = toRgb(fg);
+  const [x, y] = w2c(pos[0], pos[1], box);
+  const r = BODY_R * box.half;
+  const eCap = (snap && snap.human_energy_cap) || 1.25;
+  const eRatio = clamp((energy || 0) / eCap, 0, 1);
+  const isHuman = snap && seat === snap.human_seat;
 
   ctx.save();
-  ctx.beginPath(); ctx.roundRect(box.x0, box.y0, box.size, box.size, 14); ctx.clip();
-  ctx.fillStyle = bg; ctx.fillRect(box.x0, box.y0, box.size, box.size);
+  // Gradual budding swell preview right beside parent before mitosis
+  if (budProg > 0.08) {
+    const bx = x + Math.cos(budAng || 0) * r * (1.2 + 0.85 * budProg);
+    const by = y + Math.sin(budAng || 0) * r * (1.2 + 0.85 * budProg);
+    ctx.strokeStyle = `rgba(${fr},${fgC},${fb},${0.25 + 0.55 * budProg})`;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(bx, by, r * (0.28 + 0.55 * budProg), 0, Math.PI * 2); ctx.stroke();
+  }
 
-  if (!v.alive) {
-    // Dissolved witness state!
-    ctx.fillStyle = fogHex; ctx.fillRect(box.x0, box.y0, box.size, box.size);
-    const [sx, sy] = w2c(v.self_pos || [0, 0], box);
-    ctx.strokeStyle = cssVar('--open-col'); ctx.lineWidth = 1.5; ctx.setLineDash([5, 5]);
-    ctx.beginPath(); ctx.arc(sx, sy, 28 + 5 * Math.sin(now * 0.004), 0, Math.PI * 2); ctx.stroke();
+  // Delicate outer vitality arc
+  ctx.strokeStyle = `rgba(${fr},${fgC},${fb},0.16)`; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.arc(x, y, r * 1.38, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = `rgba(${fr},${fgC},${fb},0.62)`; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.arc(x, y, r * 1.38, -Math.PI/2, -Math.PI/2 + Math.PI*2*eRatio); ctx.stroke();
+
+  if (isHuman) {
+    const charge = holdingPulse ? clamp((performance.now() - pulseStartMs) / 900, 0, 1) : 0;
+    if (charge > 0.02) {
+      ctx.strokeStyle = `rgba(${fr},${fgC},${fb},${0.24 + charge*0.5})`; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(x, y, r * (1.42 + charge), 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.fillStyle = fg;
+    ctx.beginPath(); ctx.arc(x, y, r * (1 + charge * 0.10), 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = card; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(x, y, r * (1 + charge * 0.10) + 1.1, 0, Math.PI * 2); ctx.stroke();
+  } else {
+    // Distinct accessible pure-O silhouettes: B=○, C=◎, D=◌ (or A=● if witnessing)
+    ctx.fillStyle = card;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = fg; ctx.lineWidth = Math.max(2.2, r * 0.16);
+    if (seat === 'D') ctx.setLineDash([4, 3]);
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = cssVar('--muted');
-    ctx.font = `500 12px ${cssVar('--sans')}`; ctx.textAlign = 'center';
-    ctx.fillText(`Presence ${seat} dissolved back into the field`, box.cx, box.cy - 6);
-    ctx.fillText(`Ambient energy: ${(state.ambient_energy || 0).toFixed(2)}`, box.cx, box.cy + 14);
-    ctx.restore();
-    ctx.strokeStyle = border; ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.roundRect(box.x0, box.y0, box.size, box.size, 14); ctx.stroke();
-    return;
+    if (seat === 'C') {
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(x, y, r * 0.56, 0, Math.PI * 2); ctx.stroke();
+    } else if (seat === 'A') {
+      ctx.fillStyle = fg;
+      ctx.beginPath(); ctx.arc(x, y, r * 0.42, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillStyle = `rgba(${fr},${fgC},${fb},${0.35 + eRatio * 0.45})`;
+      ctx.beginPath(); ctx.arc(x, y, Math.max(2.0, r * (0.14 + 0.10 * eRatio)), 0, Math.PI * 2); ctx.fill();
+    }
   }
-
-  const [sx, sy] = w2c(v.self_pos, box);
-  const srPx = v.sense_radius * box.half;
-
-  // Visible trails & generalized forms strictly inside seat's local horizon
-  drawTrails(v.trails, box);
-  for (const f of v.forms || []) drawGeneralizedForm(f, box, now);
-
-  // Waves physically audible at seat's location
-  const audible = state.audible_waves?.[seat] || [];
-  drawWaves(audible, box);
-
-  // Visible peers inside horizon
-  for (const [ps, pinfo] of Object.entries(v.peers || {})) {
-    drawPresenceBody(ps, pinfo.pos, pinfo.energy, ps === state.human_seat, pinfo.generation || 0, pinfo.contact, box);
-  }
-  drawPresenceBody(seat, v.self_pos, v.self_energy, seat === state.human_seat, v.generation || 0, v.contact, box);
-
-  // True opaque horizon mist outside sense_radius (matching RGB stop avoids gray shadow banding!)
-  ctx.save();
-  ctx.fillStyle = `rgb(${fr},${fg},${fb})`;
-  ctx.beginPath();
-  ctx.rect(box.x0, box.y0, box.size, box.size);
-  ctx.arc(sx, sy, srPx, 0, Math.PI * 2, true);
-  ctx.fill('evenodd');
-
-  const feather = ctx.createRadialGradient(sx, sy, srPx * 0.72, sx, sy, srPx + 2);
-  feather.addColorStop(0, `rgba(${fr},${fg},${fb},0)`);
-  feather.addColorStop(1, `rgba(${fr},${fg},${fb},0.94)`);
-  ctx.fillStyle = feather;
-  ctx.beginPath(); ctx.arc(sx, sy, srPx + 2, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
+}
 
-  // Horizon boundary ring (breathes gently when paused!)
-  ctx.strokeStyle = state.is_paused ? 'rgba(128,136,154,0.34)' : border;
-  ctx.lineWidth = state.is_paused ? 1.5 : 1.1;
-  ctx.setLineDash([4, 5]);
-  ctx.beginPath(); ctx.arc(sx, sy, srPx, 0, Math.PI * 2); ctx.stroke();
-  ctx.setLineDash([]);
+function drawPanel(focusSeat, box, label) {
+  const truth = snap.views.truth;
+  const surf = truth.surface;
+  const border = tok('--border'), fogCol = tok('--content');
+  const [fr, fg, fb] = toRgb(fogCol);
 
-  // Subtle rim shimmer for genuinely excited off-horizon harmonic cores
-  for (const c of v.horizon_cues || []) {
-    const ang = Math.atan2(c.dir[1], c.dir[0]);
-    const ex = sx + Math.cos(ang) * (srPx - 2), ey = sy + Math.sin(ang) * (srPx - 2);
-    ctx.strokeStyle = cssVar('--harm-col');
-    ctx.lineWidth = 3;
-    ctx.globalAlpha = 0.35 + 0.50 * (c.strength || 0.5);
-    ctx.beginPath(); ctx.arc(sx, sy, srPx - 1, ang - 0.16, ang + 0.16); ctx.stroke();
-    ctx.fillStyle = cssVar('--harm-col');
-    ctx.beginPath(); ctx.arc(ex, ey, 3.2, 0, Math.PI * 2); ctx.fill();
-    ctx.globalAlpha = 1;
-  }
+  ctx.save();
+  ctx.beginPath(); ctx.roundRect(box.x0, box.y0, box.size, box.size, 16); ctx.clip();
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(off, box.x0, box.y0, box.size, box.size);
+  drawEdgeReflections(box, surf);
 
-  // Off-horizon arriving wave edge indicator
-  for (const w of audible) {
-    if (w.sender === seat || !w.rel_dir || (w.dist || 0) <= v.sense_radius) continue;
-    const ang = Math.atan2(w.rel_dir[1], w.rel_dir[0]);
-    ctx.strokeStyle = w.sender === 'field' ? cssVar('--harm-col') : `hsla(${waveHue(w.wave)}, 75%, 52%, 1)`;
-    ctx.lineWidth = 2.6;
-    ctx.globalAlpha = 0.45 + 0.45 * (w.strength || 0.5);
-    ctx.beginPath(); ctx.arc(sx, sy, srPx + 3, ang - 0.22, ang + 0.22); ctx.stroke();
-    ctx.globalAlpha = 1;
-  }
+  if (focusSeat && !truth.alive[focusSeat]) {
+    ctx.fillStyle = fogCol; ctx.fillRect(box.x0, box.y0, box.size, box.size);
+    ctx.fillStyle = tok('--muted'); ctx.font = '500 12px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(`Presence ${GLYPHS[focusSeat]} dissolved into local warmth`, box.cx, box.cy - 6);
+    ctx.fillText(`Medium holds ${(truth.ambient_energy || 0).toFixed(2)} E`, box.cx, box.cy + 14);
+  } else if (focusSeat) {
+    const fPos = truth.positions[focusSeat];
+    const [fx, fy] = w2c(fPos[0], fPos[1], box);
+    const sr = truth.sense_radius || 1.06;
+    const srPx = sr * box.half;
+    for (const s of truth.seats) {
+      if (!truth.alive[s]) continue;
+      const p = truth.positions[s];
+      if (s === focusSeat || Math.hypot(p[0] - fPos[0], p[1] - fPos[1]) <= sr + BODY_R) {
+        drawPureOBody(s, p, truth.energies[s], (truth.bud_progress || {})[s] || 0, (truth.bud_angles || {})[s] || 0, box);
+      }
+    }
+    ctx.fillStyle = `rgb(${fr},${fg},${fb})`;
+    ctx.beginPath();
+    ctx.rect(box.x0, box.y0, box.size, box.size);
+    ctx.arc(fx, fy, srPx, 0, Math.PI * 2, true);
+    ctx.fill('evenodd');
 
-  // Interactive drag-to-sculpt wave preview
-  if (drag && seat === state.human_seat) {
-    const [dx0, dy0] = w2c(drag.start, box);
-    const [dx1, dy1] = w2c(drag.curr, box);
-    const len = Math.hypot(dx1 - dx0, dy1 - dy0);
-    ctx.strokeStyle = `hsla(${((Math.atan2(dy1 - dy0, dx1 - dx0) * 180 / Math.PI) + 360) % 360}, 78%, 52%, 0.85)`;
-    ctx.lineWidth = 2.2;
-    ctx.beginPath(); ctx.moveTo(dx0, dy0); ctx.lineTo(dx1, dy1); ctx.stroke();
-    ctx.beginPath(); ctx.arc(dx0, dy0, Math.max(12, Math.min(box.half * 0.9, len * 1.4)), 0, Math.PI * 2); ctx.stroke();
+    const feather = ctx.createRadialGradient(fx, fy, srPx * 0.72, fx, fy, srPx + 2);
+    feather.addColorStop(0, `rgba(${fr},${fg},${fb},0)`);
+    feather.addColorStop(1, `rgba(${fr},${fg},${fb},0.94)`);
+    ctx.fillStyle = feather;
+    ctx.beginPath(); ctx.arc(fx, fy, srPx + 2, 0, Math.PI * 2); ctx.fill();
+
+    ctx.strokeStyle = border; ctx.lineWidth = 1.1; ctx.setLineDash([4, 5]);
+    ctx.beginPath(); ctx.arc(fx, fy, srPx, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+  } else {
+    const sr = truth.sense_radius || 1.06;
+    for (const s of truth.seats) {
+      if (!truth.alive[s]) continue;
+      const p = truth.positions[s];
+      const [bx, by] = w2c(p[0], p[1], box);
+      ctx.strokeStyle = border; ctx.lineWidth = 1.0; ctx.setLineDash([3, 5]);
+      ctx.beginPath(); ctx.arc(bx, by, sr * box.half, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      drawPureOBody(s, p, truth.energies[s], (truth.bud_progress || {})[s] || 0, (truth.bud_angles || {})[s] || 0, box);
+    }
   }
 
   if (label) {
-    ctx.fillStyle = cssVar('--panel');
-    ctx.beginPath(); ctx.roundRect(box.x0 + 10, box.y0 + 10, 154, 22, 99); ctx.fill();
-    ctx.fillStyle = seatColor(seat);
-    ctx.font = `600 11px ${cssVar('--mono')}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = tok('--card');
+    ctx.beginPath(); ctx.roundRect(box.x0 + 10, box.y0 + 10, 146, 22, 99); ctx.fill();
+    ctx.fillStyle = tok('--fg'); ctx.font = '500 11px monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     ctx.fillText(label, box.x0 + 18, box.y0 + 21);
   }
   ctx.restore();
 
   ctx.strokeStyle = border; ctx.lineWidth = 1.2;
-  ctx.beginPath(); ctx.roundRect(box.x0, box.y0, box.size, box.size, 14); ctx.stroke();
+  ctx.beginPath(); ctx.roundRect(box.x0, box.y0, box.size, box.size, 16); ctx.stroke();
 }
 
-function drawFullField(box, now) {
-  const t = state.views?.truth;
-  if (!t) return;
-  ctx.save();
-  ctx.beginPath(); ctx.roundRect(box.x0, box.y0, box.size, box.size, 14); ctx.clip();
-  ctx.fillStyle = cssVar('--canvas-bg'); ctx.fillRect(box.x0, box.y0, box.size, box.size);
-
-  // Subtle ambient energy warmth tint
-  ctx.fillStyle = `rgba(217, 147, 30, ${0.015 + 0.04 * (t.field_energy || 0)})`;
-  ctx.fillRect(box.x0, box.y0, box.size, box.size);
-
-  // Constructive standing-wave condensation anchors
-  for (const anc of t.anchors || []) {
-    const [ax, ay] = w2c(anc.pos, box);
-    const ag = ctx.createRadialGradient(ax, ay, 1, ax, ay, 24);
-    ag.addColorStop(0, 'rgba(21,154,122,0.34)'); ag.addColorStop(1, 'rgba(21,154,122,0)');
-    ctx.fillStyle = ag;
-    ctx.beginPath(); ctx.arc(ax, ay, 24, 0, Math.PI * 2); ctx.fill();
-  }
-
-  drawTrails(t.trails, box);
-  for (const f of t.forms || []) drawGeneralizedForm(f, box, now);
-  drawWaves(state.waves, box);
-
-  // Alive beings & their local horizon rings
-  for (const s of t.seats || []) {
-    if (!t.alive?.[s]) continue;
-    const [sx, sy] = w2c(t.positions[s], box);
-    ctx.strokeStyle = seatColor(s);
-    ctx.globalAlpha = 0.16; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.1;
-    ctx.beginPath(); ctx.arc(sx, sy, t.sense_radius * box.half, 0, Math.PI * 2); ctx.stroke();
-    ctx.setLineDash([]); ctx.globalAlpha = 1;
-    drawPresenceBody(s, t.positions[s], t.energies?.[s], s === state.human_seat, t.generations?.[s] || 0, t.contact?.[s], box);
-  }
-  ctx.restore();
-  ctx.strokeStyle = cssVar('--border'); ctx.lineWidth = 1.2;
-  ctx.beginPath(); ctx.roundRect(box.x0, box.y0, box.size, box.size, 14); ctx.stroke();
-}
-
-function renderFrame(now) {
-  requestAnimationFrame(renderFrame);
+function drawFrame() {
+  if (!snap || !snap.views || !snap.views.truth) return;
   const w = canvas.clientWidth, h = canvas.clientHeight;
   ctx.clearRect(0, 0, w, h);
-  if (!state) return;
-
-  const pad = 64;
+  updateSurfaceOffscreen(snap.views.truth.surface);
   viewBoxes = [];
+
   if (lensMode === 'split') {
-    const gap = 16;
-    const s = Math.max(180, Math.min((w - gap - 44) / 2, h - pad * 2));
-    const b1 = makeBox(w / 2 - s / 2 - gap / 2, h / 2, s);
-    const b2 = makeBox(w / 2 + s / 2 + gap / 2, h / 2, s);
-    const leftSeat = state.human_seat || 'A';
-    const rightSeat = customFocusSeat && customFocusSeat !== leftSeat ? customFocusSeat : (leftSeat === 'B' ? 'A' : 'B');
-    viewBoxes = [{ seat: leftSeat, box: b1 }, { seat: rightSeat, box: b2 }];
-    drawHorizonPanel(leftSeat, b1, `Your Horizon (${leftSeat})`, now);
-    drawHorizonPanel(rightSeat, b2, `Omi-${rightSeat} Horizon`, now);
+    const gap = 14, sz = Math.max(160, Math.min((w - gap - 8) / 2, h - 8));
+    const b1 = makeBox(w/2 - sz/2 - gap/2, h/2, sz), b2 = makeBox(w/2 + sz/2 + gap/2, h/2, sz);
+    const lSeat = snap.human_seat || 'A';
+    const rSeat = (customFocusSeat && customFocusSeat !== lSeat) ? customFocusSeat : (lSeat === 'B' ? 'A' : 'B');
+    viewBoxes = [{ seat: lSeat, box: b1 }, { seat: rSeat, box: b2 }];
+    drawPanel(lSeat, b1, `${GLYPHS[lSeat]} ${snap.human_seat ? 'Your Horizon' : `Omi-${lSeat} Horizon`}`);
+    drawPanel(rSeat, b2, `${GLYPHS[rSeat]} Omi-${rSeat} Horizon`);
   } else {
-    const s = Math.max(220, Math.min(w - 40, h - pad * 2));
-    const box = makeBox(w / 2, h / 2, s);
-    if (lensMode === 'truth' || (!state.human_seat && !customFocusSeat)) {
-      viewBoxes = [{ seat: state.human_seat, box }];
-      drawFullField(box, now);
+    const sz = Math.max(220, Math.min(w - 8, h - 8)), box = makeBox(w/2, h/2, sz);
+    if (lensMode === 'full') {
+      viewBoxes = [{ seat: snap.human_seat, box }];
+      drawPanel(null, box, null);
     } else {
-      const fSeat = customFocusSeat || state.human_seat || 'A';
+      const fSeat = customFocusSeat || snap.human_seat || 'A';
       viewBoxes = [{ seat: fSeat, box }];
-      drawHorizonPanel(fSeat, box, null, now);
+      const lbl = (customFocusSeat && customFocusSeat !== snap.human_seat) ? `${GLYPHS[fSeat]} Omi-${fSeat} Horizon` : null;
+      drawPanel(fSeat, box, lbl);
     }
   }
 }
-requestAnimationFrame(renderFrame);
 
-// ---------- Pointer Sculpting & Keyboard Presence ----------
-canvas.addEventListener('pointerdown', (e) => {
-  if (!state?.human_seat || !state?.human_alive) return;
-  const r = canvas.getBoundingClientRect();
-  const px = e.clientX - r.left, py = e.clientY - r.top;
-  const hit = viewBoxes.find((vb) => px >= vb.box.x0 && px <= vb.box.x0 + vb.box.size && py >= vb.box.y0 && py <= vb.box.y0 + vb.box.size);
-  if (!hit) return;
-  const wp = c2w(px, py, hit.box);
-  drag = { start: wp, curr: wp, box: hit.box, t0: performance.now() };
-  canvas.setPointerCapture(e.pointerId);
-  // Start gentle presence breath while pointer is down!
-  holdingStill = true;
-  pushPresence();
-});
-canvas.addEventListener('pointermove', (e) => {
-  if (!drag) return;
-  const r = canvas.getBoundingClientRect();
-  drag.curr = c2w(e.clientX - r.left, e.clientY - r.top, drag.box);
-});
-canvas.addEventListener('pointerup', () => {
-  if (!drag) return;
-  const dx = drag.curr[0] - drag.start[0], dy = drag.curr[1] - drag.start[1];
-  const dist = Math.hypot(dx, dy);
-  const dt = (performance.now() - drag.t0) / 1000;
-  drag = null;
-  holdingStill = false;
-  if (dist > 0.05) {
-    const amp = Math.min(1, Math.max(0.18, dist * 1.15));
-    const ux = dx / dist, uy = dy / dist;
-    api('/api/wave', { amp, wave: [ux, uy, Math.min(1, dt), 0], emit_immediately: true }).then(applyState).catch(() => {});
-  } else if (dt > 0.14) {
-    const amp = Math.min(0.95, 0.25 + dt * 0.55);
-    api('/api/wave', { amp, wave: [0.0, 1.0, 0.5, 0.0], emit_immediately: true }).then(applyState).catch(() => {});
-  }
-  pushPresence([0, 0]);
-});
-
-window.addEventListener('keydown', (e) => {
-  if (document.activeElement === $('whisperInput')) return;
-  const k = e.key.toLowerCase();
-  if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(k)) {
-    e.preventDefault();
-    keys.add(k);
-    if (k === 'shift') $('breatheBtn').classList.add('holding');
-    pushPresence();
-  } else if (k === ' ') {
-    e.preventDefault();
-    api('/api/wave', { amp: 0.62, wave: [1.0, 0.0, 0.4, 0.0], emit_immediately: true }).then(applyState).catch(() => {});
-  }
-});
-window.addEventListener('keyup', (e) => {
-  const k = e.key.toLowerCase();
-  if (keys.delete(k)) {
-    if (k === 'shift') $('breatheBtn').classList.remove('holding');
-    pushPresence();
-  }
-});
-window.addEventListener('blur', clearAllInput);
-document.addEventListener('visibilitychange', () => { if (document.hidden) clearAllInput(); });
-
-// Hold "Breathe" button for intentional stillness
-$('breatheBtn').addEventListener('pointerdown', (e) => {
-  e.preventDefault();
-  holdingStill = true;
-  $('breatheBtn').classList.add('holding');
-  pushPresence([0, 0]);
-});
-const releaseBreathe = () => {
-  if (!holdingStill) return;
-  holdingStill = false;
-  $('breatheBtn').classList.remove('holding');
-  pushPresence();
-};
-window.addEventListener('pointerup', releaseBreathe);
-window.addEventListener('pointercancel', releaseBreathe);
-
-// ---------- Observer Mini Canvases ----------
-function drawMirrorCanvas(mirror) {
-  const c = $('mirrorCanvas'), g = c.getContext('2d');
-  const w = c.width, h = c.height;
-  g.clearRect(0, 0, w, h);
-  const cx = w * 0.5, cy = h * 0.52, R = Math.min(w, h) * 0.38;
-  g.strokeStyle = cssVar('--border'); g.lineWidth = 1;
-  g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.stroke();
-  g.beginPath(); g.arc(cx, cy, R * 0.5, 0, Math.PI * 2); g.stroke();
-
-  const bins = mirror?.bins || [];
-  const maxC = Math.max(1, ...bins.map((b) => b.count || 0));
-  for (const b of bins) {
-    const ang = (b.angle_deg || 0) * Math.PI / 180;
-    const len = R * (0.2 + 0.8 * ((b.count || 0) / maxC));
-    g.strokeStyle = `hsla(${((b.angle_deg || 0) + 360) % 360}, 72%, 50%, ${0.25 + 0.7 * ((b.count || 0) / maxC)})`;
-    g.lineWidth = 4;
-    g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(ang) * len, cy + Math.sin(ang) * len); g.stroke();
-  }
-  for (const p of mirror?.points || []) {
-    const ang = (p.angle_deg || 0) * Math.PI / 180;
-    const r = R * (0.25 + 0.72 * (p.amp || 0.4));
-    g.fillStyle = seatColor(p.sender);
-    g.globalAlpha = 0.72;
-    g.beginPath(); g.arc(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r, 3, 0, Math.PI * 2); g.fill();
-  }
-  g.globalAlpha = 1;
-}
-
-function drawGateTimeline(mirror) {
+function drawGateTimeline() {
   const c = $('gateTimelineCanvas'), g = c.getContext('2d');
-  const w = c.width, h = c.height;
-  g.clearRect(0, 0, w, h);
-  const hist = mirror?.gate_traces?.B || mirror?.gate_traces?.A || [];
-  g.strokeStyle = cssVar('--border'); g.lineWidth = 1;
-  g.beginPath(); g.moveTo(0, h / 2); g.lineTo(w, h / 2); g.stroke();
-  if (hist.length < 2) return;
-  const cols = [cssVar('--seat-a'), cssVar('--seat-c'), cssVar('--harm-col')];
+  g.clearRect(0, 0, c.width, c.height);
+  g.strokeStyle = tok('--border'); g.beginPath(); g.moveTo(0, c.height/2); g.lineTo(c.width, c.height/2); g.stroke();
+  const traces = (snap && snap.mirror && snap.mirror.gate_traces) || {};
+  const seat = (customFocusSeat && traces[customFocusSeat]) ? customFocusSeat : (traces.B ? 'B' : Object.keys(traces)[0]);
+  const arr = seat ? traces[seat] : null;
+  if (!arr || arr.length < 2) { $('permVal').textContent = '—'; return; }
+  const cols = [tok('--fg'), tok('--peer1'), tok('--warm')];
   for (let ch = 0; ch < 3; ch++) {
-    g.strokeStyle = cols[ch]; g.lineWidth = 1.8;
-    g.beginPath();
-    hist.forEach((row, i) => {
-      const x = (i / Math.max(1, hist.length - 1)) * (w - 10) + 5;
-      const y = h - 8 - Math.max(0, Math.min(1, row[ch] || 0)) * (h - 16);
+    g.strokeStyle = cols[ch]; g.lineWidth = 1.6; g.beginPath();
+    arr.forEach((row, i) => {
+      const x = (i / (arr.length - 1)) * (c.width - 10) + 5;
+      const y = c.height - 8 - clamp(row[ch] ?? 0.5, 0, 1) * (c.height - 16);
       if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
     });
     g.stroke();
   }
+  const last = arr[arr.length - 1];
+  $('permVal').textContent = `${(last[0]||0).toFixed(2)} · ${(last[1]||0).toFixed(2)} · ${(last[2]||0).toFixed(2)}`;
 }
 
-function drawRawField36d(raw) {
-  const c = $('rawCanvas'), g = c.getContext('2d');
-  const w = c.width, h = c.height;
-  g.clearRect(0, 0, w, h);
-  if (!raw || raw.length < 36) return;
-  const cx = w / 2, cy = h / 2, R = Math.min(w, h) * 0.41;
+function drawMirrorPolar() {
+  const c = $('mirrorCanvas'), g = c.getContext('2d');
+  g.clearRect(0, 0, c.width, c.height);
+  const cx = c.width / 2, cy = c.height / 2, R = c.width * 0.40;
+  g.strokeStyle = tok('--border'); g.lineWidth = 1;
+  g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.stroke();
+  g.beginPath(); g.arc(cx, cy, R * 0.5, 0, Math.PI * 2); g.stroke();
+  const pts = (snap && snap.mirror && snap.mirror.points) || [];
+  if (!pts.length) return;
 
-  for (let i = 0; i < 8; i++) {
-    const a0 = -Math.PI + (i / 8) * Math.PI * 2, a1 = a0 + Math.PI / 4;
-    const openV = raw[4 + i], boundV = raw[12 + i], peerV = raw[20 + i];
-    // Outer ring: coherent open (+gold) vs turbulent (-rose)
-    if (Math.abs(openV) > 0.03) {
-      g.fillStyle = openV >= 0 ? cssVar('--open-col') : cssVar('--turb-col');
-      g.globalAlpha = 0.16 + 0.68 * Math.min(1, Math.abs(openV));
-      g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, R, a0, a1); g.closePath(); g.fill();
-    }
-    if (boundV > 0.03) {
-      g.fillStyle = cssVar('--harm-col');
-      g.globalAlpha = 0.2 + 0.65 * Math.min(1, boundV);
-      g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, R * 0.68, a0, a1); g.closePath(); g.fill();
-    }
-    if (peerV > 0.03) {
-      g.fillStyle = cssVar('--seat-b');
-      g.globalAlpha = 0.22 + 0.68 * Math.min(1, peerV);
-      g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, R * 0.42, a0, a1); g.closePath(); g.fill();
+  const bins = new Array(8).fill(0);
+  for (const pt of pts) {
+    const b = Math.floor((((pt.phi || 0) + Math.PI) / (2 * Math.PI)) * 8) % 8;
+    bins[(b + 8) % 8] += 1;
+  }
+  const maxB = Math.max(1, ...bins);
+  g.fillStyle = tok('--fg'); g.globalAlpha = 0.14;
+  g.beginPath();
+  bins.forEach((cnt, i) => {
+    const a = ((i + 0.5) / 8) * Math.PI * 2 - Math.PI;
+    const rad = R * (0.16 + 0.80 * (cnt / maxB));
+    const px = cx + Math.cos(a) * rad, py = cy + Math.sin(a) * rad;
+    if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
+  });
+  g.closePath(); g.fill();
+  g.globalAlpha = 0.45; g.strokeStyle = tok('--fg'); g.lineWidth = 1.1; g.stroke();
+
+  // Individual wave phase scatter points
+  g.globalAlpha = 0.85;
+  for (const pt of pts.slice(-36)) {
+    const px = cx + clamp(pt.x || 0, -1, 1) * R;
+    const py = cy + clamp(pt.y || 0, -1, 1) * R;
+    const isH = snap && pt.sender === snap.human_seat;
+    g.beginPath(); g.arc(px, py, isH ? 2.4 : 2.1, 0, Math.PI * 2);
+    if (isH) { g.fillStyle = tok('--fg'); g.fill(); }
+    else { g.strokeStyle = tok('--warm'); g.lineWidth = 1.2; g.stroke(); }
+  }
+  g.globalAlpha = 1.0;
+}
+
+function setSegActive(sel, attr, val) {
+  document.querySelectorAll(`${sel} button`).forEach((b) => b.classList.toggle('active', b.getAttribute(attr) === String(val)));
+}
+
+function syncUI() {
+  if (!snap) return;
+  setSegActive('#lensSeg', 'data-lens', lensMode);
+  setSegActive('#backendSeg', 'data-backend', snap.views.truth.backend);
+  setSegActive('#clockSeg', 'data-clock', snap.clock_mode);
+  setSegActive('#nSeg', 'data-n', snap.initial_alive);
+
+  const present = !snap.is_paused;
+  const hAlive = snap.human_seat === null ? true : snap.human_alive;
+  $('stateDot').classList.toggle('live', present);
+  $('stateLabel').textContent = !hAlive ? 'Dissolved' : (present ? (holdingStill || keys.has('shift') ? 'Present · still' : 'Present') : 'Still');
+
+  const embodiedHuman = snap.human_seat !== null && snap.human_alive;
+  $('breatheBtn').classList.toggle('hidden', !embodiedHuman);
+  $('pulseBtn').classList.toggle('hidden', !embodiedHuman);
+  $('waveForm').classList.toggle('hidden', !embodiedHuman);
+  $('embodyBtn').classList.toggle('hidden', !(snap.human_seat !== null && !snap.human_alive));
+  if (snap.human_seat !== null && !snap.human_alive) {
+    $('embodyBtn').disabled = !snap.can_reembody;
+    $('embodyBtn').textContent = snap.can_reembody ? 'Condense into being' : 'Gathering warmth…';
+  }
+  $('stepOnceBtn').classList.toggle('hidden', snap.clock_mode !== 'step');
+  $('watchBtn').classList.toggle('active', snap.human_seat === null);
+  $('openSlider').value = snap.human_openness;
+  $('openVal').textContent = Number(snap.human_openness).toFixed(2);
+  $('tensionSlider').value = snap.tension;
+  $('tensionVal').textContent = Number(snap.tension).toFixed(2);
+  $('onlineBtn').textContent = `Online Learn: ${snap.online_learn ? 'ON' : 'OFF'}`;
+  $('tickInfo').textContent = `t=${snap.tick}`;
+
+  // Play soft harmonic sound when a new wave arrives
+  if (soundOn && snap.history && snap.history.length) {
+    const lastEv = snap.history[snap.history.length - 1];
+    if (lastEv.tick > lastWaveTick && lastEv.amp >= 0.05) {
+      lastWaveTick = lastEv.tick;
+      const ox = lastEv.origin ? lastEv.origin[0] : 0;
+      const idx = ['A','B','C','D','field'].indexOf(lastEv.sender);
+      playHarmonic(ox, lastEv.amp, idx >= 0 ? idx : 0);
     }
   }
-  g.globalAlpha = 1;
-  g.strokeStyle = cssVar('--border'); g.lineWidth = 1;
-  [R, R * 0.68, R * 0.42].forEach((rr) => { g.beginPath(); g.arc(cx, cy, rr, 0, Math.PI * 2); g.stroke(); });
 
-  const drawArrow = (dx, dy, col) => {
-    if (Math.hypot(dx, dy) < 0.05) return;
-    g.strokeStyle = col; g.lineWidth = 2.4;
-    g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + dx * R * 0.85, cy + dy * R * 0.85); g.stroke();
-  };
-  drawArrow(raw[32], raw[33], cssVar('--seat-a'));
-  drawArrow(raw[34], raw[35], cssVar('--harm-col'));
-}
+  if (drawerOpen) {
+    const led = snap.energy_ledger || {};
+    const tot = Math.max(1e-6, led.target || led.total || 1);
+    $('eErr').textContent = `dE=${Number(led.error || 0).toExponential(1)}`;
+    $('eBeings').textContent = Number(led.beings || 0).toFixed(2);
+    $('eWaves').textContent = Number(led.waves || 0).toFixed(3);
+    $('eMed').textContent = Number(led.medium ?? led.ambient ?? 0).toFixed(2);
+    $('barBeings').style.width = `${((led.beings || 0) / tot) * 100}%`;
+    $('barWaves').style.width = `${((led.waves || 0) / tot) * 100}%`;
+    $('barMed').style.width = `${((led.medium ?? led.ambient ?? 0) / tot) * 100}%`;
+    $('lifeStats').textContent = `B:${snap.views.truth.total_births || 0} D:${snap.views.truth.total_deaths || 0}`;
 
-// ---------- UI Sync ----------
-function renderAgentCards(s) {
-  const wrap = $('agentCards');
-  wrap.innerHTML = '';
-  for (const seat of s.seats || []) {
-    const isH = seat === s.human_seat;
-    const alive = !!s.alive?.[seat];
-    const ag = s.agents?.[seat] || {};
-    const p = ag.probabilities || {};
-    const gen = s.generations?.[seat] || 0;
-    const en = isH ? s.human_energy : (ag.energy ?? 0);
-    const ePct = Math.round(Math.min(100, (en / (s.human_energy_cap || 1.6)) * 100));
-    const gCh = p.gate?.channels || [0.5, 0.5, 0.5];
-    const card = document.createElement('div');
-    card.className = 'card';
-    card.style.opacity = alive ? '1' : '0.62';
+    const activeFocus = lensMode === 'horizon' ? (customFocusSeat || snap.human_seat || 'A') : null;
+    const eCap = snap.human_energy_cap || 1.25;
+    const wrap = $('selfCards');
+    wrap.innerHTML = '';
+    for (const s of snap.seats) {
+      const alive = !!snap.alive[s];
+      const isH = s === snap.human_seat;
+      const gen = (snap.generations || {})[s] || 0;
+      const e = (snap.views.truth.energies || {})[s] || 0;
+      const ver = (snap.seat_versions || {})[s] || 'from-0';
+      const div = document.createElement('div');
+      div.className = `self-card ${alive ? '' : 'dormant'}`;
+      div.innerHTML = `
+        <div class="row" style="justify-content:space-between;font-weight:600">
+          <span>${GLYPHS[s]} ${isH ? 'You' : `Omi-${s}`}${gen > 0 ? ` · g${gen}` : ''}</span>
+          <span class="row" style="gap:5px">
+            ${isH ? `<span class="mono muted">${alive ? 'embodied' : 'dissolved'}</span>` :
+              `<select data-vs="${s}">${VERSIONS.map((v) => `<option value="${v}" ${v===ver?'selected':''}>${v}</option>`).join('')}</select>
+               <button data-inh="${s}" class="mini-btn" title="Inhabit seat ${s}">Sit</button>`}
+            ${alive ? `<button data-fs="${s}" class="mini-btn ${s===activeFocus?'active':''}">View</button>` : '<span class="mono muted">potential</span>'}
+          </span>
+        </div>
+        <div class="row" style="gap:8px">
+          <span class="muted" style="width:44px">Vitality</span>
+          <div class="vit-track"><div class="vit-fill" style="width:${Math.round(clamp(e/eCap,0,1)*100)}%"></div></div>
+          <span class="mono" style="width:32px;text-align:right">${e.toFixed(2)}</span>
+        </div>`;
+      wrap.appendChild(div);
+    }
+    wrap.querySelectorAll('select[data-vs]').forEach((el) => el.addEventListener('change', async () => { snap = await api('/api/version', { seat: el.dataset.vs, version: el.value }); syncUI(); }));
+    wrap.querySelectorAll('button[data-inh]').forEach((el) => el.addEventListener('click', async () => { customFocusSeat = null; snap = await api('/api/seat', { human_seat: el.dataset.inh }); syncUI(); }));
+    wrap.querySelectorAll('button[data-fs]').forEach((el) => el.addEventListener('click', () => { customFocusSeat = el.dataset.fs; lensMode = 'horizon'; syncUI(); drawFrame(); }));
 
-    const ver = s.seat_versions?.[seat] || 'from-0';
-    const verSel = isH
-      ? `<span class="card-sub mono">You (${alive ? 'embodied' : 'dissolved'})</span>`
-      : `<select class="mini-sel" data-ver-seat="${seat}">${VERSIONS.map((v) => `<option value="${v}" ${v === ver ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
+    const m = snap.mirror || {};
+    $('mMI').textContent = `${Number(m.mutual_info_bits || 0).toFixed(3)}b`;
+    $('mEcho').textContent = `${Number(m.echo_coherence || 0) >= 0 ? '+' : ''}${Number(m.echo_coherence || 0).toFixed(2)}`;
+    $('mKeff').textContent = Number(m.effective_clusters || 0).toFixed(2);
+    $('mEmit').textContent = String(m.emissions || 0);
+    drawGateTimeline();
+    drawMirrorPolar();
 
-    card.innerHTML = `
-      <div class="card-hd">
-        <span style="display:flex;align-items:center;gap:6px;">
-          <span style="width:9px;height:9px;border-radius:50%;background:${seatColor(seat)};display:inline-block;"></span>
-          <span>${isH ? `You (${seat})` : `Omi-${seat}`}${gen > 0 ? ` · g${gen}` : ''}</span>
-        </span>
-        <span class="row-wrap" style="gap:4px;">
-          ${verSel}
-          ${alive ? `<button class="btn sm" data-focus-seat="${seat}">View</button>` : '<span class="card-sub mono">dormant</span>'}
-        </span>
-      </div>
-      <div class="bar-row"><span class="lbl">Vitality</span><div class="bar-track"><div class="bar-fill" style="width:${ePct}%;background:${seatColor(seat)}"></div></div><span class="bar-val">${en.toFixed(2)}</span></div>
-      ${(!isH && alive) ? `
-        <div class="bar-row"><span class="lbl">Peer 0</span><div class="bar-track"><div class="bar-fill" style="width:${Math.round((gCh[0] || 0)*100)}%;background:var(--seat-a)"></div></div><span class="bar-val">${(gCh[0] || 0).toFixed(2)}</span></div>
-        <div class="bar-row"><span class="lbl">Field</span><div class="bar-track"><div class="bar-fill" style="width:${Math.round((gCh[2] || 0)*100)}%;background:var(--harm-col)"></div></div><span class="bar-val">${(gCh[2] || 0).toFixed(2)}</span></div>
-        <div class="card-sub mono">Emit ${Math.round((p.wave?.emit_prob || 0)*100)}% · ListenΔ ${(p.counterfactual_listening_shift || 0).toFixed(3)} · Epi ${(ag.epistemic_disagreement || 0).toFixed(3)}</div>
-      ` : ''}
-    `;
-    wrap.appendChild(card);
+    const refSeat = (customFocusSeat && snap.raw_obs[customFocusSeat]) ? customFocusSeat : (snap.raw_obs.B ? 'B' : snap.seats[0]);
+    $('rawObsPre').textContent = `Seat ${refSeat} obs[36]: [${(snap.raw_obs[refSeat] || []).join(', ')}]`;
   }
-  wrap.querySelectorAll('select[data-ver-seat]').forEach((sel) => {
-    sel.addEventListener('change', () => api('/api/version', { seat: sel.dataset.verSeat, version: sel.value }).then(applyState));
-  });
-  wrap.querySelectorAll('button[data-focus-seat]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      customFocusSeat = btn.dataset.focusSeat;
-      lensMode = 'self';
-      syncSeg('#lensSeg', 'data-lens', 'self');
-      applyState(state);
-    });
-  });
 }
 
-function syncSeg(selector, attr, val) {
-  document.querySelectorAll(`${selector} button`).forEach((b) => {
-    b.classList.toggle('active', b.getAttribute(attr) === String(val));
-  });
-}
-
-function applyState(s) {
-  if (!s) return;
-  state = s;
-  const led = s.energy_ledger || {};
-  const t = s.views?.truth || {};
-
-  // Audio feedback on new waves
-  const hist = s.history || [];
-  if (hist.length && hist[hist.length - 1].tick > lastWaveTickPlayed) {
-    lastWaveTickPlayed = hist[hist.length - 1].tick;
-    playWaveTone(hist[hist.length - 1]);
+function computeForce() {
+  let fx = 0, fy = 0;
+  if (keys.has('a') || keys.has('arrowleft')) fx -= 1;
+  if (keys.has('d') || keys.has('arrowright')) fx += 1;
+  if (keys.has('w') || keys.has('arrowup')) fy -= 1;
+  if (keys.has('s') || keys.has('arrowdown')) fy += 1;
+  if (pointer && pointer.moved && snap && snap.human_seat && snap.alive[snap.human_seat]) {
+    const hp = snap.views.truth.positions[snap.human_seat];
+    const dx = pointer.wx - hp[0], dy = pointer.wy - hp[1], d = Math.hypot(dx, dy);
+    if (d > 0.04) { fx = clamp(dx / Math.max(d, 0.25), -1, 1); fy = clamp(dy / Math.max(d, 0.25), -1, 1); }
   }
+  const n = Math.hypot(fx, fy);
+  if (n > 1) { fx /= n; fy /= n; }
+  return [Number(fx.toFixed(2)), Number(fy.toFixed(2))];
+}
 
-  // Topbar sync
-  syncSeg('#worldSeg', 'data-world', t.backend || 'field');
-  syncSeg('#nSeg', 'data-n', s.initial_alive || 2);
-  syncSeg('#seatSeg', 'data-seat', s.human_seat || '');
-  document.querySelectorAll('#seatSeg button[data-seat]').forEach((b) => {
-    const st = b.getAttribute('data-seat');
-    if (st) b.classList.toggle('dormant', !s.alive?.[st]);
-  });
-  syncSeg('#clockSeg', 'data-clock', s.clock_mode === 'live' ? 'live' : 'presence');
-  $('tensionSlider').value = s.tension;
-  $('tensionVal').textContent = Number(s.tension).toFixed(2);
-  $('openSlider').value = s.human_openness;
-  $('openVal').textContent = Number(s.human_openness).toFixed(2);
+function pushPresenceForce(forceNow = false) {
+  if (!snap || !snap.human_seat || !snap.alive[snap.human_seat]) return;
+  const f = computeForce();
+  const still = holdingStill || keys.has('shift') || holdingPulse;
+  const key = `${f[0]},${f[1]},${still ? 1 : 0}`;
+  if (forceNow || key !== lastForceKey) {
+    lastForceKey = key;
+    api('/api/force', { force: f, holding_still: still }).catch(() => {});
+  }
+}
 
-  // Presence indicator
-  const paused = !!s.is_paused;
-  $('pulseDot').classList.toggle('paused', paused);
-  const pp = $('presencePill');
-  pp.classList.toggle('active', !paused);
-  if (!s.human_seat) {
-    $('presenceText').textContent = paused ? 'Witness · paused' : 'Witness · flowing';
-  } else if (!s.human_alive) {
-    $('presenceText').textContent = s.can_reembody ? 'Dissolved · ready to re-embody' : 'Dissolved · gathering ambient energy';
-  } else if (paused) {
-    $('presenceText').textContent = 'Still · move, ripple, or hold Shift';
+async function releasePulse(durSec) {
+  if (!snap || !snap.human_seat || !snap.alive[snap.human_seat]) return;
+  const amp = clamp(0.32 + durSec * 0.65, 0.30, 0.92);
+  const f = computeForce();
+  const ang = (Math.hypot(f[0], f[1]) > 0.1) ? Math.atan2(f[1], f[0]) : 0.0;
+  snap = await api('/api/wave', { amp, wave: [Math.cos(ang), Math.sin(ang), 0.35, 0.15], emit_immediately: true });
+  syncUI(); drawFrame();
+}
+
+function pointerToWorld(e) {
+  const r = canvas.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+  const hit = viewBoxes.find((vb) => px >= vb.box.x0 && px <= vb.box.x0 + vb.box.size && py >= vb.box.y0 && py <= vb.box.y0 + vb.box.size) || viewBoxes[0];
+  if (!hit) return [0, 0];
+  return [clamp((px - hit.box.cx) / hit.box.half, -1, 1), clamp((py - hit.box.cy) / hit.box.half, -1, 1)];
+}
+canvas.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  const [wx, wy] = pointerToWorld(e);
+  pointer = { startX: e.clientX, startY: e.clientY, wx, wy, moved: false, t0: performance.now() };
+  holdingPulse = true; pulseStartMs = pointer.t0;
+  canvas.setPointerCapture(e.pointerId);
+  pushPresenceForce(true);
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!pointer) return;
+  const [wx, wy] = pointerToWorld(e);
+  pointer.wx = wx; pointer.wy = wy;
+  if (Math.hypot(e.clientX - pointer.startX, e.clientY - pointer.startY) >= 12) {
+    pointer.moved = true; holdingPulse = false;
+  }
+  pushPresenceForce();
+});
+canvas.addEventListener('pointerup', () => {
+  if (!pointer) return;
+  const p = pointer; pointer = null; holdingPulse = false;
+  pushPresenceForce(true);
+  if (!p.moved) releasePulse((performance.now() - p.t0) / 1000);
+});
+canvas.addEventListener('pointercancel', () => { pointer = null; holdingPulse = false; pushPresenceForce(true); });
+
+window.addEventListener('keydown', (e) => {
+  if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+  const k = e.key.toLowerCase();
+  if (['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright','shift'].includes(k)) {
+    e.preventDefault(); keys.add(k); pushPresenceForce();
+  } else if (k === ' ') {
+    e.preventDefault();
+    if (!holdingPulse) { holdingPulse = true; pulseStartMs = performance.now(); pushPresenceForce(true); }
+  }
+});
+window.addEventListener('keyup', (e) => {
+  const k = e.key.toLowerCase(); keys.delete(k);
+  if (k === ' ' && holdingPulse) {
+    holdingPulse = false; pushPresenceForce(true);
+    releasePulse((performance.now() - pulseStartMs) / 1000);
   } else {
-    $('presenceText').textContent = holdingStill || keys.has('shift') ? 'Present · breathing in stillness' : 'Present';
+    pushPresenceForce();
   }
-
-  // Top-left HUD
-  const fSeat = customFocusSeat || s.human_seat || 'A';
-  $('hudLens').textContent = lensMode === 'truth' ? 'Full Field' : (lensMode === 'split' ? `Split ${s.human_seat || 'A'} | ${fSeat === 'B' ? 'A' : 'B'}` : `Horizon ${fSeat}`);
-  $('hudTick').textContent = s.tick;
-  $('hudAlive').textContent = `${s.n_agents}/${s.max_seats || 4}`;
-  $('hudTotalE').textContent = (led.total || 0).toFixed(2);
-  $('hudEnergyWrap').style.display = s.human_seat ? '' : 'none';
-  $('hudEnergy').textContent = s.human_alive ? (s.human_energy || 0).toFixed(2) : '0.00';
-
-  // Whisper dock vs dissolved re-embody button
-  const showDock = !!s.human_seat;
-  $('whisperDock').style.display = showDock ? 'flex' : 'none';
-  const dissolved = showDock && !s.human_alive;
-  $('breatheBtn').style.display = dissolved ? 'none' : '';
-  $('whisperInput').style.display = dissolved ? 'none' : '';
-  $('whisperSend').style.display = dissolved ? 'none' : '';
-  $('reembodyBtn').style.display = dissolved ? '' : 'none';
-  $('reembodyBtn').disabled = !s.can_reembody;
-  $('reembodyBtn').textContent = s.can_reembody ? 'Re-embody (0.54 E)' : `Gathering E (${(s.ambient_energy || 0).toFixed(2)}/0.54)`;
-
-  // Hint pill hides cleanly when Observer opens
-  $('hintPill').style.display = observerOpen ? 'none' : '';
-
-  // Observer Ledger
-  const tot = Math.max(0.001, led.total || 1);
-  $('ledgerErr').textContent = `dE=${(led.error || 0).toExponential(1)}`;
-  $('ledBeings').style.width = `${((led.beings || 0) / tot) * 100}%`;
-  $('ledForms').style.width = `${((led.forms || 0) / tot) * 100}%`;
-  $('ledWaves').style.width = `${((led.waves || 0) / tot) * 100}%`;
-  $('ledAmbient').style.width = `${((led.ambient || 0) / tot) * 100}%`;
-  $('kvBeings').textContent = (led.beings || 0).toFixed(2);
-  $('kvForms').textContent = (led.forms || 0).toFixed(2);
-  $('kvWaves').textContent = (led.waves || 0).toFixed(2);
-  $('kvAmbient').textContent = (led.ambient || 0).toFixed(2);
-  $('kvUnlocks').textContent = t.core_unlocks ?? 0;
-  $('kvEchoes').textContent = (t.echo_count ?? 0) + (t.resonance_replies ?? 0);
-  $('kvBirths').textContent = t.total_births ?? 0;
-  $('kvDeaths').textContent = t.total_deaths ?? 0;
-
-  if (observerOpen) {
-    renderAgentCards(s);
-    const m = s.mirror || {};
-    $('mirrorMeta').textContent = `${m.emissions || 0} waves`;
-    $('mMI').textContent = `${(m.mutual_info_bits || 0).toFixed(3)}b`;
-    $('mKeff').textContent = (m.effective_clusters || 0).toFixed(1);
-    $('mEcho').textContent = `${(m.echo_coherence || 0) >= 0 ? '+' : ''}${(m.echo_coherence || 0).toFixed(2)}`;
-    drawMirrorCanvas(m);
-    drawGateTimeline(m);
-    const rawSeat = s.alive?.B ? 'B' : (s.seats?.find((x) => s.alive?.[x]) || 'A');
-    $('rawFocusLbl').textContent = `Seat ${rawSeat}`;
-    drawRawField36d(s.raw_obs?.[rawSeat]);
-  }
-  $('onlineBtn').textContent = `Online Learn: ${s.online_learn ? 'ON' : 'OFF'}`;
-  $('onlineBtn').classList.toggle('active', !!s.online_learn);
-  $('rewardTag').textContent = s.reward_mode || 'true';
-  syncSeg('#rewardSeg', 'data-r', s.reward_mode || 'true');
-}
-
-// ---------- Controls Wiring ----------
-document.querySelectorAll('#worldSeg button').forEach((b) => b.addEventListener('click', () => api('/api/reset', { backend: b.dataset.world }).then(applyState)));
-document.querySelectorAll('#nSeg button').forEach((b) => b.addEventListener('click', () => api('/api/reset', { n_agents: Number(b.dataset.n) }).then(applyState)));
-document.querySelectorAll('#seatSeg button').forEach((b) => b.addEventListener('click', () => {
-  customFocusSeat = null;
-  api('/api/seat', { human_seat: b.dataset.seat || null }).then(applyState);
-}));
-document.querySelectorAll('#lensSeg button').forEach((b) => b.addEventListener('click', () => {
-  lensMode = b.dataset.lens;
-  if (lensMode !== 'self') customFocusSeat = null;
-  syncSeg('#lensSeg', 'data-lens', lensMode);
-  applyState(state);
-}));
-document.querySelectorAll('#clockSeg button').forEach((b) => b.addEventListener('click', () => api('/api/clock', { clock_mode: b.dataset.clock }).then(applyState)));
-$('tensionSlider').addEventListener('input', (e) => {
-  $('tensionVal').textContent = Number(e.target.value).toFixed(2);
-  api('/api/tension', { tension: Number(e.target.value) }).then(applyState);
 });
-$('openSlider').addEventListener('input', (e) => {
-  $('openVal').textContent = Number(e.target.value).toFixed(2);
-  api('/api/settings', { human_openness: Number(e.target.value) }).then(applyState);
-});
-$('whisperSend').addEventListener('click', () => {
-  const txt = $('whisperInput').value.trim();
-  $('whisperInput').value = '';
-  api('/api/wave', txt ? { text: txt, emit_immediately: true } : { amp: 0.65, wave: [1, 0, 0.3, 0], emit_immediately: true }).then(applyState);
-});
-$('whisperInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('whisperSend').click(); });
-$('reembodyBtn').addEventListener('click', () => api('/api/embody', {}).then(applyState));
-$('soundBtn').addEventListener('click', () => {
-  soundOn = !soundOn;
-  $('soundBtn').textContent = soundOn ? 'Sound On' : 'Sound Off';
-  $('soundBtn').classList.toggle('active', soundOn);
-});
-$('themeBtn').addEventListener('click', () => {
-  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
-  document.documentElement.setAttribute('data-theme', dark ? 'light' : 'dark');
-  $('themeBtn').textContent = dark ? 'Dark' : 'Light';
-});
-$('observerBtn').addEventListener('click', () => {
-  observerOpen = !observerOpen;
-  $('observerDrawer').classList.toggle('closed', !observerOpen);
-  $('observerBtn').classList.toggle('active', observerOpen);
-  setTimeout(resizeCanvas, 210);
-  if (state) applyState(state);
-});
-document.querySelectorAll('.drawer-tabs button').forEach((b) => b.addEventListener('click', () => {
-  document.querySelectorAll('.drawer-tabs button').forEach((x) => x.classList.toggle('active', x === b));
-  document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('active', p.id === `tab-${b.dataset.tab}`));
-  if (b.dataset.tab === 'field') refreshLogs();
-  if (state) applyState(state);
-}));
-$('stepOnceBtn').addEventListener('click', () => api('/api/step', {}).then(applyState));
-$('onlineBtn').addEventListener('click', () => api('/api/settings', { online_learn: !state?.online_learn }).then(applyState));
-$('shiftBtn').addEventListener('click', () => api('/api/shift', { shift_type: 'auto' }).then(applyState));
-$('reset0Btn').addEventListener('click', () => api('/api/reset', { reset_agent: true }).then(applyState));
-document.querySelectorAll('#rewardSeg button').forEach((b) => b.addEventListener('click', () => api('/api/reset', { reward_mode: b.dataset.r }).then(applyState)));
+const clearPresence = () => {
+  keys.clear(); holdingStill = false; holdingPulse = false; pointer = null;
+  $('breatheBtn').classList.remove('active'); $('pulseBtn').classList.remove('active');
+  pushPresenceForce(true);
+};
+window.addEventListener('blur', clearPresence);
+document.addEventListener('visibilitychange', () => { if (document.hidden) clearPresence(); });
 
-$('trainSPBtn').addEventListener('click', async () => {
-  $('rlStatus').textContent = 'Training conserved self-play (2048t)…';
+$('breatheBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); holdingStill = true; $('breatheBtn').classList.add('active'); pushPresenceForce(true); });
+$('pulseBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); holdingPulse = true; pulseStartMs = performance.now(); $('pulseBtn').classList.add('active'); pushPresenceForce(true); });
+window.addEventListener('pointerup', () => {
+  if (holdingStill) { holdingStill = false; $('breatheBtn').classList.remove('active'); pushPresenceForce(true); }
+  if (holdingPulse && !pointer) { holdingPulse = false; $('pulseBtn').classList.remove('active'); pushPresenceForce(true); releasePulse((performance.now() - pulseStartMs) / 1000); }
+});
+
+$('waveForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const txt = $('waveText').value.trim();
+  if (!txt) return;
+  $('waveText').value = '';
+  snap = await api('/api/wave', { text: txt, emit_immediately: true });
+  syncUI(); drawFrame();
+});
+$('embodyBtn').addEventListener('click', async () => { snap = await api('/api/embody', {}); syncUI(); drawFrame(); });
+$('openSlider').addEventListener('input', (e) => { $('openVal').textContent = Number(e.target.value).toFixed(2); api('/api/settings', { human_openness: Number(e.target.value) }).then((s) => { snap = s; }); });
+$('tensionSlider').addEventListener('input', (e) => { $('tensionVal').textContent = Number(e.target.value).toFixed(2); api('/api/tension', { tension: Number(e.target.value) }).then((s) => { snap = s; drawFrame(); }); });
+
+document.querySelectorAll('#lensSeg button').forEach((b) => b.addEventListener('click', () => { lensMode = b.dataset.lens; if (lensMode !== 'horizon') customFocusSeat = null; syncUI(); drawFrame(); }));
+document.querySelectorAll('#backendSeg button').forEach((b) => b.addEventListener('click', async () => { snap = await api('/api/reset', { backend: b.dataset.backend }); syncUI(); drawFrame(); }));
+document.querySelectorAll('#clockSeg button').forEach((b) => b.addEventListener('click', async () => { snap = await api('/api/clock', { clock_mode: b.dataset.clock }); syncUI(); }));
+document.querySelectorAll('#nSeg button').forEach((b) => b.addEventListener('click', async () => { snap = await api('/api/reset', { n_agents: Number(b.dataset.n) }); syncUI(); drawFrame(); }));
+$('stepOnceBtn').addEventListener('click', async () => { snap = await api('/api/step', {}); syncUI(); drawFrame(); });
+$('watchBtn').addEventListener('click', async () => { snap = await api('/api/seat', { human_seat: snap && snap.human_seat === null ? 'A' : null }); syncUI(); drawFrame(); });
+$('soundBtn').addEventListener('click', () => { soundOn = !soundOn; $('soundBtn').textContent = soundOn ? 'Sound On' : 'Sound Off'; $('soundBtn').classList.toggle('active', soundOn); if (soundOn) ensureAudio(); });
+$('themeBtn').addEventListener('click', () => { document.documentElement.classList.toggle('dark'); syncThemeBtn(); drawFrame(); if (drawerOpen) { drawGateTimeline(); drawMirrorPolar(); } });
+$('selvesBtn').addEventListener('click', () => { drawerOpen = !drawerOpen; $('selvesDrawer').classList.toggle('open', drawerOpen); $('selvesBtn').classList.toggle('active', drawerOpen); setTimeout(() => { resize(); drawFrame(); syncUI(); }, 30); });
+$('resetBtn').addEventListener('click', async () => { snap = await api('/api/reset', {}); syncUI(); drawFrame(); });
+$('birthToggleBtn').addEventListener('click', async () => { allowBirth = !allowBirth; $('birthToggleBtn').textContent = `Gradual Birth: ${allowBirth ? 'ON' : 'OFF'}`; snap = await api('/api/settings', { allow_birth: allowBirth }); });
+$('onlineBtn').addEventListener('click', async () => { snap = await api('/api/settings', { online_learn: !(snap && snap.online_learn) }); syncUI(); });
+$('shiftBtn').addEventListener('click', async () => { snap = await api('/api/shift', { shift_type: 'auto' }); $('rlStatus').textContent = `Shift applied: ${snap.shift_applied || 'auto'}`; syncUI(); drawFrame(); });
+
+$('trainBtn').addEventListener('click', async () => {
+  $('trainBtn').disabled = true; $('rlStatus').textContent = 'Training symmetric BPTT PPO self-play (1024 steps)…';
   try {
-    const res = await api('/api/train', { steps: 2048, mode: 'self_play' });
-    applyState(res);
-    const fm = res.train_summary?.final_metrics || {};
-    $('rlStatus').textContent = `Done: vit=${fm.mean_true_return ?? 0}, unlocks=${fm.core_unlocks ?? 0}, births=${fm.births ?? 0}, dE=${fm.max_conservation_err ?? 0}`;
-  } catch (e) { $('rlStatus').textContent = `Error: ${e.message}`; }
+    snap = await api('/api/train', { steps: 1024, mode: 'self_play' });
+    const fm = (snap.train_summary && snap.train_summary.final_metrics) || {};
+    $('rlStatus').textContent = `Done: vit=${fm.mean_true_return ?? 0} | medAbs=${fm.medium_absorbed ?? 0} | birth=${fm.births ?? 0} | dE=${Number(fm.max_conservation_err || 0).toExponential(1)}`;
+    syncUI(); drawFrame();
+  } finally { $('trainBtn').disabled = false; }
 });
 $('evalBtn').addEventListener('click', async () => {
-  $('rlStatus').textContent = 'Running 7-suite conserved evaluation…';
+  $('evalBtn').disabled = true; $('rlStatus').textContent = 'Running 7-suite conserved-continuum eval…';
   try {
-    const rep = await api('/api/eval', { episodes: 3 });
-    const bk = Object.keys(rep.backends || {})[0];
-    const suites = rep.backends?.[bk] || {};
-    const rows = Object.entries(suites).map(([k, v]) => `<tr><td>${k}</td><td>${Object.entries(v).slice(0, 4).map(([mk, mv]) => `${mk}=${mv}`).join(' · ')}</td></tr>`).join('');
-    $('evalOut').innerHTML = `<table class="eval-table"><thead><tr><th>Suite</th><th>Metrics</th></tr></thead><tbody>${rows}</tbody></table>`;
-    $('rlStatus').textContent = `Evaluated ${rep.checkpoint}`;
-  } catch (e) { $('rlStatus').textContent = `Error: ${e.message}`; }
+    const rep = await api('/api/eval', { episodes: 2 });
+    const b = Object.keys(rep.backends || {})[0];
+    const s = rep.backends[b];
+    $('rlStatus').textContent = `${b}: N2 vit=${s.pair_self_play.true_return} · N3 vit=${s.triad_self_play.true_return} · decP0=${s.deceptive_peer_gate.peer0_gate} · dE=${Number(s.pair_self_play.conservation_err).toExponential(1)}`;
+  } finally { $('evalBtn').disabled = false; }
 });
 
-async function refreshLogs() {
+// Live Poll + Smooth Render Loop
+let pollBusy = false;
+async function pollState() {
+  if (pollBusy) return;
+  pollBusy = true;
   try {
-    const res = await api(`/api/logs?n=24&filter=${encodeURIComponent($('logFilter').value)}`);
-    $('logBox').textContent = (res.events || []).map((e) => JSON.stringify(e)).join('\n') || 'No matching events yet.';
-  } catch {}
+    snap = await api('/api/state');
+    syncUI();
+  } catch (_) {}
+  finally { pollBusy = false; }
 }
-$('refreshLogsBtn').addEventListener('click', refreshLogs);
-$('logFilter').addEventListener('change', refreshLogs);
+function renderLoop() {
+  requestAnimationFrame(renderLoop);
+  drawFrame();
+}
 
-async function poll() {
-  try {
-    const s = await api('/api/state');
-    applyState(s);
-  } catch {}
-  setTimeout(poll, 200);
-}
-poll();
+resize();
+pollState().then(() => drawFrame());
+setInterval(pollState, 160);
+requestAnimationFrame(renderLoop);
 </script>
 </body>
 </html>

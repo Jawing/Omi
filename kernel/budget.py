@@ -1,4 +1,4 @@
-"""Strictly conserved vitality ledger per presence (zero magic recovery, real dissolution & division)."""
+"""Strictly conserved vitality ledger per presence (zero magic recovery, local medium return & gradual budding)."""
 
 from __future__ import annotations
 
@@ -12,23 +12,23 @@ class EnergyBudget:
     """Conserved metabolic energy store for a single presence.
 
     Every joule spent on basal metabolism, openness, motion, or collision is returned verbatim as
-    ``to_ambient`` (so the world credits ``ambient_energy`` by the exact same amount). Every joule
-    spent radiating a wave is returned verbatim as ``to_wave`` (entering the emitted ``WaveEvent``).
+    ``to_ambient`` (deposited directly into local ``m(x,y)``). Every joule spent radiating a wave
+    is returned verbatim as ``to_wave`` (entering the 2D wave PDE + relational ``SharedField``).
     There is zero energy creation from thin air and zero artificial immortality clamp.
     """
 
-    max_energy: float = 1.60
-    energy_init: float = 0.78
-    energy_dissolve: float = 0.10
-    energy_divide: float = 1.32
-    energy_birth: float = 0.54
-    basal_decay: float = 0.0085
-    move_cost: float = 0.012
-    listen_cost: float = 0.006
-    contact_cost: float = 0.045
-    emit_cost_min: float = 0.018
-    emit_cost_max: float = 0.068
-    energy: float = 0.78
+    max_energy: float = 1.25
+    energy_init: float = 0.66
+    energy_dissolve: float = 0.06
+    energy_divide: float = 1.06
+    energy_birth: float = 0.44
+    basal_decay: float = 0.0065
+    move_cost: float = 0.0075
+    listen_cost: float = 0.0040
+    contact_cost: float = 0.040
+    emit_cost_min: float = 0.014
+    emit_cost_max: float = 0.050
+    energy: float = 0.66
     alive: bool = True
 
     @classmethod
@@ -85,7 +85,7 @@ class EnergyBudget:
         contact: bool = False,
         tension: float = 0.45,
     ) -> float:
-        """Compute exact non-wave metabolic dissipation (to return into ambient field)."""
+        """Compute exact non-wave metabolic dissipation (to deposit locally into m(x,y))."""
         if not self.alive or self.energy <= 0.0:
             return 0.0
         spd = max(0.0, min(1.0, float(speed)))
@@ -99,7 +99,7 @@ class EnergyBudget:
         return float(min(self.energy, max(0.0, raw)))
 
     def absorb(self, delta: float) -> tuple[float, float]:
-        """Apply ``delta`` energy strictly bounded by ``[0, max_energy]``; return ``(applied, overflow_to_ambient)``."""
+        """Apply ``delta`` energy strictly bounded by ``[0, max_energy]``; return ``(applied, overflow_to_medium)``."""
         if not self.alive:
             return 0.0, max(0.0, float(delta))
         before = self.energy

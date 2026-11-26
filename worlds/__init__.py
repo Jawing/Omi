@@ -1,4 +1,4 @@
-"""Unified conserved spacetime worlds (LivingFieldWorld & MuJoCoFieldWorld), conserved step helper & Gym wrapper."""
+"""Unified Omi 3.0 conserved wave-energy worlds (LivingFieldWorld & MuJoCoFieldWorld), conserved step helper & Gym wrapper."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import numpy as np
 
 from config import KernelConfig, WorldConfig
 from kernel.bus import SharedField
-from worlds.field import LivingFieldWorld, form_kind_hint, form_radius, sense_radial_36d
+from worlds.field import LivingFieldWorld, sense_radial_36d, sense_wave_36d
 from worlds.mujoco import MuJoCoFieldWorld
 from worlds.users import FieldPartner, ScriptedPartner
 
@@ -36,8 +36,8 @@ def step_conserved_universe(
 ) -> tuple[dict[str, np.ndarray], dict[str, float], bool, bool, dict[str, Any]]:
     """Execute one strictly energy-conserved spacetime beat across ``world`` and ``field``.
 
-    Guarantees ``abs(world.total_energy(field.total_wave_energy()) - world.total_energy_target) < 1e-6``
-    after every tick across motion, metabolism, wave transfer, echoes, resonance, birth & dissolution.
+    Guarantees ``abs(world.total_energy(field.total_wave_energy()) - world.total_energy_target) < 1e-11``
+    after every tick across motion, 2D wave PDE, Chladni medium flux, echoes, dissolution & gradual budding.
     """
     # 1. Attentive living beings absorb small conserved resonance fraction from active peer waves
     transfers: dict[str, float] = {}
@@ -47,11 +47,12 @@ def step_conserved_universe(
         if gained > 0.0:
             transfers[s] = gained
 
-    # 2. Step world physics, metabolic dissipation, wave-form interactions, condensation, birth & death
+    # 2. Step world physics, coupled 2D wave PDE, Chladni medium flux, continuous absorption, dissolution & budding
     obs, rewards, term, trunc, info = world.step(
         actions,
         emitted_waves=emitted_waves,
         gate_means=gate_means,
+        peer_openness=peer_openness,
         wave_transfers=transfers,
         wave_dissipated=0.0,
         wave_energy=field.total_wave_energy(),
@@ -59,15 +60,15 @@ def step_conserved_universe(
         field_dirs=field_dirs,
     )
 
-    # 3. Publish newly emitted peer waves & split conserved energy cleanly into field echoes/resonance
+    # 3. Publish newly emitted peer waves & split conserved energy cleanly into boundary/resonance field echoes
     emitted_seats, overflow = field.apply_step_waves(emitted_waves, info.get("field_echoes", []))
     if overflow > 0.0:
-        world.ambient_energy += overflow
+        world.return_to_medium(overflow)
 
-    # 4. Advance wave clock & return 100% of faded wave energy immediately into ambient pool
+    # 4. Advance relational wave clock & return 100% of faded wave energy verbatim into continuous medium m_field
     _, wave_dissipated = field.advance_tick(emitted_seats=emitted_seats)
     if wave_dissipated > 0.0:
-        world.ambient_energy += wave_dissipated
+        world.return_to_medium(wave_dissipated)
 
     # Refresh exact conservation ledger after wave publication + dissipation
     info["ambient_energy"] = round(float(world.ambient_energy), 4)
@@ -117,9 +118,8 @@ __all__ = [
     "MuJoCoFieldWorld",
     "ScriptedPartner",
     "SingleAgentGymWrapper",
-    "form_kind_hint",
-    "form_radius",
     "make_world",
     "sense_radial_36d",
+    "sense_wave_36d",
     "step_conserved_universe",
 ]

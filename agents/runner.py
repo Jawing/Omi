@@ -1,4 +1,4 @@
-"""Omi 2.0 Living Presence LiveRoom: presence-bound time, strict E_total conservation & thermodynamic birth/death."""
+"""Omi 3.0 ("O") Living Presence LiveRoom: presence-bound time, 2D wave PDE + Chladni medium conservation & gradual budding."""
 
 from __future__ import annotations
 
@@ -39,10 +39,10 @@ class LiveRoom:
       completely (``dt = 0``) whenever there is no user input — zero AFK ghosting, zero idle energy drain.
       Moving, dragging, radiating a wave, or holding stillness/breath (Shift) flows living time smoothly.
     - **Exact Energy Conservation:** every tick executes ``step_conserved_universe`` so
-      ``beings + forms + waves + ambient == E_total`` holds to floating-point precision across motion,
-      metabolism, waves, echolocation, sympathetic resonance, dissolution, and birth.
-    - **Lineage Birth & Death:** thriving Omis divide or co-birth into dormant seats, passing conserved energy
-      and subtly varied blended weights; depleted beings dissolve cleanly back into glowing open forms.
+      ``beings + waves + sum(m_field) == E_total`` holds to ``< 1e-12`` across motion, 2D wave PDE,
+      Chladni gathering, boundary reflections, gradual dissolution, and gradual local budding.
+    - **Lineage Birth & Death:** thriving Omis swell gradually and bud (mitosis / co-birth) beside themselves,
+      passing conserved energy and subtly varied blended weights; depleted beings dissolve softly right into local warmth.
     """
 
     def __init__(
@@ -697,7 +697,7 @@ class LiveRoom:
             can_reembody = bool(
                 self.human_seat is not None
                 and not h_alive
-                and self.world.ambient_energy >= float(self.kernel_cfg.energy_birth)
+                and self.world.ambient_energy >= float(self.kernel_cfg.energy_birth) + 0.04
             )
             return {
                 "tick": self.field.tick,

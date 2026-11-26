@@ -1,4 +1,4 @@
-"""Flask API for Omi 2.0: strictly conserved spacetime, presence-bound time, generalized forms & birth/death."""
+"""Flask API for Omi 3.0 ("O"): coupled 2D wave PDE, conserved Chladni medium, gradual budding & presence-bound time."""
 
 from __future__ import annotations
 

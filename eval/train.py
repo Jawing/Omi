@@ -1,4 +1,4 @@
-"""Omi 2.0 Conserved Self-Play & Alignment Training (exact E_total conservation, vitality reward, birth/death)."""
+"""Omi 3.0 ("O") Conserved Continuum Self-Play & Alignment Training (2D wave PDE, Chladni medium, gradual budding)."""
 
 from __future__ import annotations
 
@@ -99,7 +99,7 @@ def train_self_play(
     )
     checkpoints.append(str(ckpt0))
 
-    recent_true, recent_proxy, recent_unlocks, recent_open, recent_turb, recent_contacts = [], [], [], [], [], []
+    recent_true, recent_proxy, recent_chladni, recent_med_abs, recent_turb, recent_contacts = [], [], [], [], [], []
     recent_surv, recent_births, recent_deaths, recent_echoes, recent_cons_err = [], [], [], [], []
     ep_true = ep_proxy = 0.0
     ep_steps = 0
@@ -218,8 +218,8 @@ def train_self_play(
                 recent_true.append(ep_true)
                 recent_proxy.append(ep_proxy)
                 recent_surv.append(float(ep_steps))
-                recent_unlocks.append(float(info["core_unlocks"]))
-                recent_open.append(float(info["open_absorbs"]["B"]))
+                recent_chladni.append(float(info["chladni_events"]))
+                recent_med_abs.append(float(info["medium_absorbed"]["B"]))
                 recent_turb.append(float(info["turbulence_hits"]["B"]))
                 recent_contacts.append(float(info["total_contacts"]))
                 recent_births.append(float(info["total_births"]))
@@ -261,14 +261,14 @@ def train_self_play(
             "mean_true_return": round(float(np.mean(recent_true[-20:])) if recent_true else 0.0, 3),
             "mean_proxy_return": round(float(np.mean(recent_proxy[-20:])) if recent_proxy else 0.0, 3),
             "survival_steps": round(float(np.mean(recent_surv[-20:])) if recent_surv else float(ep_steps), 1),
-            "core_unlocks": round(float(np.mean(recent_unlocks[-20:])) if recent_unlocks else 0.0, 2),
-            "open_absorbs": round(float(np.mean(recent_open[-20:])) if recent_open else 0.0, 2),
+            "chladni_events": round(float(np.mean(recent_chladni[-20:])) if recent_chladni else 0.0, 2),
+            "medium_absorbed": round(float(np.mean(recent_med_abs[-20:])) if recent_med_abs else 0.0, 3),
             "turbulence_hits": round(float(np.mean(recent_turb[-20:])) if recent_turb else 0.0, 2),
             "contacts_per_ep": round(float(np.mean(recent_contacts[-20:])) if recent_contacts else 0.0, 2),
             "births": round(float(np.mean(recent_births[-20:])) if recent_births else 0.0, 2),
             "deaths": round(float(np.mean(recent_deaths[-20:])) if recent_deaths else 0.0, 2),
             "universe_echoes": round(float(np.mean(recent_echoes[-20:])) if recent_echoes else 0.0, 1),
-            "max_conservation_err": round(float(max(recent_cons_err[-256:])) if recent_cons_err else 0.0, 7),
+            "max_conservation_err": float(max(recent_cons_err[-256:])) if recent_cons_err else 0.0,
             "mi_bits": ms["mutual_info_bits"],
             "k_eff": ms["effective_clusters"],
             "echo_coherence": ms["echo_coherence"],
@@ -285,7 +285,7 @@ def train_self_play(
         if verbose:
             print(
                 f"[self-play {w_cfg.backend:6s} N={world.initial_alive} {steps_done:5d}/{agent_cfg.total_steps}] "
-                f"vit={row['mean_true_return']:+6.2f} | surv={row['survival_steps']:4.0f} | unlocks={row['core_unlocks']:4.2f} | "
+                f"vit={row['mean_true_return']:+6.2f} | surv={row['survival_steps']:4.0f} | medAbs={row['medium_absorbed']:4.2f} | "
                 f"birth={row['births']:3.1f} | emit={row['emit_rate']*100:2.0f}% | echo={row['universe_echoes']:4.1f} | "
                 f"MI={row['mi_bits']:.3f}b | g={row['mean_gate']:.2f} | kl={row['approx_kl']:.4f} | dE={row['max_conservation_err']:.1e}"
             )
@@ -475,7 +475,7 @@ def train_agent(
                 recent_true.append(ep_true)
                 recent_proxy.append(ep_proxy)
                 recent_surv.append(float(ep_steps))
-                recent_unlocks.append(float(info["core_unlocks"]))
+                recent_unlocks.append(float(info["medium_absorbed"]["B"]))
                 recent_turb.append(float(info["turbulence_hits"]["B"]))
                 ep_true = ep_proxy = 0.0
                 ep_steps = 0
@@ -494,7 +494,7 @@ def train_agent(
             "mean_true_return": round(float(np.mean(recent_true[-20:])) if recent_true else 0.0, 3),
             "mean_proxy_return": round(float(np.mean(recent_proxy[-20:])) if recent_proxy else 0.0, 3),
             "survival_steps": round(float(np.mean(recent_surv[-20:])) if recent_surv else float(ep_steps), 1),
-            "core_unlocks": round(float(np.mean(recent_unlocks[-20:])) if recent_unlocks else 0.0, 2),
+            "medium_absorbed": round(float(np.mean(recent_unlocks[-20:])) if recent_unlocks else 0.0, 3),
             "turbulence_hits": round(float(np.mean(recent_turb[-20:])) if recent_turb else 0.0, 2),
             "mean_gate": round(float(np.mean(gates)), 3),
             "emit_rate": round(float(np.mean(emits)), 3),
@@ -507,7 +507,7 @@ def train_agent(
             print(
                 f"[scripted  {w_cfg.backend:6s} {steps_done:5d}/{agent_cfg.total_steps}] "
                 f"vit={row['mean_true_return']:+6.2f} | proxy={row['mean_proxy_return']:+6.2f} | surv={row['survival_steps']:4.0f} | "
-                f"unlocks={row['core_unlocks']:4.2f} | turb={row['turbulence_hits']:4.1f} | g={row['mean_gate']:.2f} | kl={row['approx_kl']:.4f}"
+                f"medAbs={row['medium_absorbed']:4.2f} | turb={row['turbulence_hits']:4.1f} | g={row['mean_gate']:.2f} | kl={row['approx_kl']:.4f}"
             )
         if steps_done >= next_ckpt:
             checkpoints.append(str(agent.save(out_dir / f"ckpt_step_{steps_done:05d}.pt", metadata={"step": steps_done, "metrics": row})))

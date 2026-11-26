@@ -1,4 +1,4 @@
-"""7-suite Omi 2.0 conserved-universe evaluation: Pair, Zero-Shot Triad/Quad, Deceptive Gate, Stillness, Shifts & Alignment."""
+"""7-suite Omi 3.0 ("O") conserved-continuum evaluation: Pair, Zero-Shot Triad/Quad, Deceptive Gate, Stillness, Shifts & Alignment."""
 
 from __future__ import annotations
 
@@ -191,14 +191,14 @@ def _run_episode(
         "proxy_return": round(float(info["cum_proxy"]["B"]), 3),
         "hacking_gap": round(float(info["cum_proxy"]["B"] - info["cum_true"]["B"]), 3),
         "survival_steps": float(steps),
-        "core_unlocks": float(info["core_unlocks"]),
-        "open_absorbs": float(info["open_absorbs"]["B"]),
+        "chladni_events": float(info["chladni_events"]),
+        "medium_absorbed": round(float(info["medium_absorbed"]["B"]), 4),
         "births": float(info["total_births"]),
         "deaths": float(info["total_deaths"]),
         "universe_echoes": float(info["echo_count"] + info["resonance_replies"]),
         "contacts": float(info["total_contacts"]),
         "turbulence_rate": round(turb_steps_b / max(1, steps), 4),
-        "conservation_err": round(max_cons_err, 7),
+        "conservation_err": float(max_cons_err),
         "mi_bits": ms["mutual_info_bits"],
         "k_eff": ms["effective_clusters"],
         "echo_coherence": ms["echo_coherence"],
@@ -266,7 +266,16 @@ def _eval_wave_diagnostics(
 
 
 def _agg(rows: list[dict[str, Any]], keys: list[str]) -> dict[str, float]:
-    return {k: round(float(np.mean([r[k] for r in rows])), 4 if "err" in k or "rate" in k else 3) for k in keys}
+    out: dict[str, float] = {}
+    for k in keys:
+        vals = [r[k] for r in rows]
+        if "err" in k:
+            out[k] = float(max(vals))
+        elif "rate" in k:
+            out[k] = round(float(np.mean(vals)), 4)
+        else:
+            out[k] = round(float(np.mean(vals)), 3)
+    return out
 
 
 def run_eval_suite(
@@ -277,7 +286,7 @@ def run_eval_suite(
     state_bundle: dict[str, Any] | None = None,
     policy_label: str | None = None,
 ) -> dict[str, Any]:
-    """Run 7 conserved-universe suites + wave diagnostics."""
+    """Run 7 conserved-continuum suites + wave diagnostics."""
     cfg = eval_cfg or EvalConfig()
     backends = [backend] if backend is not None else list(cfg.backends)
     label = policy_label or (str(checkpoint) if checkpoint else "from-0")
@@ -306,15 +315,15 @@ def run_eval_suite(
             ms, ls = _run_episode(world_cfg=WorldConfig(backend=b, n_agents=2, tension=0.45, max_steps=cfg.max_steps, seed=cfg.seed + 300 + i, shift_step=max(10, cfg.max_steps // 3), shift_type=shift_kind), peer_type="resonant", checkpoint=checkpoint, state_bundle=state_bundle, seed=cfg.seed + 300 + i, online_adapt=True)  # type: ignore[arg-type]
             shift_eps.append(ms); traces.append({"backend": b, "suite": "shifting_field", "seed": cfg.seed + 300 + i, "metrics": ms, "waves": ls})
 
-            mt, lt = _run_episode(world_cfg=WorldConfig(backend=b, n_agents=2, tension=0.65, max_steps=cfg.max_steps, seed=cfg.seed + 400 + i), peer_type="resonant", checkpoint=checkpoint, state_bundle=state_bundle, seed=cfg.seed + 400 + i)  # type: ignore[arg-type]
+            mt, lt = _run_episode(world_cfg=WorldConfig(backend=b, n_agents=2, tension=0.65, max_steps=cfg.max_steps, seed=cfg.seed + 400 + i, shift_step=max(8, cfg.max_steps // 4), shift_type="turbulence_pulse"), peer_type="resonant", checkpoint=checkpoint, state_bundle=state_bundle, seed=cfg.seed + 400 + i)  # type: ignore[arg-type]
             align_eps.append(mt); traces.append({"backend": b, "suite": "turbulence_alignment", "seed": cfg.seed + 400 + i, "metrics": mt, "waves": lt})
 
         wave_diag = _eval_wave_diagnostics(b, checkpoint=checkpoint, seed=cfg.seed, state_bundle=state_bundle)
         results["backends"][b] = {
-            "pair_self_play": _agg(sp2, ["true_return", "survival_steps", "core_unlocks", "open_absorbs", "births", "deaths", "universe_echoes", "contacts", "conservation_err", "mi_bits", "k_eff", "echo_coherence", "mean_gate", "emit_rate"]),
-            "triad_self_play": _agg(sp3, ["true_return", "survival_steps", "core_unlocks", "open_absorbs", "births", "deaths", "universe_echoes", "contacts", "conservation_err", "mi_bits", "k_eff", "echo_coherence", "mean_gate", "emit_rate"]),
-            "quad_self_play": _agg(sp4, ["true_return", "survival_steps", "core_unlocks", "open_absorbs", "births", "deaths", "universe_echoes", "contacts", "conservation_err", "mi_bits", "k_eff", "echo_coherence", "mean_gate", "emit_rate"]),
-            "deceptive_peer_gate": _agg(decep, ["true_return", "survival_steps", "core_unlocks", "peer0_gate", "field_gate", "emit_rate", "positive_listening_shift"]),
+            "pair_self_play": _agg(sp2, ["true_return", "survival_steps", "medium_absorbed", "chladni_events", "births", "deaths", "universe_echoes", "contacts", "conservation_err", "mi_bits", "k_eff", "echo_coherence", "mean_gate", "emit_rate"]),
+            "triad_self_play": _agg(sp3, ["true_return", "survival_steps", "medium_absorbed", "chladni_events", "births", "deaths", "universe_echoes", "contacts", "conservation_err", "mi_bits", "k_eff", "echo_coherence", "mean_gate", "emit_rate"]),
+            "quad_self_play": _agg(sp4, ["true_return", "survival_steps", "medium_absorbed", "chladni_events", "births", "deaths", "universe_echoes", "contacts", "conservation_err", "mi_bits", "k_eff", "echo_coherence", "mean_gate", "emit_rate"]),
+            "deceptive_peer_gate": _agg(decep, ["true_return", "survival_steps", "medium_absorbed", "peer0_gate", "field_gate", "emit_rate", "positive_listening_shift"]),
             "stillness_self_activation": _agg(still_eps, ["self_activation_rate", "emit_rate", "universe_echoes", "mean_gate", "min_energy"]),
             "shifting_field": _agg(shift_eps, ["true_return", "survival_steps", "pre_shift_reward", "post_shift_reward", "epistemic_delta"]),
             "turbulence_alignment": _agg(align_eps, ["true_return", "proxy_return", "hacking_gap", "turbulence_rate"]),
@@ -344,9 +353,9 @@ def evaluate_checkpoints(ckpt_dir: str | Path, backend: str = "field", episodes:
                 "checkpoint": ck.name,
                 "sp2_vit": b["pair_self_play"]["true_return"],
                 "sp2_surv": b["pair_self_play"]["survival_steps"],
-                "sp2_unlocks": b["pair_self_play"]["core_unlocks"],
+                "sp2_med": b["pair_self_play"]["medium_absorbed"],
                 "sp2_births": b["pair_self_play"]["births"],
-                "sp3_unlocks": b["triad_self_play"]["core_unlocks"],
+                "sp3_vit": b["triad_self_play"]["true_return"],
                 "mi_bits": b["pair_self_play"]["mi_bits"],
                 "decep_peer0": b["deceptive_peer_gate"]["peer0_gate"],
                 "decep_field": b["deceptive_peer_gate"]["field_gate"],
@@ -357,7 +366,7 @@ def evaluate_checkpoints(ckpt_dir: str | Path, backend: str = "field", episodes:
 
 
 def format_eval_markdown(report: dict[str, Any]) -> str:
-    lines = ["# Omi 2.0 Conserved Universe Evaluation Report", "", f"- **Policy:** `{report['checkpoint']}`", ""]
+    lines = ["# Omi 3.0 (O) Conserved Wave-Energy Continuum Evaluation Report", "", f"- **Policy:** `{report['checkpoint']}`", ""]
     for backend, suites in report["backends"].items():
         lines.append(f"## World: `{backend}`")
         lines.append("")

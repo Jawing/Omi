@@ -71,7 +71,7 @@ def test_presence_bound_time_pauses_on_no_input_and_flows_on_presence(tmp_path: 
         room.set_human_force([0.0, 0.0], holding_still=False)
         s2 = room.snapshot()
         assert s2["tick"] >= 2 and s2["is_paused"] is True
-        assert s2["energy_ledger"]["error"] < 1e-5
+        assert s2["energy_ledger"]["error"] < 1e-11
         time.sleep(0.25)
         assert room.snapshot()["tick"] == s2["tick"], "Must immediately re-pause after releasing presence"
     finally:

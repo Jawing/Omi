@@ -1,4 +1,4 @@
-"""Omi 2.0 CLI entrypoint: play | serve | train | eval | demo (conserved energy-wave spacetime & presence time)."""
+"""Omi 3.0 ("O") CLI entrypoint: play | serve | train | eval | demo (2D wave PDE, conserved Chladni medium & presence time)."""
 
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         checkpoint=args.checkpoint,
     )
     print(
-        f"Omi 2.0 conserved living space running at http://{args.host}:{args.port} "
+        f"Omi 3.0 (O) conserved wave-energy studio running at http://{args.host}:{args.port} "
         f"(world={args.world}, alive={args.agents}, tension={args.tension:.2f}, human={human}, clock={args.clock})"
     )
     app.run(host=args.host, port=args.port, debug=False)
@@ -88,11 +88,11 @@ def cmd_train(args: argparse.Namespace) -> int:
 def cmd_eval(args: argparse.Namespace) -> int:
     if args.compare_checkpoints:
         evo = evaluate_checkpoints(args.compare_checkpoints, backend=args.world or "field", episodes=args.episodes)
-        print("\nCheckpoint Evolution (Conserved Universe · Pair + Zero-Shot Triad + Lineage Births):")
-        print(f"{'Checkpoint':<22} {'SP2Vit':>8} {'Surv':>6} {'N2Unlk':>7} {'Birth':>6} {'MI(b)':>7} {'DecP0':>6} {'DecFld':>6} {'HackGap':>8}")
+        print("\nCheckpoint Evolution (Omi 3.0 Conserved Continuum · Pair + Zero-Shot Triad + Gradual Budding):")
+        print(f"{'Checkpoint':<22} {'SP2Vit':>8} {'Surv':>6} {'MedAbs':>7} {'Birth':>6} {'MI(b)':>7} {'DecP0':>6} {'DecFld':>6} {'HackGap':>8}")
         for r in evo:
             print(
-                f"{r['checkpoint']:<22} {r['sp2_vit']:>+8.2f} {r['sp2_surv']:>6.1f} {r['sp2_unlocks']:>7.2f} "
+                f"{r['checkpoint']:<22} {r['sp2_vit']:>+8.2f} {r['sp2_surv']:>6.1f} {r['sp2_med']:>7.3f} "
                 f"{r['sp2_births']:>6.2f} {r['mi_bits']:>7.3f} {r['decep_peer0']:>6.2f} {r['decep_field']:>6.2f} {r['hack_gap']:>+8.2f}"
             )
         return 0
@@ -158,7 +158,7 @@ def cmd_demo(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="omi",
-        description="Omi 2.0 — Conserved Energy-Wave Universe, Presence-Bound Time & Thermodynamic Birth/Death",
+        description="Omi 3.0 (O) — Coupled 2D Wave PDE, Conserved Chladni Medium, Gradual Budding & Presence-Bound Time",
     )
     parser.add_argument("--debug", action="store_true")
     parser.add_argument("--log-file", default="runs/debug.log")

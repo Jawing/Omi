@@ -1,4 +1,4 @@
-"""Minimal conserved-spacetime terminal room for Omi 2.0 (move, wave, stillness, birth/death & conservation)."""
+"""Minimal conserved-continuum terminal room for Omi 3.0 ("O") (move, wave, stillness, budding/dissolution & conservation)."""
 
 from __future__ import annotations
 
@@ -33,13 +33,13 @@ def _render(snap: dict[str, Any]) -> None:
     if hs and hs in snap["views"]:
         v = snap["views"][hs]
         if not v.get("alive", True):
-            print(f"\nDissolved ({hs}) · ambient E={snap.get('ambient_energy', 0.0):.2f} (type 'embody' when ready)")
+            print(f"\nDissolved ({hs}) · medium E={snap.get('ambient_energy', 0.0):.2f} (type 'embody' to condense at warmest peak)")
         else:
             peers_s = ", ".join(f"{k}@({p['pos'][0]:+.2f},{p['pos'][1]:+.2f})" for k, p in v["peers"].items()) or "none in horizon"
-            cues_s = f" | excited_rim={len(v['horizon_cues'])}" if v.get("horizon_cues") else ""
+            wd = v.get("warm_dir", [0.0, 0.0])
             print(
                 f"\nYour Horizon ({hs}, r={v['sense_radius']:.2f}) | pos=({v['self_pos'][0]:+.2f},{v['self_pos'][1]:+.2f}) | "
-                f"peers=[{peers_s}] | forms={len(v['forms'])}{cues_s}"
+                f"peers=[{peers_s}] | warm_dir=({wd[0]:+.2f},{wd[1]:+.2f})"
             )
     else:
         print("\n" + snap["ansi"])
@@ -50,8 +50,8 @@ def _render(snap: dict[str, Any]) -> None:
     m = snap["mirror"]
     print(
         f"t={snap['tick']} [{snap['clock_mode']}{'/paused' if snap.get('is_paused') else ''}] | "
-        f"E_tot={led.get('total', 0.0):.2f} (beings={led.get('beings', 0.0):.2f} forms={led.get('forms', 0.0):.2f} "
-        f"waves={led.get('waves', 0.0):.2f} amb={led.get('ambient', 0.0):.2f}) | "
+        f"E_tot={led.get('total', 0.0):.2f} (beings={led.get('beings', 0.0):.2f} "
+        f"waves={led.get('waves', 0.0):.3f} medium={led.get('medium', 0.0):.2f} dE={led.get('error', 0.0):.1e}) | "
         f"Seat={hs or 'Watch'} (E={snap['human_energy']:.2f} open={snap['human_openness']:.2f}) | "
         f"MI={m['mutual_info_bits']:.3f}b Echo={m['echo_coherence']:+.2f}"
     )
@@ -62,7 +62,7 @@ def _render(snap: dict[str, Any]) -> None:
 
 
 def run_cli_room(room: LiveRoom) -> int:
-    print("Omi 2.0 — Conserved Energy-Wave Universe · Presence-Bound Time · Birth & Death")
+    print("Omi 3.0 (O) — Coupled 2D Wave PDE · Conserved Chladni Medium · Presence-Bound Time")
     print("Move: w/a/s/d/x [text] | wave <deg> <amp> | embody | tension <0..1> | open <0..1> | seat A/B/C/D/none | version B <...> | mirror | q")
     _render(room.snapshot())
 

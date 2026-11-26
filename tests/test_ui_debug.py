@@ -24,8 +24,10 @@ def test_flask_api_end_to_end(tmp_path: Path) -> None:
     st = client.get("/api/state").get_json()
     assert st["n_agents"] == 2 and st["human_seat"] == "A"
     assert st["clock_mode"] == "presence" and st["is_paused"] is True
-    assert st["energy_ledger"]["error"] < 1e-5
+    assert st["energy_ledger"]["error"] < 1e-11
     assert len(st["raw_obs"]["B"]) == 36
+    surf = st["views"]["truth"]["surface"]
+    assert surf["n"] == 32 and len(surf["u"]) == 1024 and len(surf["m"]) == 1024
 
     # Presence force + holding_still + wave sculpting + text-to-wave
     r_f = client.post("/api/force", json={"force": [0.5, -0.4], "holding_still": True}).get_json()
@@ -33,7 +35,7 @@ def test_flask_api_end_to_end(tmp_path: Path) -> None:
     client.post("/api/force", json={"force": [0.0, 0.0], "holding_still": False})
 
     st_w = client.post("/api/wave", json={"amp": 0.72, "wave": [0.8, 0.6, 0.2, 0.0], "emit_immediately": True}).get_json()
-    assert st_w["tick"] >= 1 and st_w["energy_ledger"]["error"] < 1e-5
+    assert st_w["tick"] >= 1 and st_w["energy_ledger"]["error"] < 1e-11
     st_t = client.post("/api/wave", json={"text": "open presence", "emit_immediately": True}).get_json()
     assert st_t["tick"] > st_w["tick"]
 

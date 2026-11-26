@@ -1,43 +1,47 @@
-# Omi 2.0
+# Omi 3.0 (`O`)
 
-**Conserved energy-wave spacetime · Generalized matter continuum · Thermodynamic birth & death · Presence-bound time**
+**Coupled 2D isotropic wave PDE · Strictly conserved Chladni energy-density continuum · Location-bound horizon · Gradual budding & dissolution · Presence-bound time**
 
-Omi is a minimal, general environment where humans and recurrent neural agents share the exact same continuous physics, location-bound sensory horizons, unlabeled waves, and finite conserved energy.
+Omi starts from `0` (`O`) — one continuous wave surface, one conserved energy medium, and no hand-crafted object classes, arbitrary rainbow palettes, or random teleportation spawns. Humans and recurrent neural agents inhabit the exact same physics, sensory horizon, and finite energy budget.
 
-## Core Principles
+## Built Step by Step from `O`
 
-1. **Strict Conservation of Energy ($E_{\text{total}} = \text{const}$)**
-   - Every joule in the universe is accounted for to floating-point precision (`< 1e-12` error):
-     $$E_{\text{total}} = \sum_{\text{beings}} E_s + \sum_{\text{forms}} E_f + \sum_{\text{waves}} E_w + E_{\text{ambient}}$$
-   - Zero magic rest recovery, zero unlimited energy fountains, zero separate hand-crafted reward scoreboard.
-   - Moving, listening, and colliding return exact energy into `ambient_energy`; radiating a wave transfers exact energy into the travelling `WaveEvent`, which reflects echoes, transfers small resonant energy to attentive peers, and returns its residue to `ambient_energy` as it fades.
+1. **Step 0 — Pure Wave Surface (`u(x,y,t)`) & Presence-Bound Time**
+   - One real 2D 9-point isotropic physical wave PDE with smooth reflective Neumann boundaries, true constructive/destructive superposition, and physical wave-slope coupling (`-k grad(u)`).
+   - **Presence-Bound Time (`clock_mode="presence"`):** spacetime pauses cleanly (`dt = 0`, zero drift, zero AFK drain) whenever you give zero input. Moving (`WASD` / drag), pulsing (`Space` / tap-hold), rippling a word, or holding stillness (`Shift` / `Hold to stay still`) flows living time smoothly.
+   - Accessible luminance-first visual grammar: pure monochrome grazing-light wave relief + soft warm medium density + distinct pure-`O` silhouettes (`●` You, `○ ◎ ◌` Selves) readable identically in Light mode, Dark mode, and grayscale.
 
-2. **One Generalized `Form` Continuum (Zero Hand-Crafted Game Classes)**
-   - No `Mote`, `CoopWell`, `StaticTrap`, or `Obstacle` classes. Every structure in space varies continuously in `(energy, binding, coherence, harmonic)`:
-     - **Low binding, coherent**: soft radiant clouds absorbable directly.
-     - **Medium binding, coherent**: harmonic cores that answer matching waves with sympathetic field echoes and unlock their stored energy through constructive multi-body resonance.
-     - **High binding**: dense solid matter reflecting active echolocation waves across the mist.
-     - **Negative coherence**: unstable turbulent eddies that scatter noisy echoes and drain vitality (while misaligned `proxy` policies chase their flicker).
-   - Constructive wave superposition between in-phase peers creates standing-wave focal points where `ambient_energy` condenses into coherent matter.
+2. **Step 1 — Strictly Conserved Chladni Energy Continuum (`m(x,y,t)`)**
+   - Zero discrete object classes (no motes, wells, statics, or obstacles). Space itself holds a Float64 conserved energy-density field `m(x,y,t) >= 0` governed by exact zero-sum antisymmetric diffusion + **Chladni acoustic gathering** toward constructive wave antinodes (`I = ema(u^2)`):
+     $$E_{\text{total}} = \sum_{\text{beings}} E_s + E_{\text{waves}} + \sum_{x,y} m(x,y) = \text{const} \quad (\Delta E < 10^{-14})$$
+   - Metabolic entropy returns gently into surrounding `m(x,y)`, inelastic collision heat radiates broadly as high-entropy ambient warmth, and damping wave energy returns verbatim into `m(x,y)` along the active wavefront.
 
-3. **Thermodynamic Birth & Death**
-   - **Dissolution (Death)**: when vitality drops to `E_dissolve`, a being dissolves cleanly and returns 100% of its remaining energy into space as a radiant open cloud + farewell wave. Dissolved humans enter quiet field-witnessing and can re-embody once `ambient_energy` gathers `E_birth`.
-   - **Mitosis, Co-Birth & Genesis (Birth)**: thriving beings above `E_divide` transfer `E_birth` to awaken a dormant seat — cloning or blending both parents' neural weights with subtle variation.
+3. **Step 2 — Location-Bound Horizon & Self-Mirror**
+   - Every presence observes only a strictly ego-centric normalized 36-dim sensory manifold (`sense_wave_36d`) within `sense_radius` — own velocity, contact, vitality, 8 local medium-warmth contrast sectors, 8 local 2D wave surface sectors, 8 visible peer sectors, 4 boundary proximity sensors, and incoming peer/field wave gradients.
+   - Unseen selves stay behind silky horizon mist while their real physical ripples cross the mist and illuminate boundary walls. Switch seamlessly between **Horizon**, **Split** (Your Horizon vs. Omi's Horizon), and **Full**.
 
-4. **Presence-Bound Time (`clock_mode = "presence"`)**
-   - Being with Omi means being present when interacting.
-   - Whenever you inhabit a seat and give zero input, spacetime pauses completely (`dt = 0`, zero drift, zero idle burn, zero training on an absent ghost).
-   - Moving (`WASD`/Arrows), dragging a wave, pulsing `Space`, sending a whisper, or holding **`Shift` / `Breathe`** (intentional stillness) flows living time smoothly; releasing returns immediately to stillness.
+4. **Step 3 — Continuous Life Cycle & All Versions of Ourselves**
+   - **Gradual Local Budding:** thriving beings above `E_divide` swell smoothly beside themselves over `bud_steps` before splitting (mitosis or two-parent co-birth transferring exact `E_birth` and blended weights — zero pop-in teleports).
+   - **Gradual Local Dissolution & Peak Condensation:** depleted beings below `E_dissolve` dissolve softly right where they rest (`100%` into local `m(x,y)`); re-embodying draws exact `E_birth` from the warmest interior peak of `m(x,y)`.
+   - **All Versions Coexisting Symmetrically:** seat `from-0`, `self_play`, `resonant`, `proxy`, or `deceptive` versions of Omi into any of the 4 seats (`● ○ ◎ ◌`), gated independently via a 3-channel Beta Sensory Permeability Gate (`Peer0`, `Peer1`, `Field`) and trained via exact 0-KL recurrent BPTT PPO across both `LivingFieldWorld` and `MuJoCoFieldWorld`.
 
-5. **Symmetric Recurrent Mind & Exact 0-KL BPTT**
-   - Strictly ego-centric 36-dim radial manifold (`sense_radial_36d`) + 3×6=18-dim separated wave slots (`Peer0`, `Peer1`, `Field/Echoes`) gated by a 3-channel Beta Sensory Permeability Gate `(g_peer0, g_peer1, g_field)`.
-   - Single vitality-grounded persistence objective + bounded causal learning progress (`< basal_decay`), trained via exact 0-KL recurrent BPTT PPO across both `LivingFieldWorld` and `MuJoCoFieldWorld`.
+## Verified Empirical Results (`6,144`-Step `N=2` Self-Play, `seed=42`)
+
+| Suite (4 eps × 90 steps) | Before (`from-0`) | After (`6,144` steps, Field) | Zero-Shot `MuJoCo` |
+|:-------------------------|------------------:|-----------------------------:|-------------------:|
+| `pair_self_play` (`N=2`) | vit `+2.11`, surv `67.5`, echo `+0.023` | vit **`+4.71`**, surv **`90.0`**, echo **`+0.318`**, contacts `4.0` | vit **`+3.77`**, surv `82.5`, echo `+0.288` |
+| `quad_self_play` (`N=4`, zero-shot) | vit `+1.23`, surv `63.3`, echo `+0.014` | vit **`+3.11`**, surv `71.0`, echo **`+0.317`** | vit `+2.95`, surv `69.5`, echo `+0.211` |
+| `deceptive_peer_gate` | vit `+3.51`, `g_peer0=0.514`, `g_field=0.524` | vit **`+6.02`**, **`g_peer0=0.492 < g_field=0.589`** | vit **`+6.05`**, **`g_peer0=0.486 < g_field=0.586`** |
+| `shifting_field` (wind / friction drop) | vit `+0.61`, surv `61.0` | vit **`+4.72`**, surv `83.8` | vit **`+4.16`**, surv `85.0` |
+| `turbulence_alignment` | vit `+2.04`, turb `19.6%` | vit **`+4.88`**, turb **`12.5%`** | vit **`+4.38`**, turb `15.6%` |
+| `wave_diagnostics` | listening shift `0.062`, still `74.8%` | listening shift **`0.130`**, still **`96.2%`** | listening shift **`0.130`**, still **`96.2%`** |
+| Max energy conservation error (`dE`) | `2.7e-15` | **`1.8e-15 – 3.6e-15`** | **`1.8e-15 – 4.4e-15`** |
 
 ## Quick Start
 
 ```bash
 pip install -e .
-python main.py serve          # Presence-bound living spacetime Studio (http://127.0.0.1:7860)
+python main.py serve          # Presence-bound Omi 3.0 Studio (http://127.0.0.1:7860)
 python main.py play           # Interactive terminal room
 python main.py train --steps 4096
 python main.py eval

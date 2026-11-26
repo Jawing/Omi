@@ -19,11 +19,11 @@ def test_train_self_play_and_checkpoint_eval(tmp_path: Path) -> None:
     )
     assert Path(summary["latest_checkpoint"]).exists()
     assert summary["updates"] == 2
-    assert summary["final_metrics"]["max_conservation_err"] < 1e-5
+    assert summary["final_metrics"]["max_conservation_err"] < 1e-10
 
     evo = evaluate_checkpoints(tmp_path / "sp", backend="field", episodes=2)
     assert len(evo) >= 2
-    assert "sp2_unlocks" in evo[0] and "sp2_births" in evo[0] and "sp3_unlocks" in evo[0]
+    assert "sp2_med" in evo[0] and "sp2_births" in evo[0] and "sp3_vit" in evo[0]
 
 
 def test_train_scripted_proxy_and_7_suite_eval(tmp_path: Path) -> None:
@@ -54,7 +54,7 @@ def test_train_scripted_proxy_and_7_suite_eval(tmp_path: Path) -> None:
             "turbulence_alignment",
             "wave_diagnostics",
         }
-        assert suites["pair_self_play"]["conservation_err"] < 1e-5
+        assert suites["pair_self_play"]["conservation_err"] < 1e-10
     md = format_eval_markdown(report)
     assert "quad_self_play" in md and "turbulence_alignment" in md
     assert (tmp_path / "eval" / "eval_report.json").exists()
