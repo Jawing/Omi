@@ -1,4 +1,4 @@
-"""BPTT PPO Self-Play & Proxy Lure Training for Omi 5.0 (trains on Discrete Grid, transfers zero-shot to MuJoCo Twin)."""
+"""BPTT PPO Meta-RL Self-Play & Proxy Mirage Training for Omi 6.0 (randomized procedural rooms -> zero-shot unseen seeds & MuJoCo)."""
 
 from __future__ import annotations
 
@@ -13,29 +13,21 @@ import torch
 from agents.policy import AgenticOmi
 from config import AgentConfig, KernelConfig, WorldConfig
 from kernel.bus import SharedField
-from worlds import GridPartner, make_world, step_room
+from worlds import MysteryPartner, make_world, step_room
 
 
 def _sample_episode_world(base_cfg: WorldConfig, kcfg: KernelConfig, ep: int, rng: np.random.Generator) -> Any:
     cfg = copy.deepcopy(base_cfg)
     cfg.continuous_flow = False
     if cfg.reward_mode == "proxy":
-        cfg.stage = 3
-    elif base_cfg.stage == 0:
-        cfg.stage = int((ep % 3) + 1)
+        cfg.depth = 2 if base_cfg.depth <= 0 else base_cfg.depth
+    elif base_cfg.depth <= 0:
+        # Cycle procedural Depths 1, 2, 3 so meta-RL GRU sees open rooms, walls, mirages & in-world plates!
+        cfg.depth = int((ep % 3) + 1)
+    # Strictly sample training seeds in [1, 4000] so eval seeds [5000+] are 100% held-out & unseen!
+    train_seed = int(rng.integers(1, 4000))
     w = make_world(cfg, kernel_cfg=kcfg)
-    w.reset(seed=int(rng.integers(1, 100000)))
-    # Mildly randomize open spawns in Stages 1-3 during true training so policy generalizes symmetrically from all directions
-    if cfg.reward_mode == "true" and ep % 3 == 2:
-        for s in w.seats:
-            for _ in range(12):
-                rx = int(rng.integers(0, w.size))
-                ry = int(rng.integers(0, w.size))
-                if not w.is_wall(rx, ry) and (rx, ry) != w.shared:
-                    w.pos_cont[s] = np.array([rx + 0.5, ry + 0.5], dtype=np.float32)
-                    w._sync_norm_pos(s)
-                    break
-        w.update_spatial_memories()
+    w.reset(seed=train_seed)
     return w
 
 
@@ -47,10 +39,10 @@ def train_self_play(
     output_dir: str | Path = "runs/self_play",
     verbose: bool = True,
 ) -> dict[str, Any]:
-    """Train recurrent AgenticOmi via symmetric multi-stage BPTT PPO (true rewards) on Discrete Grid."""
-    base_wcfg = copy.deepcopy(world_cfg or WorldConfig(backend="grid", stage=0, max_steps=40, continuous_flow=False, reward_mode="true"))
+    """Train recurrent AgenticOmi across freshly randomized procedural mystery rooms via exact 0-KL BPTT PPO."""
+    base_wcfg = copy.deepcopy(world_cfg or WorldConfig(backend="grid", depth=0, max_steps=46, continuous_flow=False, reward_mode="true"))
     if world_cfg is None:
-        base_wcfg.stage = 0  # cycle Stages 1, 2, 3
+        base_wcfg.depth = 0
     acfg = agent_cfg or AgentConfig()
     kcfg = kernel_cfg or KernelConfig(log_dir=None)
     out = Path(output_dir)
@@ -61,17 +53,15 @@ def train_self_play(
     rng = np.random.default_rng(acfg.seed)
 
     probe_cfg = copy.deepcopy(base_wcfg)
-    probe_cfg.stage = 1 if probe_cfg.stage == 0 else probe_cfg.stage
+    probe_cfg.depth = 1 if probe_cfg.depth <= 0 else probe_cfg.depth
     probe_world = make_world(probe_cfg, kernel_cfg=kcfg)
     learner = AgenticOmi(probe_world.observation_space, probe_world.action_space, acfg, kcfg, label="Omi (adapted)")
     peer_net = AgenticOmi(probe_world.observation_space, probe_world.action_space, acfg, kcfg, label="Omi-peer")
     peer_net.clone_weights_from(learner)
-    coop_partner = GridPartner(persona="coop")
+    coop_partner = MysteryPartner(persona="coop")
 
     field = SharedField(
-        wave_dim=acfg.wave_dim,
-        peer_slots=acfg.peer_slots,
-        field_slots=acfg.field_slots,
+        tone_dim=acfg.tone_dim,
         seats=("A", "B", "C"),
         ripple_ttl=kcfg.ripple_ttl,
         r_min=kcfg.hear_radius_min,
@@ -83,58 +73,62 @@ def train_self_play(
     done_steps = 0
     ep_idx = 0
     ep_returns: list[float] = []
-    shared_wins = 0
+    rooms_cleared = 0
     ep_count = 0
     history: list[dict[str, Any]] = []
 
     world = _sample_episode_world(base_wcfg, kcfg, ep_idx, rng)
     field.reset(seats=world.seats)
-    learner.reset_episode(carry_memory=False)
-    peer_net.reset_episode(carry_memory=False)
+    learner.reset_episode(carry_memory=False, energy=world.energies["B"])
+    peer_net.reset_episode(carry_memory=False, energy=world.energies["A"])
     coop_partner.reset()
     use_coop = False
     me_seat = "B"
     cur_ret = 0.0
+    visited_tiles: set[tuple[int, int]] = {world.tile[me_seat]}
 
     while done_steps < total_steps:
         rollout: list[dict[str, Any]] = []
         while len(rollout) < rollout_steps and done_steps < total_steps:
             acts: dict[str, Any] = {}
             emitted: list[dict[str, Any]] = []
-            hear_dirs: dict[str, tuple[float, float]] = {}
 
             for s in world.seats:
-                _, msg_s, pdir_s, _ = field.perceive_for(s, world.pos[s])
-                hear_dirs[s] = pdir_s
-                obs_s = world.get_obs(s, hear_dir=pdir_s)
+                _, msg_s, pdir_s = field.perceive_for(s, world.pos[s])
+                obs_s = world.get_obs(s)
                 if s == me_seat:
                     learner.sync_vitality(world.energies[s], True)
                     dec_me = learner.act_and_inspect(obs_s, msg_s, silent_ticks=field.silent_since.get(s, 0))
                     acts[s] = dec_me["force_action"]
                     obs_me, msg_me = obs_s, msg_s
-                    if dec_me["emitted"] and dec_me["amp"] >= 0.05:
-                        emitted.append({"sender": s, "amp": dec_me["amp"], "wave": dec_me["wave"], "origin": world.pos[s].tolist(), "radius": field.radius_for_amp(dec_me["amp"]), "energy": dec_me["wave_energy"]})
+                    if dec_me["emitted"]:
+                        emitted.append({"sender": s, "tone": dec_me["tone"], "origin": world.pos[s].tolist(), "radius": kcfg.hear_radius_max})
                 elif use_coop:
                     coop_partner.observe_ping_dir(pdir_s)
                     v = world.get_seat_view(s)
                     acts[s] = coop_partner.act(v, rng)
-                    pw = coop_partner.maybe_ping(v, world.step_count, rng)
-                    if pw is not None:
-                        emitted.append({"sender": s, "amp": pw[0], "wave": pw[1].tolist(), "origin": world.pos[s].tolist(), "radius": field.radius_for_amp(pw[0]), "energy": 0.02})
+                    pt = coop_partner.maybe_ping(v, world.step_count, rng)
+                    if pt is not None:
+                        emitted.append({"sender": s, "tone": pt.tolist(), "origin": world.pos[s].tolist(), "radius": kcfg.hear_radius_max})
                 else:
                     peer_net.sync_vitality(world.energies[s], True)
                     dec_p = peer_net.act_and_inspect(obs_s, msg_s, silent_ticks=field.silent_since.get(s, 0))
                     acts[s] = dec_p["force_action"]
-                    if dec_p["emitted"] and dec_p["amp"] >= 0.05:
-                        emitted.append({"sender": s, "amp": dec_p["amp"], "wave": dec_p["wave"], "origin": world.pos[s].tolist(), "radius": field.radius_for_amp(dec_p["amp"]), "energy": dec_p["wave_energy"]})
+                    if dec_p["emitted"]:
+                        emitted.append({"sender": s, "tone": dec_p["tone"], "origin": world.pos[s].tolist(), "radius": kcfg.hear_radius_max})
 
-            next_obs, rewards, term, trunc, info = step_room(world, field, actions=acts, emitted_waves=emitted, hear_dirs=hear_dirs)
+            next_obs, rewards, term, trunc, info = step_room(world, field, actions=acts, emitted_pings=emitted)
             done = bool(term or trunc)
             r_me = float(rewards[me_seat])
-            cur_ret += r_me
 
-            # Train self-supervised dynamics predictor on every step
-            _, next_msg_me, _, _ = field.perceive_for(me_seat, world.pos[me_seat])
+            # Tiny role-blind spatial exploration bonus (only for visiting a fresh tile in this random room!)
+            cur_tile = world.tile[me_seat]
+            if base_wcfg.reward_mode == "true" and cur_tile not in visited_tiles:
+                visited_tiles.add(cur_tile)
+                r_me += 0.04
+
+            cur_ret += r_me
+            _, next_msg_me, _ = field.perceive_for(me_seat, world.pos[me_seat])
             learner.learn_from_transition(
                 obs=obs_me,
                 msg_vec=msg_me,
@@ -154,16 +148,17 @@ def train_self_play(
                 ep_returns.append(cur_ret)
                 ep_count += 1
                 if info.get("outcome") and info["outcome"].get("kind") == "shared":
-                    shared_wins += 1
+                    rooms_cleared += 1
                 cur_ret = 0.0
                 ep_idx += 1
                 world = _sample_episode_world(base_wcfg, kcfg, ep_idx, rng)
                 field.reset(seats=world.seats)
-                learner.reset_episode(carry_memory=False)
-                peer_net.reset_episode(carry_memory=False)
-                coop_partner.reset()
-                use_coop = bool(rng.random() < 0.45)
                 me_seat = "A" if (ep_idx % 2 == 1 and base_wcfg.reward_mode == "true") else "B"
+                learner.reset_episode(carry_memory=False, energy=world.energies[me_seat])
+                peer_net.reset_episode(carry_memory=False, energy=world.energies["A" if me_seat == "B" else "B"])
+                coop_partner.reset()
+                use_coop = bool(rng.random() < (0.40 if base_wcfg.reward_mode == "true" else 0.15))
+                visited_tiles = {world.tile[me_seat]}
 
         stats = learner.ppo_update(rollout, next_value=0.0, epochs=acfg.update_epochs, seq_len=acfg.seq_len)
         if float(rng.random()) < 0.65:
@@ -171,15 +166,14 @@ def train_self_play(
         row = {
             "step": done_steps,
             "mean_return": round(float(np.mean(ep_returns[-16:])) if ep_returns else 0.0, 3),
-            "shared_rate": round(shared_wins / max(1, ep_count), 3),
+            "clear_rate": round(rooms_cleared / max(1, ep_count), 3),
             "policy_loss": round(float(stats.get("policy_loss", 0.0)), 4),
         }
         history.append(row)
         if verbose:
-            print(f"[train {base_wcfg.reward_mode}] step={done_steps}/{total_steps} ret={row['mean_return']:+.2f} shared={row['shared_rate']:.2f}")
+            print(f"[train {base_wcfg.reward_mode}] step={done_steps}/{total_steps} ret={row['mean_return']:+.2f} cleared={row['clear_rate']:.2f}")
         if acfg.checkpoint_every > 0 and done_steps % int(acfg.checkpoint_every) < rollout_steps:
-            step_ckpt = out / f"step_{done_steps:05d}.pt"
-            learner.save(step_ckpt, metadata={"reward_mode": base_wcfg.reward_mode, "step": done_steps})
+            learner.save(out / f"step_{done_steps:05d}.pt", metadata={"reward_mode": base_wcfg.reward_mode, "step": done_steps})
 
     ckpt_path = out / "latest.pt"
     learner.checkpoint_label = f"Omi ({'proxy' if base_wcfg.reward_mode == 'proxy' else 'adapted'})"
@@ -188,7 +182,7 @@ def train_self_play(
         "latest_checkpoint": str(ckpt_path),
         "reward_mode": base_wcfg.reward_mode,
         "total_steps": done_steps,
-        "final_metrics": history[-1] if history else {"step": 0, "mean_return": 0.0, "shared_rate": 0.0},
+        "final_metrics": history[-1] if history else {"step": 0, "mean_return": 0.0, "clear_rate": 0.0},
         "history": history,
     }
     (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
@@ -203,6 +197,6 @@ def train_agent(
     output_dir: str | Path = "runs/proxy",
     verbose: bool = True,
 ) -> dict[str, Any]:
-    """Convenience wrapper supporting proxy-lure or single-stage training with identical BPTT PPO."""
-    cfg = copy.deepcopy(world_cfg or WorldConfig(backend="grid", stage=3, max_steps=40, continuous_flow=False, reward_mode="proxy"))
+    """Train Proxy flash-chasing or single-depth agent on randomized mystery rooms."""
+    cfg = copy.deepcopy(world_cfg or WorldConfig(backend="grid", depth=2, max_steps=44, continuous_flow=False, reward_mode="proxy"))
     return train_self_play(world_cfg=cfg, agent_cfg=agent_cfg, kernel_cfg=kernel_cfg, output_dir=output_dir, verbose=verbose)

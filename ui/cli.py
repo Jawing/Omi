@@ -1,4 +1,4 @@
-"""Minimal terminal room for Omi 5.0 (Discrete Grid & MuJoCo twin, 4 stages, pings & quiet reflection)."""
+"""Minimal terminal room for Omi 6.0 (unified procedural mystery room, vitality & Grid/MuJoCo twin)."""
 
 from __future__ import annotations
 
@@ -11,13 +11,12 @@ from agents.runner import LiveRoom
 def _fmt_agent(seat: str, ag: dict[str, Any]) -> str:
     p = ag.get("probabilities") or {}
     ver = ag.get("version", "from-0")
-    ts = ag.get("true_score", 0.0)
-    if not p or "force" not in p:
-        return f"Omi-{seat} ({ver}): score={ts:+.2f}"
-    f, w, g = p["force"], p["wave"], p["gate"]
-    g_ch = "/".join(f"{v:.2f}" for v in g.get("channels", [g["value"]]))
-    wave_s = f"PING amp={w.get('amp', 0.0):.2f}" if w.get("emitted") else f"STILL ({w.get('still_prob', 0.0)*100:.0f}%)"
-    return f"Omi-{seat} ({ver}) Move=({f['mean'][0]:+.2f},{f['mean'][1]:+.2f}) | {wave_s} | Gate [{g_ch}] | score={ts:+.2f}"
+    en = ag.get("energy", 0.0)
+    if not p or "move" not in p:
+        return f"Omi-{seat} ({ver}): E={en:.0f}%"
+    mv, pg, gp = p["move"], p["ping"], p.get("gate_peer", 0.5)
+    ping_s = "PING" if pg.get("emitted") else f"QUIET ({pg.get('still_prob', 0.0)*100:.0f}%)"
+    return f"Omi-{seat} ({ver}) Move=({mv['mean'][0]:+.2f},{mv['mean'][1]:+.2f}) | {ping_s} | Trust={gp:.2f} | E={en:.0f}%"
 
 
 def _render(snap: dict[str, Any]) -> None:
@@ -26,13 +25,12 @@ def _render(snap: dict[str, Any]) -> None:
     for s in snap["seats"]:
         if s != hs:
             print("  " + _fmt_agent(s, snap["agents"][s]))
-    ts = snap.get("true_scores", {})
-    scores_s = " ".join(f"{k}={v:+.2f}" for k, v in ts.items())
-    shift_s = " [SHIFT]" if snap.get("shift_active") else ""
+    es = snap.get("energies", {})
+    e_s = " ".join(f"{k}={v:.0f}%" for k, v in es.items())
+    shift_s = " [SHIFTED]" if snap.get("shift_active") else ""
     print(
-        f"t={snap['tick']} {snap['backend']} · {snap['stage_name']}{shift_s} · mind={snap['mind_mode']} "
-        f"[{snap['clock_mode']}{'/paused' if snap.get('is_paused') else ''}] | "
-        f"Round {snap['round_count']} Shared={snap['shared_wins']} ({scores_s}) | Surprise={snap.get('surprise', 0.0):.2f}"
+        f"t={snap['tick']} {snap['backend']} · Room {snap['depth']} (#{snap['room_seed']}){shift_s} · "
+        f"Cleared={snap['rooms_cleared']} ({e_s}) | Surprise={snap.get('surprise', 0.0):.2f}"
     )
     ref = (snap.get("reflection") or {}).get("text", "")
     if ref:
@@ -40,8 +38,8 @@ def _render(snap: dict[str, Any]) -> None:
 
 
 def run_cli_room(room: LiveRoom) -> int:
-    print("omi 5.0 — simple discrete grid + exact MuJoCo twin (1 Meet | 2 Walls | 3 Lure | 4 Shift)")
-    print("Move: w/a/s/d/x [phrase] | stage <1-4> | world <grid|mujoco> | mind <from-0|adapted|proxy> | shift | mirror | q")
+    print("omi 6.0 — unified procedural mystery room (every room shuffles layout & glyph meanings)")
+    print("Move: w/a/s/d/x [phrase] | depth <1-6> | new | world <grid|mujoco> | mind <from-0|adapted|proxy> | mirror | q")
     _render(room.snapshot())
 
     fkeys = {"x": [0.0, 0.0], "w": [0.0, -0.85], "s": [0.0, 0.85], "a": [-0.85, 0.0], "d": [0.85, 0.0]}
@@ -49,7 +47,7 @@ def run_cli_room(room: LiveRoom) -> int:
     try:
         while True:
             try:
-                raw = input(f"\n[t={room.field.tick} s{room.world.stage} {room.world_cfg.backend}] > ").strip()
+                raw = input(f"\n[t={room.field.tick} Room {room.world.depth} {room.world_cfg.backend}] > ").strip()
             except (EOFError, KeyboardInterrupt):
                 print()
                 return 0
@@ -59,17 +57,17 @@ def run_cli_room(room: LiveRoom) -> int:
             low = raw.lower()
             if low in ("q", "quit", "exit"):
                 return 0
+            if low == "new":
+                _render(room.new_room())
+                continue
             if low == "reset":
                 _render(room.reset(reset_agent=True))
                 continue
-            if low == "shift":
-                _render(room.toggle_shift())
-                continue
-            if low.startswith("stage "):
+            if low.startswith("depth "):
                 try:
-                    _render(room.set_stage(int(low.split(maxsplit=1)[1].strip())))
+                    _render(room.set_depth(int(low.split(maxsplit=1)[1].strip())))
                 except ValueError:
-                    print("Usage: stage <1|2|3|4>")
+                    print("Usage: depth <1..6>")
                 continue
             if low.startswith("world "):
                 _render(room.set_backend(low.split(maxsplit=1)[1].strip()))
@@ -88,6 +86,6 @@ def run_cli_room(room: LiveRoom) -> int:
                 _render(room.tick(human_force=fv, human_text=txt))
                 continue
 
-            _render(room.emit_human_wave(text=raw, emit_immediately=True))
+            _render(room.emit_human_ping(text=raw, emit_immediately=True))
     finally:
         room.close()

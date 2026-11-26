@@ -1,14 +1,13 @@
-"""Omi kernel: continuous perturbation SharedField, homeostatic EnergyBudget & compact UTF-8 tracing."""
+"""Omi 6.0 kernel: compact 4D PingBus (SharedField), EnergyBudget & compact UTF-8 tracing."""
 
 from kernel.budget import EnergyBudget
-from kernel.bus import BusEvent, SharedBus, SharedField, WaveEvent
+from kernel.bus import PingEvent, SharedField, WaveEvent
 from kernel.trace import EventLogger, get_logger, make_session_id, setup_logging, to_jsonable
 
 __all__ = [
-    "BusEvent",
     "EnergyBudget",
     "EventLogger",
-    "SharedBus",
+    "PingEvent",
     "SharedField",
     "WaveEvent",
     "get_logger",

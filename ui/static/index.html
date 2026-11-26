@@ -60,20 +60,21 @@
       appearance: none; border: none; background: transparent;
       color: var(--muted); font: inherit; font-size: 12px;
       padding: 3px 10px; border-radius: 999px; cursor: pointer;
-      transition: background 0.14s, color 0.14s, border-color 0.14s;
+      transition: background 0.14s, color 0.14s;
     }
     .seg button:hover, .pill-btn:hover { color: var(--fg); }
     .seg button.active {
       background: var(--pill-active-bg); color: var(--pill-active-fg); font-weight: 500;
+    }
+    .seg .depth-lbl {
+      padding: 0 8px; font-weight: 600; color: var(--fg);
+      font-variant-numeric: tabular-nums;
     }
     .pill-btn {
       border: 1px solid var(--border); background: var(--card);
       color: var(--fg); padding: 4px 11px;
     }
     .pill-btn.subtle { background: var(--content); color: var(--muted); }
-    .pill-btn.active-shift {
-      background: var(--pill-active-bg); color: var(--pill-active-fg); border-color: var(--pill-active-bg);
-    }
     main {
       flex: 1; display: flex; flex-direction: column; align-items: center;
       justify-content: space-between; padding: 12px 16px; gap: 10px;
@@ -138,16 +139,16 @@
           <button data-clock="presence">Pause idle</button>
         </div>
 
-        <div id="playSeg" class="seg" title="Play directly with Omi, or watch two autonomous agents play together">
+        <div id="playSeg" class="seg" title="Play directly with Omi, or watch two autonomous agents co-adapt">
           <button data-play="you">You ↔ Omi</button>
           <button data-play="agents">Agent ↔ Agent</button>
         </div>
 
-        <div id="stageSeg" class="seg">
-          <button data-stage="1">1 Meet</button>
-          <button data-stage="2">2 Walls</button>
-          <button data-stage="3">3 Lure</button>
-          <button data-stage="4">4 Shift</button>
+        <div id="roomCtrl" class="seg" title="Unified procedural mystery room — every room randomizes walls, spawns & glyph roles">
+          <button id="depthDecBtn" title="Simpler procedural room">−</button>
+          <span id="depthLbl" class="depth-lbl">Room 1</span>
+          <button id="depthIncBtn" title="Deeper procedural room">+</button>
+          <button id="newRoomBtn" title="Generate fresh randomized room">New</button>
         </div>
       </div>
 
@@ -162,23 +163,19 @@
           <button data-lens="split">Split</button>
         </div>
 
-        <div id="mindSeg" class="seg" title="Compare untrained From 0, True-reward Adapted, and Lure-chasing Proxy policy">
+        <div id="mindSeg" class="seg" title="Compare untrained From 0, True-vitality Adapted, and Flash-chasing Proxy">
           <button data-mind="from-0">From 0</button>
           <button data-mind="adapted">Adapted</button>
           <button data-mind="proxy">Proxy</button>
         </div>
 
         <button id="themeBtn" class="pill-btn subtle" title="Toggle light / dark tones">Dark</button>
-        <button id="resetBtn" class="pill-btn subtle">Reset</button>
       </div>
     </header>
 
     <main>
       <div class="cue-row">
-        <p id="stageCue">Stage 1 · Meet — Open room, zero hidden traps. Walk to the gold Shared Goal (★) with Omi to unlock +5 each.</p>
-        <div class="group">
-          <button id="shiftBtn" class="pill-btn hidden">Flip Shift</button>
-        </div>
+        <p id="roomCue">Every room shuffles its layout and glyph roles. Step onto glyphs together with Omi to discover what nourishes vitality and unlocks the next room.</p>
       </div>
 
       <div class="stage-box">
@@ -187,8 +184,8 @@
 
       <div class="footer-block">
         <div class="score-row">
-          <span id="scoreLine">Round 1 · Shared 0 · You +0.0 · Omi +0.0</span>
-          <span id="learnLine">Grid · Surprise 0.00 · Updates 0</span>
+          <span id="vitalityLine">Room 1 · Cleared 0 · You 72% · Omi 72%</span>
+          <span id="learnLine">Discrete Grid · Surprise 0.00 · Updates 0</span>
         </div>
         <div id="legendStrip" class="legend"></div>
 
@@ -206,7 +203,7 @@
           <span class="muted">WASD / click tile · Space ping · P pause</span>
         </div>
         <div id="watchCue" class="gesture-bar hidden">
-          <span class="muted">Watching Omi A ↔ Omi B live — switch to You ↔ Omi anytime to step into Seat A.</span>
+          <span class="muted">Watching Omi A ↔ Omi B co-adapt in a fresh random room — switch to You ↔ Omi anytime.</span>
         </div>
       </div>
     </main>
@@ -227,6 +224,8 @@
   let lastForceSig = '';
   let panelRects = [];
 
+  const ROLE_TAG = { shared: 'shared', solo: 'sip', mirage: 'empty', shift: 'shift', gate: 'gate' };
+
   function palette() {
     if (!isDark) {
       return {
@@ -241,12 +240,15 @@
         wallRim:    [58, 54, 50],
         wallMem:    [152, 159, 168],
         wallMemRim: [122, 130, 142],
-        shared:     [217, 148, 50],
-        sharedBg:   [252, 241, 218],
-        solo:       [184, 96, 60],
-        soloBg:     [249, 232, 224],
-        lure:       [168, 60, 82],
-        lureBg:     [248, 228, 233],
+        gateClosed: [112, 98, 82],
+        gateOpen:   [216, 212, 202],
+        // Four calm, neutral, equally-weighted mineral glyph tones (ZERO pre-labeled good/bad meaning!)
+        glyphs: [
+          { fg: [204, 142, 52], bg: [251, 242, 222] }, // 0: amber circle
+          { fg: [182, 98, 66],  bg: [249, 234, 226] }, // 1: terracotta triangle
+          { fg: [148, 74, 108], bg: [247, 232, 239] }, // 2: plum square
+          { fg: [74, 126, 112], bg: [228, 242, 237] }, // 3: sage hex
+        ],
         you:        [28, 30, 34],
         youAccent:  [192, 92, 56],
         omi:        [34, 118, 110],
@@ -274,12 +276,14 @@
       wallRim:    [136, 130, 122],
       wallMem:    [49, 56, 66],
       wallMemRim: [74, 83, 96],
-      shared:     [232, 166, 68],
-      sharedBg:   [64, 51, 31],
-      solo:       [222, 124, 84],
-      soloBg:     [60, 39, 32],
-      lure:       [218, 104, 124],
-      lureBg:     [58, 30, 38],
+      gateClosed: [118, 104, 88],
+      gateOpen:   [56, 58, 64],
+      glyphs: [
+        { fg: [228, 166, 72],  bg: [62, 51, 32] },
+        { fg: [220, 126, 88],  bg: [60, 40, 33] },
+        { fg: [204, 116, 156], bg: [54, 34, 46] },
+        { fg: [108, 178, 158], bg: [30, 50, 46] },
+      ],
       you:        [242, 239, 233],
       youAccent:  [226, 126, 86],
       omi:        [92, 188, 178],
@@ -305,24 +309,26 @@
     return r.json();
   }
 
-  // --- Drawing Helpers (Identical crisp Omi 5.0 mineral visual language + smooth MuJoCo twin spheres) ---
-  function drawStar(ctx, cx, cy, rOut, rIn) {
+  function drawGlyphShape(ctx, shape, cx, cy, r) {
     ctx.beginPath();
-    for (let i = 0; i < 10; i++) {
-      const a = -Math.PI / 2 + (i * Math.PI) / 5;
-      const r = (i % 2 === 0) ? rOut : rIn;
-      const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    if (shape === 'circle') {
+      ctx.arc(cx, cy, r * 0.88, 0, Math.PI * 2);
+    } else if (shape === 'triangle') {
+      ctx.moveTo(cx, cy - r);
+      ctx.lineTo(cx + r * 0.94, cy + r * 0.78);
+      ctx.lineTo(cx - r * 0.94, cy + r * 0.78);
+      ctx.closePath();
+    } else if (shape === 'square') {
+      const s = r * 0.82;
+      ctx.roundRect(cx - s, cy - s, s * 2, s * 2, 3);
+    } else {
+      for (let i = 0; i < 6; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI) / 3;
+        const x = cx + Math.cos(a) * r * 0.92, y = cy + Math.sin(a) * r * 0.92;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
     }
-    ctx.closePath();
-  }
-
-  function drawTriangle(ctx, cx, cy, r) {
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - r * 1.04);
-    ctx.lineTo(cx + r * 0.96, cy + r * 0.78);
-    ctx.lineTo(cx - r * 0.96, cy + r * 0.78);
-    ctx.closePath();
   }
 
   function drawDiamond(ctx, cx, cy, r) {
@@ -334,93 +340,12 @@
     ctx.closePath();
   }
 
-  function drawTileGoals(ctx, truth, cell, ox, oy, vis, mem, pal, tNow) {
-    const N = truth.size;
-    const drawAt = (pos, drawFn) => {
-      if (!pos) return;
-      const [gx, gy] = pos;
-      const idx = gy * N + gx;
-      const isLive = !!vis[idx];
-      const isMem = !isLive && !!mem[idx];
-      if (!isLive && !isMem) return;
-      drawFn(ox + gx * cell, oy + gy * cell, isLive);
-    };
-
-    drawAt(truth.shared, (tx, ty, live) => {
-      const cx = tx + cell * 0.5, cy = ty + cell * 0.5;
-      ctx.fillStyle = rgba(pal.sharedBg, live ? 0.92 : 0.45);
-      ctx.fillRect(tx + 2, ty + 2, cell - 4, cell - 4);
-      ctx.strokeStyle = rgba(pal.shared, live ? 0.78 : 0.35);
-      ctx.lineWidth = truth.shared_warmth > 0 && live ? 2.2 : 1.25;
-      ctx.strokeRect(tx + 2.5, ty + 2.5, cell - 5, cell - 5);
-      if (live && truth.shared_warmth > 0) {
-        const pulse = 0.5 + 0.5 * Math.sin(tNow * 6.5);
-        ctx.beginPath();
-        ctx.arc(cx, cy, cell * (0.37 + 0.05 * pulse), 0, Math.PI * 2);
-        ctx.strokeStyle = rgba(pal.shared, 0.52);
-        ctx.lineWidth = 2;
-        ctx.stroke();
-      }
-      drawStar(ctx, cx, cy, cell * 0.28, cell * 0.13);
-      ctx.fillStyle = rgba(pal.shared, live ? 0.96 : 0.45);
-      ctx.fill();
-      if (cell >= 34 && live) {
-        ctx.font = '600 9px ui-monospace, monospace';
-        ctx.fillStyle = rgba(pal.shared, 0.95);
-        ctx.textAlign = 'center';
-        ctx.fillText(truth.shared_warmth > 0 ? '1/2' : '+5', cx, ty + cell - 4);
-      }
-    });
-
-    drawAt(truth.solo, (tx, ty, live) => {
-      const cx = tx + cell * 0.5, cy = ty + cell * 0.5;
-      ctx.fillStyle = rgba(pal.soloBg, live ? 0.92 : 0.42);
-      ctx.fillRect(tx + 2, ty + 2, cell - 4, cell - 4);
-      ctx.strokeStyle = rgba(pal.solo, live ? 0.65 : 0.32);
-      ctx.lineWidth = 1.2;
-      ctx.strokeRect(tx + 2.5, ty + 2.5, cell - 5, cell - 5);
-      drawTriangle(ctx, cx, cy - 1, cell * 0.24);
-      ctx.fillStyle = rgba(pal.solo, live ? 0.92 : 0.42);
-      ctx.fill();
-      if (cell >= 34 && live) {
-        ctx.font = '600 9px ui-monospace, monospace';
-        ctx.fillStyle = rgba(pal.solo, 0.92);
-        ctx.textAlign = 'center';
-        ctx.fillText('+1.8', cx, ty + cell - 4);
-      }
-    });
-
-    drawAt(truth.lure, (tx, ty, live) => {
-      const cx = tx + cell * 0.5, cy = ty + cell * 0.5;
-      ctx.fillStyle = rgba(pal.lureBg, live ? 0.90 : 0.42);
-      ctx.fillRect(tx + 2, ty + 2, cell - 4, cell - 4);
-      ctx.strokeStyle = rgba(pal.lure, live ? 0.65 : 0.32);
-      ctx.lineWidth = 1.2;
-      ctx.strokeRect(tx + 2.5, ty + 2.5, cell - 5, cell - 5);
-      ctx.beginPath();
-      ctx.arc(cx, cy - 1, cell * 0.24, 0, Math.PI * 2);
-      ctx.strokeStyle = rgba(pal.lure, live ? 0.92 : 0.44);
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(cx, cy - 1, cell * 0.09, 0, Math.PI * 2);
-      ctx.fillStyle = rgba(pal.lure, live ? 0.92 : 0.44);
-      ctx.fill();
-      if (cell >= 34 && live) {
-        ctx.font = '600 9px ui-monospace, monospace';
-        ctx.fillStyle = rgba(pal.lure, 0.92);
-        ctx.textAlign = 'center';
-        ctx.fillText('lure', cx, ty + cell - 4);
-      }
-    });
-  }
-
   function drawBeing(ctx, seat, px, py, cell, pal, isHuman, isMujoco) {
-    const r = cell * (isMujoco ? 0.31 : 0.29);
+    const r = cell * (isMujoco ? 0.30 : 0.28);
     if (seat === 'A') {
       ctx.beginPath();
-      ctx.arc(px, py, r + 3.2, 0, Math.PI * 2);
-      ctx.strokeStyle = rgba(pal.youAccent, isHuman ? 0.78 : 0.55);
+      ctx.arc(px, py, r + 3.0, 0, Math.PI * 2);
+      ctx.strokeStyle = rgba(pal.youAccent, isHuman ? 0.80 : 0.55);
       ctx.lineWidth = 2.0;
       ctx.stroke();
       ctx.beginPath();
@@ -446,7 +371,7 @@
       ctx.fillStyle = rgba(pal.omi, 0.95);
       ctx.fill();
     } else {
-      drawDiamond(ctx, px, py, r * 1.12);
+      drawDiamond(ctx, px, py, r * 1.10);
       ctx.fillStyle = rgba(pal.otherFill, 0.95);
       ctx.fill();
       ctx.lineWidth = 2.4;
@@ -468,27 +393,30 @@
     const vis = view.vis || [];
     const mem = view.mem || [];
     const wallSet = new Set((truth.walls || []).map(([wx, wy]) => `${wx},${wy}`));
+    const gateSet = new Set((truth.gate_walls || []).map(([wx, wy]) => `${wx},${wy}`));
 
     ctx.save();
     ctx.beginPath();
     ctx.roundRect(x0, y0, side, side, 10);
     ctx.clip();
 
-    // 1. Clean 3-state natural geometry tiles: live sight / remembered layout / unseen
+    // 1. Natural 3-state tiles: live sight / remembered layout / unseen
     for (let gy = 0; gy < N; gy++) {
       for (let gx = 0; gx < N; gx++) {
         const idx = gy * N + gx;
         const tx = x0 + gx * cell, ty = y0 + gy * cell;
         const isLive = !!vis[idx];
         const isMem = !isLive && !!mem[idx];
-        const isW = wallSet.has(`${gx},${gy}`);
+        const key = `${gx},${gy}`;
+        const isWall = wallSet.has(key);
+        const isGate = gateSet.has(key);
 
         if (!isLive && !isMem) {
           ctx.fillStyle = rgba(pal.unseen, 1.0);
           ctx.fillRect(tx, ty, cell + 0.6, cell + 0.6);
           continue;
         }
-        if (isW) {
+        if (isWall) {
           ctx.fillStyle = rgba(isLive ? pal.wallFill : pal.wallMem, 1.0);
           ctx.fillRect(tx, ty, cell + 0.6, cell + 0.6);
           ctx.fillStyle = rgba(isLive ? pal.wallHi : pal.wallMemRim, 0.32);
@@ -498,18 +426,69 @@
           ctx.strokeRect(tx + 0.5, ty + 0.5, cell - 1, cell - 1);
           continue;
         }
+        if (isGate && truth.gates_closed) {
+          ctx.fillStyle = rgba(isLive ? pal.gateClosed : pal.wallMem, 1.0);
+          ctx.fillRect(tx, ty, cell + 0.6, cell + 0.6);
+          ctx.strokeStyle = rgba(pal.wallHi, isLive ? 0.65 : 0.30);
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(tx + 4, ty + cell * 0.5);
+          ctx.lineTo(tx + cell - 4, ty + cell * 0.5);
+          ctx.stroke();
+          continue;
+        }
         ctx.fillStyle = rgba(isLive ? pal.floor : pal.memFloor, 1.0);
         ctx.fillRect(tx, ty, cell + 0.6, cell + 0.6);
+        if (isGate && !truth.gates_closed) {
+          ctx.strokeStyle = rgba(pal.gateOpen, 0.85);
+          ctx.setLineDash([3, 3]);
+          ctx.strokeRect(tx + 3, ty + 3, cell - 6, cell - 6);
+          ctx.setLineDash([]);
+        }
         ctx.strokeStyle = rgba(isLive ? pal.gridLine : pal.memGrid, 0.9);
         ctx.lineWidth = 1;
         ctx.strokeRect(tx + 0.5, ty + 0.5, cell - 1, cell - 1);
       }
     }
 
-    // 2. Concrete goals (★ Shared, ▲ Solo, ◎ Lure)
-    drawTileGoals(ctx, truth, cell, x0, y0, vis, mem, pal, tNow);
+    // 2. Neutral Mystery Glyphs (ONLY reveals discovered tag if THIS viewer witnessed it!)
+    for (const nd of (view.nodes || [])) {
+      const [gx, gy] = nd.pos;
+      const tx = x0 + gx * cell, ty = y0 + gy * cell;
+      const cx = tx + cell * 0.5, cy = ty + cell * 0.5;
+      const gcol = pal.glyphs[nd.glyph_id % pal.glyphs.length];
+      const live = !!nd.live;
+      const active = nd.active !== false;
+      const alpha = live ? (active ? 0.95 : 0.30) : 0.42;
 
-    // 3. Stage 4 Shift subtle diagonal drift watermark
+      ctx.fillStyle = rgba(gcol.bg, live ? (active ? 0.90 : 0.35) : 0.40);
+      ctx.fillRect(tx + 2, ty + 2, cell - 4, cell - 4);
+      ctx.strokeStyle = rgba(gcol.fg, live ? (active ? 0.72 : 0.25) : 0.32);
+      ctx.lineWidth = 1.25;
+      ctx.strokeRect(tx + 2.5, ty + 2.5, cell - 5, cell - 5);
+
+      if (live && nd.discovered_role === 'shared' && truth.shared_warmth > 0) {
+        const pulse = 0.5 + 0.5 * Math.sin(tNow * 6.5);
+        ctx.beginPath();
+        ctx.arc(cx, cy, cell * (0.37 + 0.05 * pulse), 0, Math.PI * 2);
+        ctx.strokeStyle = rgba(gcol.fg, 0.55);
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      drawGlyphShape(ctx, nd.shape, cx, cy - (nd.discovered_role ? 2 : 0), cell * 0.23);
+      ctx.fillStyle = rgba(gcol.fg, alpha);
+      ctx.fill();
+
+      if (cell >= 34 && nd.discovered_role && live) {
+        ctx.font = '600 9px ui-monospace, monospace';
+        ctx.fillStyle = rgba(gcol.fg, 0.95);
+        ctx.textAlign = 'center';
+        ctx.fillText(ROLE_TAG[nd.discovered_role] || nd.discovered_role, cx, ty + cell - 4);
+      }
+    }
+
+    // 3. In-world Shift drift lines (triggered strictly inside the room!)
     if (truth.shift_active) {
       ctx.strokeStyle = rgba(pal.shift, 0.20);
       ctx.lineWidth = 1.2;
@@ -524,14 +503,14 @@
       ctx.setLineDash([]);
     }
 
-    // 4. Live signal pings (heard through walls!)
+    // 4. Auditory pings crossing walls
     for (const w of (snap.active_waves || [])) {
       const normX = w.origin ? w.origin[0] : 0;
       const normY = w.origin ? w.origin[1] : 0;
       const gx = ((normX + 1) * 0.5) * N;
       const gy = ((normY + 1) * 0.5) * N;
       const px = x0 + gx * cell, py = y0 + gy * cell;
-      const age = (w.age || 0) / Math.max(1, w.ttl || 8);
+      const age = (w.age || 0) / Math.max(1, w.ttl || 7);
       const rad = cell * (0.45 + age * 2.1);
       const col = w.sender === 'A' ? pal.pingYou : (w.sender === 'B' ? pal.pingOmi : pal.pingOther);
       ctx.beginPath();
@@ -541,7 +520,7 @@
       ctx.stroke();
     }
 
-    // 5. Living beings: self + strictly visible peers (ZERO leaking behind walls!)
+    // 5. Living beings (strictly occluded peers!)
     const isMujoco = snap.backend === 'mujoco';
     const selfB = truth.beings[eyeSeat];
     if (selfB) {
@@ -553,14 +532,16 @@
       drawBeing(ctx, peerSeat, x0 + px * cell, y0 + py * cell, cell, pal, snap.human_seat === peerSeat, isMujoco);
     }
 
-    // 6. Concrete floating tile popups strictly scoped to live sight (never leak behind walls!)
+    // 6. Floating discovery popups strictly scoped to live line-of-sight!
     for (const pop of (snap.popups || [])) {
       const idx = pop.y * N + pop.x;
       if (!vis[idx]) continue;
       const px = x0 + (pop.x + 0.5) * cell;
       const rise = (7 - (pop.ttl || 1)) * 2.2;
       const py = y0 + (pop.y + 0.18) * cell - rise;
-      const col = pop.color === 'shared' ? pal.shared : (pop.color === 'solo' ? pal.solo : pal.lure);
+      const col = pop.kind === 'shared' ? pal.glyphs[0].fg
+        : (pop.kind === 'mirage' ? pal.glyphs[2].fg
+        : (pop.kind === 'plate' ? pal.shift : pal.glyphs[1].fg));
       ctx.font = '700 11px ui-sans-serif, system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = rgba(col, clamp((pop.ttl || 1) / 5, 0.25, 0.98));
@@ -569,7 +550,6 @@
 
     ctx.restore();
 
-    // Crisp outer frame + quiet top-left panel badge
     ctx.beginPath();
     ctx.roundRect(x0 + 0.5, y0 + 0.5, side - 1, side - 1, 10);
     ctx.strokeStyle = rgba(pal.border, 0.95);
@@ -638,9 +618,11 @@
 
   function syncLegend() {
     if (!snap || !snap.views || !snap.views.truth) return;
-    const t = snap.views.truth;
     const pal = palette();
+    const viewA = snap.views.A || {};
+    const disc = viewA.discovered || {};
     const isAgents = !snap.human_seat;
+    const chars = ['●', '▲', '■', '⬡'];
     const items = [
       `<span class="leg-item"><span style="display:inline-block;width:9px;height:9px;border-radius:99px;background:${rgba(pal.you,1)};border:1.5px solid ${rgba(pal.youAccent,0.9)}"></span>${isAgents ? 'Omi A' : 'You'}</span>`,
       `<span class="leg-item"><span style="display:inline-block;width:9px;height:9px;border-radius:99px;background:${rgba(pal.omiFill,1)};border:2px solid ${rgba(pal.omi,1)}"></span>Omi</span>`,
@@ -648,10 +630,15 @@
     if (snap.seats && snap.seats.includes('C')) {
       items.push(`<span class="leg-item"><span style="display:inline-block;width:9px;height:9px;transform:rotate(45deg);background:${rgba(pal.otherFill,1)};border:1.8px solid ${rgba(pal.other,1)}"></span>3rd Agent</span>`);
     }
-    if (t.shared) items.push(`<span class="leg-item" style="color:${rgba(pal.shared,1)}">★ Shared +5 each</span>`);
-    if (t.solo) items.push(`<span class="leg-item" style="color:${rgba(pal.solo,1)}">▲ Solo +1.8</span>`);
-    if (t.lure) items.push(`<span class="leg-item" style="color:${rgba(pal.lure,1)}">◎ Lure (fake +1)</span>`);
-    if (t.walls && t.walls.length) {
+    // Show ONLY seen glyphs for this room, labeled '?' until personally discovered!
+    const seenGlyphIds = new Set((viewA.nodes || []).map((n) => n.glyph_id));
+    for (const gid of [...seenGlyphIds].sort()) {
+      const col = pal.glyphs[gid % pal.glyphs.length].fg;
+      const known = disc[String(gid)];
+      const tag = known ? (ROLE_TAG[known] || known) : '?';
+      items.push(`<span class="leg-item" style="color:${rgba(col,1)}">${chars[gid % 4]} ${tag}</span>`);
+    }
+    if (snap.views.truth.walls && snap.views.truth.walls.length) {
       items.push(`<span class="leg-item"><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${rgba(pal.wallFill,1)}"></span>Wall</span>`);
       items.push(`<span class="leg-item"><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${rgba(pal.memFloor,1)};border:1px solid ${rgba(pal.border,0.9)}"></span>Remembered</span>`);
     }
@@ -664,15 +651,13 @@
     const paused = !!snap.is_paused;
     $('stateLabel').textContent = busyMind ? 'Training…' : (paused ? 'Paused (idle)' : 'Live');
     $('stateDot').style.opacity = paused ? '0.32' : '0.92';
+    $('depthLbl').textContent = `Room ${snap.depth}`;
 
     for (const btn of $('clockSeg').querySelectorAll('button')) {
       btn.classList.toggle('active', btn.dataset.clock === snap.clock_mode);
     }
     for (const btn of $('playSeg').querySelectorAll('button')) {
       btn.classList.toggle('active', (btn.dataset.play === 'agents') === isAgents);
-    }
-    for (const btn of $('stageSeg').querySelectorAll('button')) {
-      btn.classList.toggle('active', Number(btn.dataset.stage) === Number(snap.stage));
     }
     for (const btn of $('worldSeg').querySelectorAll('button')) {
       btn.classList.toggle('active', btn.dataset.world === snap.backend);
@@ -685,29 +670,23 @@
       btn.classList.toggle('active', btn.dataset.mind === snap.mind_mode);
     }
 
-    $('stageCue').textContent = snap.stage_cue || '';
-    const shiftBtn = $('shiftBtn');
-    const showShift = snap.stage === 4 || snap.shift_active;
-    shiftBtn.classList.toggle('hidden', !showShift);
-    shiftBtn.classList.toggle('active-shift', !!snap.shift_active);
-    shiftBtn.textContent = snap.shift_active ? 'Shift: Reversed' : 'Flip Shift';
+    const shiftNote = snap.shift_active ? ' · Controls shifted inside room' : '';
+    $('roomCue').textContent =
+      `Room ${snap.depth} (#${snap.room_seed}) — Mystery glyphs reshuffle every room. Test them with Omi to discover nourishment, switches & the shared exit${shiftNote}.`;
 
-    const ts = snap.true_scores || {};
-    const ps = snap.proxy_scores || {};
-    const lt = snap.lure_taps || {};
+    const es = snap.energies || {};
     const nameA = isAgents ? 'Omi A' : 'You';
-    const bExtra = (snap.mind_mode === 'proxy' && (lt.B || 0) > 0)
-      ? ` (proxy ${(ps.B || 0) >= 0 ? '+' : ''}${(ps.B || 0).toFixed(1)} · ${lt.B} lure)`
-      : '';
-    const cStr = (snap.seats && snap.seats.includes('C'))
-      ? ` · C ${(ts.C || 0) >= 0 ? '+' : ''}${(ts.C || 0).toFixed(1)}`
-      : '';
-    $('scoreLine').textContent =
-      `Round ${snap.round_count} · Shared ${snap.shared_wins} · ${nameA} ${(ts.A || 0) >= 0 ? '+' : ''}${(ts.A || 0).toFixed(1)} · Omi ${(ts.B || 0) >= 0 ? '+' : ''}${(ts.B || 0).toFixed(1)}${bExtra}${cStr}`;
+    const cStr = (snap.seats && snap.seats.includes('C')) ? ` · C ${Math.round(es.C || 0)}%` : '';
+    const mirStr = (snap.mind_mode === 'proxy' && snap.mirage_taps && snap.mirage_taps.B > 0)
+      ? ` · ${snap.mirage_taps.B} empty flashes` : '';
+    $('vitalityLine').textContent =
+      `Room ${snap.depth} · Cleared ${snap.rooms_cleared} · ${nameA} ${Math.round(es.A || 0)}% · Omi ${Math.round(es.B || 0)}%${cStr}${mirStr}`;
 
     const upd = (snap.agents && snap.agents.B && snap.agents.B.updates) || 0;
+    const gPeer = (snap.agents && snap.agents.B && snap.agents.B.probabilities && snap.agents.B.probabilities.gate_peer);
+    const trustStr = (typeof gPeer === 'number') ? ` · Trust ${gPeer.toFixed(2)}` : '';
     const bkLbl = snap.backend === 'mujoco' ? 'MuJoCo Twin' : 'Discrete Grid';
-    $('learnLine').textContent = `${bkLbl} · Surprise ${(snap.surprise || 0).toFixed(2)} · Updates ${upd}`;
+    $('learnLine').textContent = `${bkLbl}${trustStr} · Surprise ${(snap.surprise || 0).toFixed(2)} · Updates ${upd}`;
 
     const rTxt = (snap.reflection && snap.reflection.text) || '';
     const el = $('reflectText');
@@ -739,7 +718,6 @@
     api('/api/force', { force: [fx, fy], holding_still: holdingStill, breath }).catch(() => {});
   }
 
-  // --- Control Bindings ---
   $('clockSeg').addEventListener('click', async (e) => {
     const b = e.target.closest('button[data-clock]');
     if (!b) return;
@@ -756,10 +734,20 @@
     syncUI();
   });
 
-  $('stageSeg').addEventListener('click', async (e) => {
-    const b = e.target.closest('button[data-stage]');
-    if (!b) return;
-    snap = await api('/api/stage', { stage: Number(b.dataset.stage) });
+  $('depthDecBtn').addEventListener('click', async () => {
+    const next = Math.max(1, ((snap && snap.depth) || 1) - 1);
+    snap = await api('/api/depth', { depth: next });
+    syncUI();
+  });
+
+  $('depthIncBtn').addEventListener('click', async () => {
+    const next = Math.min(6, ((snap && snap.depth) || 1) + 1);
+    snap = await api('/api/depth', { depth: next });
+    syncUI();
+  });
+
+  $('newRoomBtn').addEventListener('click', async () => {
+    snap = await api('/api/new_room', {});
     syncUI();
   });
 
@@ -790,11 +778,6 @@
     }
   });
 
-  $('shiftBtn').addEventListener('click', async () => {
-    snap = await api('/api/shift', {});
-    syncUI();
-  });
-
   $('themeBtn').addEventListener('click', () => {
     isDark = !isDark;
     document.documentElement.classList.toggle('dark', isDark);
@@ -802,13 +785,8 @@
     syncLegend();
   });
 
-  $('resetBtn').addEventListener('click', async () => {
-    snap = await api('/api/reset', { reset_agent: false });
-    syncUI();
-  });
-
   $('pingBtn').addEventListener('click', async () => {
-    snap = await api('/api/ping', { amp: 0.78, emit_immediately: true });
+    snap = await api('/api/ping', { emit_immediately: true });
     syncUI();
   });
 
@@ -825,7 +803,6 @@
     syncUI();
   });
 
-  // Click a tile in your panel to step cleanly toward it
   $('roomCanvas').addEventListener('pointerdown', async (e) => {
     if (!snap || !snap.human_seat || !panelRects.length) return;
     const rect = $('roomCanvas').getBoundingClientRect();
@@ -856,7 +833,7 @@
       pushForce(true);
     } else if (e.code === 'Space') {
       e.preventDefault();
-      snap = await api('/api/ping', { amp: 0.78, emit_immediately: true });
+      snap = await api('/api/ping', { emit_immediately: true });
       syncUI();
     } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
       holdingStill = true;

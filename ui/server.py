@@ -1,4 +1,4 @@
-"""Flask API for Omi 5.0: simple discrete Grid + exact MuJoCo twin, 4 escalating stages, pings & mind comparison."""
+"""Flask API for Omi 6.0: unified procedural mystery room (Grid & MuJoCo twin), depth, fresh seeds & pings."""
 
 from __future__ import annotations
 
@@ -72,53 +72,40 @@ def create_app(
     @app.post("/api/force")
     def post_force() -> Any:
         b = request.get_json(silent=True) or {}
-        room.set_human_force(
-            b.get("force"),
-            holding_still=b.get("holding_still"),
-            breath=b.get("breath"),
-        )
+        room.set_human_force(b.get("force"), holding_still=b.get("holding_still"), breath=b.get("breath"))
         return jsonify({"ok": True, "is_paused": room.is_paused()})
 
     @app.post("/api/step")
     def post_step() -> Any:
         b = request.get_json(silent=True) or {}
-        return jsonify(
-            room.tick(
-                human_force=b.get("force"),
-                human_wave=b.get("wave"),
-                human_amp=b.get("amp"),
-                human_text=str(b.get("text", "")),
-            )
-        )
+        return jsonify(room.tick(human_force=b.get("force"), human_tone=b.get("tone"), human_text=str(b.get("text", ""))))
 
     @app.post("/api/ping")
     @app.post("/api/wave")
-    def post_wave() -> Any:
+    def post_ping() -> Any:
         b = request.get_json(silent=True) or {}
         return jsonify(
-            room.emit_human_wave(
-                amp=b.get("amp"),
-                wave=b.get("wave"),
+            room.emit_human_ping(
+                tone=b.get("tone"),
                 text=str(b.get("text", "")),
                 emit_immediately=bool(b.get("emit_immediately", True)),
             )
         )
 
-    @app.post("/api/stage")
-    def post_stage() -> Any:
+    @app.post("/api/depth")
+    def post_depth() -> Any:
         b = request.get_json(silent=True) or {}
-        return jsonify(room.set_stage(int(b.get("stage", 1)), reset_mind=bool(b.get("reset_mind", False))))
+        return jsonify(room.set_depth(int(b.get("depth", 1)), seed=b.get("seed"), reset_mind=bool(b.get("reset_mind", False))))
+
+    @app.post("/api/new_room")
+    def post_new_room() -> Any:
+        b = request.get_json(silent=True) or {}
+        return jsonify(room.new_room(seed=b.get("seed")))
 
     @app.post("/api/backend")
     def post_backend() -> Any:
         b = request.get_json(silent=True) or {}
         return jsonify(room.set_backend(str(b.get("backend", "grid"))))
-
-    @app.post("/api/shift")
-    def post_shift() -> Any:
-        b = request.get_json(silent=True) or {}
-        active = b.get("active")
-        return jsonify(room.toggle_shift(None if active is None else bool(active)))
 
     @app.post("/api/mind")
     def post_mind() -> Any:
@@ -137,15 +124,6 @@ def create_app(
         b = request.get_json(silent=True) or {}
         return jsonify(room.set_seat_version(str(b.get("seat", "B")), str(b.get("version", "from-0"))))
 
-    @app.post("/api/settings")
-    def post_settings() -> Any:
-        b = request.get_json(silent=True) or {}
-        if "online_learn" in b:
-            room.online_learn = bool(b["online_learn"])
-        if "carry_memory" in b:
-            room.kernel_cfg.carry_memory = bool(b["carry_memory"])
-        return jsonify(room.snapshot())
-
     @app.post("/api/clock")
     def post_clock() -> Any:
         b = request.get_json(silent=True) or {}
@@ -160,7 +138,7 @@ def create_app(
         b = request.get_json(silent=True) or {}
         kw: dict[str, Any] = {
             "backend": b.get("backend"),
-            "stage": b.get("stage"),
+            "depth": b.get("depth"),
             "n_agents": b.get("n_agents"),
             "reward_mode": b.get("reward_mode"),
             "seed": b.get("seed"),
@@ -190,7 +168,7 @@ def create_app(
             }
             label = ag.checkpoint_label
         rep = run_eval_suite(
-            EvalConfig(episodes_per_suite=eps, max_steps=44, backends=[backend]),
+            EvalConfig(episodes_per_suite=eps, max_steps=50, backends=[backend]),
             backend=backend,
             write_reports=False,
             state_bundle=bundle,
