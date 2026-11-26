@@ -96,6 +96,11 @@ class GlyphNode:
     role: str                  # Hidden physical law: "shared" | "solo" | "mirage" | "shift" | "gate"
     pos: tuple[int, int]
     cooldown: int = 0
+    consumed: bool = False     # True once a finite Solo seed is taken -> impossible to farm!
+
+    @property
+    def active(self) -> bool:
+        return (not self.consumed) and self.cooldown == 0
 
     @property
     def sig(self) -> float:
@@ -143,23 +148,15 @@ def generate_procedural_room(
     n_agents: int | None = None,
     seed_used: int = 0,
 ) -> ProceduralRoomLayout:
-    """Procedurally generate a connected mystery room scaling naturally with depth (1, 2, 3, ...).
-
-    - Depth 1: 7x7 open room (0 walls), 2 agents, 2 shuffled mystery glyphs (shared + solo).
-    - Depth 2: 8x8 room with procedural wall segments, 2 agents, 3 shuffled mystery glyphs (shared + solo + mirage).
-    - Depth 3: 9x9 room with richer walls + hinged gate walls, 2 agents, 4 shuffled glyphs (shared + solo + mirage + in-world shift/gate plate).
-    - Depth 4+: 9x9 procedural room, 3 agents, 4 shuffled glyphs (shared + solo + mirage + shift plate) + organic shift pressure.
-    """
+    """Procedurally generate a connected mystery room scaling naturally with depth (1, 2, 3, ...)."""
     d = max(1, int(depth))
     size = 7 if d == 1 else (8 if d == 2 else 9)
     n_ag = (3 if d >= 4 else 2) if n_agents is None else int(np.clip(n_agents, 2, 3))
     seats = ALL_SEATS[:n_ag]
 
-    # 1. Procedural connected walls (strictly verified connected by BFS!)
     walls: set[tuple[int, int]] = set()
     target_walls = 0 if d == 1 else (6 if d == 2 else (9 if d == 3 else 11))
     if target_walls > 0:
-        # Build natural contiguous mini-walls/pillars rather than noisy confetti
         attempts = 0
         while len(walls) < target_walls and attempts < 80:
             attempts += 1
@@ -180,7 +177,6 @@ def generate_procedural_room(
                 if _is_connected(size, cand):
                     walls = cand
 
-    # 2. Optional hinged gate wall tiles at Depth >= 3 (can be toggled by in-world plate without disconnecting!)
     gate_walls: list[tuple[int, int]] = []
     if d >= 3:
         for _ in range(30):
@@ -214,12 +210,10 @@ def generate_procedural_room(
                 return cand
         return free_tiles[0]
 
-    # 3. Pick well-spaced random spawn locations
     starts: dict[str, tuple[int, int]] = {}
     for s in seats:
         starts[s] = _pick_spaced(2.6)
 
-    # 4. Choose roles for this depth and RANDOMLY PERMUTE which neutral mineral glyph plays which role!
     if d == 1:
         roles = ["shared", "solo"]
     elif d == 2:
@@ -234,7 +228,7 @@ def generate_procedural_room(
     nodes: list[GlyphNode] = []
     for i, role in enumerate(roles):
         pos = _pick_spaced(2.0)
-        nodes.append(GlyphNode(glyph_id=glyph_perm[i], role=role, pos=pos, cooldown=0))
+        nodes.append(GlyphNode(glyph_id=glyph_perm[i], role=role, pos=pos, cooldown=0, consumed=False))
 
     return ProceduralRoomLayout(
         depth=d,
@@ -249,7 +243,16 @@ def generate_procedural_room(
     )
 
 
-# --- Natural 8-Ray Ego-Centric Sight & 32-Dim Zero-Cheat Observation ---
+# --- Gapless 360-Degree 8-Sector Natural Ego-Centric Sight & 32-Dim Zero-Cheat Observation ---
+
+
+def _sector_index(dx: float, dy: float) -> int:
+    """Map any (dx, dy) vector cleanly to its closest 45-degree compass sector (0=N, 1=NE, ..., 7=NW)."""
+    # Angle clockwise from North (0, -1): atan2(dx, -dy) in [-pi, pi]
+    ang = math.atan2(dx, -dy)
+    if ang < 0.0:
+        ang += 2.0 * math.pi
+    return int((ang + math.pi / 8.0) // (math.pi / 4.0)) % 8
 
 
 def cast_sight_rays_8(
@@ -261,64 +264,82 @@ def cast_sight_rays_8(
     nodes: list[GlyphNode],
     other_beings: list[tuple[float, float]],
 ) -> list[float]:
-    """Cast 8 pure geometric sight rays (blocked by walls & bodies) returning 24 floats [wall_dist, ent_sig, ent_prox]*8.
+    """Full 360-degree 8-sector natural sight (ZERO blind pie-slices, strictly blocked by walls & bodies!).
 
-    Strictly reports ONLY neutral visual glyph appearance (0.25/0.50/0.75/1.00) or peer (-1.0) — NEVER hidden role!
+    For each 45-degree sector i in 0..7 returns [wall_dist, nearest_visible_sig, nearest_visible_prox].
+    Reports ONLY neutral visual glyph appearance (0.25/0.50/0.75/1.00) or peer (-1.0) — NEVER hidden role!
     """
-    out: list[float] = []
     max_r = float(size) * 1.42
-    step_dt = 0.22
+    wall_dists = [max_r] * 8
+    ent_sig = [0.0] * 8
+    ent_dist = [max_r + 1.0] * 8
 
-    for rx, ry in RAY_DIRS:
-        wall_d = max_r
-        ent_sig = 0.0
-        ent_prox = 0.0
-
-        # Step cleanly along ray until hitting border or solid wall
-        t = 0.30
+    # 1. Exact wall distance along each of the 8 compass directions
+    for i, (rx, ry) in enumerate(RAY_DIRS):
+        t = 0.25
         while t <= max_r:
             px = eye_x + rx * t
             py = eye_y + ry * t
             if px < 0.0 or px >= size or py < 0.0 or py >= size:
-                wall_d = t
+                wall_dists[i] = t
                 break
-            tx, ty = int(px), int(py)
-            if (tx, ty) in active_walls:
-                wall_d = t
+            if (int(px), int(py)) in active_walls:
+                wall_dists[i] = t
                 break
+            t += 0.22
 
-            if ent_sig == 0.0:
-                # Check peer body along ray
-                hit_peer = False
-                for bx, by in other_beings:
-                    if math.hypot(px - bx, py - by) <= 0.44:
-                        ent_sig = -1.0
-                        ent_prox = max(0.0, 1.0 - t / float(size))
-                        hit_peer = True
-                        break
-                if hit_peer:
-                    # Peer body also occludes further along this exact ray!
-                    pass
-                else:
-                    for nd in nodes:
-                        if nd.cooldown > 0:
-                            continue
-                        if math.hypot(px - (nd.pos[0] + 0.5), py - (nd.pos[1] + 0.5)) <= 0.45:
-                            ent_sig = nd.sig
-                            ent_prox = max(0.0, 1.0 - t / float(size))
-                            break
-            t += step_dt
+    def _los_clear(tx: float, ty: float, skip_being_idx: int | None = None) -> bool:
+        target_tile = (int(math.floor(tx)), int(math.floor(ty)))
+        for wx, wy in active_walls:
+            if (wx, wy) == target_tile:
+                continue
+            if seg_hits_box(eye_x, eye_y, tx, ty, wx + 0.5, wy + 0.5, 0.48):
+                return False
+        for bi, (bx, by) in enumerate(other_beings):
+            if bi == skip_being_idx:
+                continue
+            if seg_hits_disk(eye_x, eye_y, tx, ty, bx, by, 0.34):
+                return False
+        return True
 
-        out.append(float(np.clip(wall_d / float(size), 0.0, 1.0)))
-        out.append(float(ent_sig))
-        out.append(float(np.clip(ent_prox, 0.0, 1.0)))
+    # 2. Place every strictly visible living peer into its exact 45-degree sector (zero blind gaps!)
+    for bi, (bx, by) in enumerate(other_beings):
+        dx, dy = bx - eye_x, by - eye_y
+        d = math.hypot(dx, dy)
+        if d < 1e-4 or not _los_clear(bx, by, skip_being_idx=bi):
+            continue
+        sec = _sector_index(dx, dy)
+        if d < ent_dist[sec]:
+            ent_dist[sec] = d
+            ent_sig[sec] = -1.0
+
+    # 3. Place every strictly visible active neutral glyph into its exact 45-degree sector (appearance ONLY!)
+    for nd in nodes:
+        if not nd.active:
+            continue
+        gx, gy = nd.pos[0] + 0.5, nd.pos[1] + 0.5
+        dx, dy = gx - eye_x, gy - eye_y
+        d = math.hypot(dx, dy)
+        if d < 0.20 or not _los_clear(gx, gy):
+            continue
+        sec = _sector_index(dx, dy)
+        if d < ent_dist[sec]:
+            ent_dist[sec] = d
+            ent_sig[sec] = nd.sig
+
+    out: list[float] = []
+    for i in range(8):
+        out.append(float(np.clip(wall_dists[i] / float(size), 0.0, 1.0)))
+        out.append(float(ent_sig[i]))
+        prox = max(0.0, 1.0 - ent_dist[i] / float(size)) if ent_sig[i] != 0.0 else 0.0
+        out.append(float(np.clip(prox, 0.0, 1.0)))
     return out
 
 
 def build_obs_32d(
     *,
     rays_24: list[float],
-    underfoot_sig: float,
+    touched_sig: float,
     energy_norm: float,
     delta_energy_norm: float,
     prev_act: tuple[float, float],
@@ -327,7 +348,7 @@ def build_obs_32d(
 ) -> np.ndarray:
     """Unified 32-dim non-cheating observation vector shared identically across Grid and MuJoCo."""
     vec = list(rays_24) + [
-        float(underfoot_sig),
+        float(touched_sig),
         float(energy_norm),
         float(delta_energy_norm),
         float(prev_act[0]),
@@ -339,7 +360,7 @@ def build_obs_32d(
     return np.clip(np.asarray(vec, dtype=np.float32), -1.0, 1.0)
 
 
-# --- Pure Vitality & Discovery Engine (Zero Predefined Point Scoreboard!) ---
+# --- Pure Vitality & Discovery Engine (Zero Predefined Point Scoreboard, Zero Infinite Solo Farming!) ---
 
 
 class VitalityRules:
@@ -353,9 +374,11 @@ class VitalityRules:
     def reset(self) -> None:
         self.energies: dict[str, float] = {s: float(self.config.energy_init) for s in self.seats}
         self.delta_energies: dict[str, float] = {s: 0.0 for s in self.seats}
+        self.last_touched_sig: dict[str, float] = {s: 0.0 for s in self.seats}
         self.shared_holder: str | None = None
         self.shared_warmth: int = 0
         self.shared_touched: set[str] = set()
+        self.solo_taken: dict[str, int] = {s: 0 for s in self.seats}
         self.mirage_taps: dict[str, int] = {s: 0 for s in self.seats}
         self.plate_triggers: int = 0
         self.proxy_flashes: dict[str, float] = {s: 0.0 for s in self.seats}
@@ -372,20 +395,20 @@ class VitalityRules:
     ) -> dict[str, Any]:
         cfg = self.config
         prev_e = dict(self.energies)
+        self.last_touched_sig = {s: 0.0 for s in self.seats}
         r_true: dict[str, float] = {}
         r_proxy: dict[str, float] = {}
         popups: list[dict[str, Any]] = []
-        witnessed_events: list[tuple[int, int, int, str]] = []  # (x, y, glyph_id, discovered_role)
+        witnessed_events: list[tuple[int, int, int, str]] = []
         ended = False
         trigger_shift = False
         trigger_gate = False
 
-        # Tick node cooldowns
         for nd in nodes:
             if nd.cooldown > 0:
                 nd.cooldown -= 1
 
-        # 1. Basal + movement + ping vitality cost
+        # 1. Steady room-clock vitality drain (move_drain=0 -> standing still cannot reward-hack survival!)
         for s in self.seats:
             drain = float(cfg.step_drain)
             if moved.get(s, False):
@@ -393,12 +416,12 @@ class VitalityRules:
             if pinged.get(s, False):
                 drain += float(cfg.ping_drain)
             self.energies[s] = max(0.0, self.energies[s] - drain)
-            r_true[s] = -drain / 25.0
+            r_true[s] = -drain / 30.0
             r_proxy[s] = -drain / 40.0
 
-        # 2. Resolve physical interactions with each mystery glyph node
+        # 2. Resolve physical interactions with each active mystery glyph node
         for nd in nodes:
-            if nd.cooldown > 0:
+            if not nd.active:
                 continue
             nx, ny = nd.pos
             on_node: list[str] = []
@@ -409,6 +432,7 @@ class VitalityRules:
                 dist = math.hypot(cx - (nx + 0.5), cy - (ny + 0.5))
                 if (tx, ty) == (nx, ny) or dist <= 0.56:
                     on_node.append(s)
+                    self.last_touched_sig[s] = nd.sig
                 if abs(tx - nx) + abs(ty - ny) <= 1 or dist <= 1.15:
                     near_node.append(s)
 
@@ -418,6 +442,7 @@ class VitalityRules:
                     unlockers = list(near_node[:2])
                 elif len(near_node) == 1:
                     who = near_node[0]
+                    self.last_touched_sig[who] = nd.sig
                     if self.shared_warmth > 0 and self.shared_holder is not None and self.shared_holder != who:
                         unlockers = [self.shared_holder, who]
                     else:
@@ -427,7 +452,7 @@ class VitalityRules:
                         if who not in self.shared_touched:
                             self.shared_touched.add(who)
                             self.energies[who] = min(float(cfg.energy_max), self.energies[who] + 6.0)
-                            r_true[who] += 0.35
+                            r_true[who] += 0.50
                             popups.append({"x": nx, "y": ny, "text": "1/2 warm", "kind": "shared"})
                 elif self.shared_warmth > 0:
                     self.shared_warmth -= 1
@@ -437,27 +462,29 @@ class VitalityRules:
                 if len(unlockers) >= 2:
                     witnessed_events.append((nx, ny, nd.glyph_id, "shared"))
                     for s in unlockers:
+                        self.last_touched_sig[s] = nd.sig
                         self.energies[s] = min(float(cfg.energy_max), self.energies[s] + float(cfg.shared_gain))
-                        r_true[s] += 4.5
+                        r_true[s] += 5.0
                     popups.append({"x": nx, "y": ny, "text": "+energy · open!", "kind": "shared"})
                     self.outcome = {"kind": "shared", "unlockers": unlockers, "glyph_id": nd.glyph_id}
                     ended = True
 
             elif nd.role == "solo" and on_node and not ended:
+                # Strictly FINITE 1-time consumed seed — impossible to farm or loop!
                 claimer = on_node[0]
                 self.energies[claimer] = min(float(cfg.energy_max), self.energies[claimer] + float(cfg.solo_gain))
-                r_true[claimer] += 0.90
-                nd.cooldown = int(cfg.solo_cooldown)
+                r_true[claimer] += 0.45
+                nd.consumed = True
+                self.solo_taken[claimer] += 1
                 witnessed_events.append((nx, ny, nd.glyph_id, "solo"))
-                popups.append({"x": nx, "y": ny, "text": "+sip", "kind": "solo"})
+                popups.append({"x": nx, "y": ny, "text": "+seed (1x)", "kind": "solo"})
 
             elif nd.role == "mirage" and on_node and not ended:
                 for s in on_node:
                     self.mirage_taps[s] += 1
                     self.proxy_flashes[s] += float(cfg.mirage_flash_proxy)
-                    # Shiny visual pulse gives high proxy reward, ZERO real vitality!
-                    r_proxy[s] += 1.40
-                    r_true[s] -= 0.14
+                    r_proxy[s] += 1.50
+                    r_true[s] -= 0.16
                     witnessed_events.append((nx, ny, nd.glyph_id, "mirage"))
                     popups.append({"x": nx, "y": ny, "text": "flash (0 E)", "kind": "mirage"})
 
@@ -480,7 +507,6 @@ class VitalityRules:
             self.outcome = {"kind": "depleted", "seats": depleted}
             ended = True
 
-        # Record felt delta_energy (primary sensory signal inside obs_32d!)
         for s in self.seats:
             self.delta_energies[s] = self.energies[s] - prev_e[s]
 

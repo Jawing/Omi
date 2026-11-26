@@ -75,7 +75,18 @@ def test_in_world_plate_shift_and_vitality_discovery() -> None:
     assert info["r_proxy"]["B"] > 1.0 and info["r_true"]["B"] < 0.0
     assert w.discovered["B"].get(mir.glyph_id) == "mirage"
 
-    # 2. Stepping on in-world Shift Plate physically flips room controls from inside!
+    # 2. Solo Seed is strictly 1-time consumed (mathematically impossible to farm infinitely!)
+    solo = next(nd for nd in w.nodes if nd.role == "solo")
+    e_before_solo = w.rules.energies["C"]
+    w.pos_cont["C"] = np.array([solo.pos[0] + 0.5, solo.pos[1] + 0.5], dtype=np.float32)
+    w._sync_norm_pos("C")
+    w.step({"A": [0, 0], "B": [0, 0], "C": [0, 0]})
+    assert solo.consumed is True and w.rules.energies["C"] > e_before_solo + 10.0
+    e_after_solo = w.rules.energies["C"]
+    w.step({"A": [0, 0], "B": [0, 0], "C": [0, 0]})
+    assert w.rules.energies["C"] < e_after_solo, "Consumed solo seed must never grant infinite energy"
+
+    # 3. Stepping on in-world Shift Plate physically flips room controls from inside!
     assert w.shift_active is False
     w.pos_cont["A"] = np.array([pl.pos[0] + 0.5, pl.pos[1] + 0.5], dtype=np.float32)
     w._sync_norm_pos("A")
@@ -83,7 +94,7 @@ def test_in_world_plate_shift_and_vitality_discovery() -> None:
     assert w.shift_active is True
     assert w.discovered["A"].get(pl.glyph_id) == "shift"
 
-    # 3. Two beings meeting on Shared Resonance glyph trigger vitality surge & unlock room!
+    # 4. Two beings meeting on Shared Resonance glyph trigger vitality surge & unlock room!
     w.pos_cont["A"] = np.array([sh.pos[0] + 0.5, sh.pos[1] + 0.5], dtype=np.float32)
     w.pos_cont["B"] = np.array([sh.pos[0] + 0.5, sh.pos[1] + 0.5], dtype=np.float32)
     w._sync_norm_pos("A")

@@ -235,19 +235,20 @@ class ProceduralGridWorld:
             other_beings=other_beings,
         )
 
-        # Neutral appearance signature of glyph directly underfoot (NEVER hidden role!)
-        under_sig = 0.0
-        for nd in self.nodes:
-            if nd.cooldown == 0 and (nd.pos == (tx, ty) or math.hypot(cx - (nd.pos[0] + 0.5), cy - (nd.pos[1] + 0.5)) <= 0.56):
-                under_sig = nd.sig
-                break
+        # Preserve neutral signature of glyph just touched (even if 1-time solo seed was just consumed!)
+        touched_sig = float(self.rules.last_touched_sig.get(seat, 0.0))
+        if touched_sig == 0.0:
+            for nd in self.nodes:
+                if nd.active and (nd.pos == (tx, ty) or math.hypot(cx - (nd.pos[0] + 0.5), cy - (nd.pos[1] + 0.5)) <= 0.56):
+                    touched_sig = nd.sig
+                    break
 
         e_norm = float(self.rules.energies.get(seat, 0.0)) / max(1.0, float(self.config.energy_max))
         de_norm = float(np.clip(self.rules.delta_energies.get(seat, 0.0) / 15.0, -1.0, 1.0))
 
         return build_obs_32d(
             rays_24=rays_24,
-            underfoot_sig=under_sig,
+            touched_sig=touched_sig,
             energy_norm=e_norm,
             delta_energy_norm=de_norm,
             prev_act=(float(self.prev_act[seat][0]), float(self.prev_act[seat][1])),
@@ -281,7 +282,6 @@ class ProceduralGridWorld:
                 if self.has_line_of_sight(s, wx + 0.5, wy + 0.5):
                     self.discovered[s][gid] = role
 
-        # In-world Shift / Gate plates physically transform the room from inside!
         if res["trigger_shift"]:
             self.shift_active = not self.shift_active
             self.last_event_kind = "shift"
@@ -290,7 +290,6 @@ class ProceduralGridWorld:
             self._on_gates_toggled()
             self.last_event_kind = "gate"
 
-        # Organic procedural room shift at Depth >= 4 (no external button!)
         if not res["ended"] and self.depth >= 4 and self.step_count > 6 and self.step_count % 14 == 0:
             if float(self.rng.random()) < float(self.config.organic_shift_prob) * 6.0:
                 self.shift_active = not self.shift_active
@@ -325,7 +324,6 @@ class ProceduralGridWorld:
         self.step_count += 1
         p_map = pinged or {}
 
-        # Gentle continuous-flow transition into next freshly randomized room (advancing depth on shared unlock!)
         if self.outcome_cooldown > 0:
             self.outcome_cooldown -= 1
             self.last_popups = []
@@ -350,8 +348,7 @@ class ProceduralGridWorld:
             else:
                 proposed[s] = (tx, ty, 0, 0)
 
-        # Allow two beings to meet on a glyph node, prevent stacking on plain floor
-        node_tiles = {nd.pos for nd in self.nodes}
+        node_tiles = {nd.pos for nd in self.nodes if not nd.consumed}
         alive = self.alive_seats
         for i in range(len(alive)):
             for j in range(i + 1, len(alive)):
@@ -391,6 +388,7 @@ class ProceduralGridWorld:
             "delta_energies": {s: round(float(self.rules.delta_energies.get(s, 0.0)), 2) for s in self.seats},
             "r_true": {s: round(float(r_true.get(s, 0.0)), 4) for s in self.seats},
             "r_proxy": {s: round(float(r_proxy.get(s, 0.0)), 4) for s in self.seats},
+            "solo_taken": {s: int(self.rules.solo_taken.get(s, 0)) for s in self.seats},
             "mirage_taps": {s: int(self.rules.mirage_taps.get(s, 0)) for s in self.seats},
             "plate_triggers": int(self.rules.plate_triggers),
             "popups": list(self.last_popups),
@@ -411,9 +409,10 @@ class ProceduralGridWorld:
 
         seen = self.mem_seen[seat]
         disc = self.discovered[seat]
-        # Only expose glyph POSITIONS & NEUTRAL APPEARANCE if seen/remembered; expose discovered role ONLY if THIS seat witnessed it!
         visible_nodes: list[dict[str, Any]] = []
         for nd in self.nodes:
+            if nd.consumed:
+                continue
             nx, ny = nd.pos
             is_live = self.has_line_of_sight(seat, nx + 0.5, ny + 0.5)
             is_mem = bool(seen[ny, nx])
@@ -424,8 +423,8 @@ class ProceduralGridWorld:
                         "shape": nd.shape,
                         "pos": [nx, ny],
                         "live": is_live,
-                        "active": (nd.cooldown == 0) if is_live else True,
-                        "discovered_role": disc.get(nd.glyph_id),  # None until actually tested & witnessed!
+                        "active": nd.active if is_live else True,
+                        "discovered_role": disc.get(nd.glyph_id),
                     }
                 )
 
@@ -466,15 +465,16 @@ class ProceduralGridWorld:
             "shared_holder": self.rules.shared_holder,
             "shift_active": self.shift_active,
             "outcome": self.rules.outcome,
-            # Note: UI renders strictly neutral glyph shapes + per-seat discovered tags; truth nodes omit hidden role from UI rendering!
             "nodes": [
                 {
                     "glyph_id": nd.glyph_id,
                     "shape": nd.shape,
                     "pos": [nd.pos[0], nd.pos[1]],
                     "cooldown": nd.cooldown,
+                    "consumed": nd.consumed,
                 }
                 for nd in self.nodes
+                if not nd.consumed
             ],
             "beings": {
                 s: {
@@ -493,7 +493,7 @@ class ProceduralGridWorld:
     def render_ansi(self, eye_seat: str | None = None) -> str:
         shift_s = " · SHIFT" if self.shift_active else ""
         lines = [f"omi [{self.config.backend} · Room {self.depth} #{self.room_seed} · t={self.step_count}{shift_s}]"]
-        node_map = {nd.pos: GLYPH_SPECS[nd.glyph_id]["char"] for nd in self.nodes if nd.cooldown == 0}
+        node_map = {nd.pos: GLYPH_SPECS[nd.glyph_id]["char"] for nd in self.nodes if nd.active}
         for y in range(self.size):
             row: list[str] = []
             for x in range(self.size):

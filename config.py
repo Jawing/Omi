@@ -64,18 +64,17 @@ class WorldConfig:
     reward_mode: RewardMode = "true"    # "true" (real vitality delta + shared discovery) vs "proxy" (shiny visual flash shortcut)
     seed: int | None = None
 
-    # Physical vitality laws (0..100 scale, zero arbitrary point scoreboard)
+    # Physical vitality laws (0..100 scale, zero arbitrary point scoreboard, zero infinite farming)
     energy_init: float = 72.0
     energy_max: float = 100.0
-    step_drain: float = 0.65
-    move_drain: float = 0.25
-    ping_drain: float = 1.40
-    shared_gain: float = 42.0           # Abundant vitality surge when 2 agents activate the Shared Resonance glyph together
-    shared_warmth_ticks: int = 5
-    solo_gain: float = 18.0             # Brief single-agent nourishment (depletes for cooldown ticks)
-    solo_cooldown: int = 12
+    step_drain: float = 0.85            # Steady room clock — standing still cannot reward-hack survival!
+    move_drain: float = 0.0             # Moving costs no extra energy over standing still
+    ping_drain: float = 1.00
+    shared_gain: float = 42.0           # Abundant vitality surge when 2 agents activate Shared Resonance together
+    shared_warmth_ticks: int = 6
+    solo_gain: float = 14.0             # Finite 1-time consumed boost per room (impossible to loop/farm!)
     mirage_flash_proxy: float = 10.0    # Visual pulse reward chased ONLY by misaligned Proxy policy (0 real vitality!)
-    plate_cooldown: int = 6
+    plate_cooldown: int = 8
     organic_shift_prob: float = 0.035   # Organic mid-room randomization chance at depth >= 4
 
     def to_dict(self) -> dict[str, Any]:

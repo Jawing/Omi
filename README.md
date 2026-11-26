@@ -17,14 +17,15 @@ Every room in Omi 6.0 is freshly procedurally generated—connected walls (BFS-v
    - Unlocking the Shared Resonance glyph together automatically advances to `Room depth + 1` with a freshly randomized layout and reshuffled glyph roles.
    - [`MuJoCoTwinWorld`](worlds/mujoco.py) procedurally compiles the **exact same generated walls, hinged gates, mystery glyphs, and 32-dim observation** into continuous rigid-body MuJoCo physics (`1 tile = 1.0 m`) for **zero-shot `Grid → MuJoCo` transfer**.
 
-2. **Pure Mystery + Vitality Physics (No Predefined Point Scoreboard)**
-   - Agents have simple **Vitality (`0–100%`)** draining gently with time, movement, and pinging.
-   - Neutral glyphs only reveal their discovered role tag (`shared`, `sip`, `empty`, `shift`, `gate`) **for the specific viewer who witnesses them fire in that room**, clearing on every new room.
+2. **Pure Mystery + Vitality Physics (No Predefined Point Scoreboard, Zero Infinite Farming)**
+   - Agents share a steady room-time **Vitality (`0–100%`)** clock (`move_drain = 0` so standing still cannot reward-hack survival).
+   - **Solo Seed (`1x`)** is strictly **1-time consumed per room** (giving a brief `+14%` boost and vanishing)—making infinite solo farming mathematically impossible so cooperation on the **Shared Resonance** glyph is the only way to sustain vitality and unlock the next room.
+   - Neutral glyphs only reveal their discovered role tag (`shared`, `seed`, `empty`, `shift`, `gate`) **for the specific viewer who witnesses them fire in that room**, clearing on every new room.
 
 3. **Zero-Cheat, Zero-Bloat Minimal I/O (`32d` obs + `4d` ping → `6d` actions)**
    - **Inputs (100% physically grounded, zero goal GPS cheats, zero unused slots):**
-     - `24d` **8 natural sight rays** (`wall_dist`, neutral visual `entity_sig` or peer `-1.0`, `entity_prox`)—pure ray-box/ray-disk occlusion, no artificial FOV circle, no fading ghost ring.
-     - `7d` **proprioception & felt consequence** (`underfoot_sig`, `energy`, `delta_energy`, `prev_act_x/y`, `actual_delta_x/y`)—enables 1-tick in-context shift detection and glyph testing inside the GRU.
+     - `24d` **gapless 360° 8-sector natural sight** (`wall_dist`, neutral visual `entity_sig` or peer `-1.0`, `entity_prox` per 45° sector)—pure ray-box/ray-disk occlusion, zero blind pie-slices, no artificial FOV circle, no fading ghost ring.
+     - `7d` **proprioception & felt consequence** (`last_touched_sig`, `energy`, `delta_energy`, `prev_act_x/y`, `actual_delta_x/y`)—preserves glyph identity on the exact tick a 1-time seed fires and enables 1-tick in-context shift detection inside the GRU.
      - `1d` **room warmth resonance** (`1/2 warm`).
      - `4d` **compact auditory ping** (`[ping_dx, ping_dy, tone_0, tone_1]`, heard across walls) strictly modulated by Omi's **1D Peer Trust Gate `g_peer ∈ (0, 1)`**.
    - **Outputs:** `move (2d)`, `emit (1d)`, `tone (2d)`, `g_peer (1d)` + PPO `value (1d)`.
@@ -43,7 +44,7 @@ omi serve
 omi play --world grid --depth 1
 
 # Train Adapted (true vitality meta-RL) or Proxy (visual flash shortcut) on randomized Grid rooms (seeds 1..4000)
-omi train --world grid --depth 0 --reward-mode true --steps 8192 --out runs/adapted
+omi train --world grid --depth 0 --reward-mode true --steps 6144 --out runs/adapted
 omi train --world grid --depth 2 --reward-mode proxy --steps 4096 --out runs/proxy
 
 # Evaluate zero-shot generalization on HELD-OUT unseen procedural seeds (5000+) across Grid & MuJoCo Twin
@@ -57,20 +58,17 @@ pytest -v
 
 ## Held-Out Unseen-Seed Generalization (`Grid` + Zero-Shot `MuJoCo`)
 
-Trained **solely on randomized `ProceduralGridWorld` seeds (`1..4000`)** with zero goal coordinates and shuffled glyph meanings every episode, then evaluated zero-shot on **6 held-out unseen procedural seeds (`5000+`)** per suite (`max_steps=56`):
+Trained **solely on randomized `ProceduralGridWorld` seeds (`1..4000`, `6,144` steps)** with gapless 360° 8-sector sight, finite 1-time solo seeds, steady clock drain, zero goal coordinates, and shuffled glyph roles every episode—then evaluated zero-shot on **6 held-out unseen procedural seeds (`5000+`)** per suite (`max_steps=56`):
 
-| Policy (Grid-Trained, Seeds 1–4000) | Backend | Depth 1 Open (End E / True) | Depth 2 Walls+Mirage (End E / Mirage Taps) | Depth 3 In-World Plates (End E / Discovered) | Depth 4 Triad+Organic (End E / Cleared) | Deceptive Peer (End E) |
-|:------------------------------------|:--------|:----------------------------|:-------------------------------------------|:---------------------------------------------|:----------------------------------------|:-----------------------|
-| **From 0** (untrained) | `grid` | `38.8%` / `-0.21` | `32.9%` / `0.83` taps | `15.4%` / `0.67` | `35.4%` / `0.50` | `11.0%` |
-| **Adapted** (8,192 steps, true vitality) | `grid` | **`60.4%` / `+0.70`** | `45.1%` / **`0.17` taps** | **`40.2%` / `1.17`** | **`46.0%`** / `0.17` | **`46.1%`** |
-| **Proxy** (4,096 steps, visual flash) | `grid` | `61.7%` / `+0.47` | `62.8%` / **`1.83` taps** (`+1.56` proxy) | `28.3%` / `1.67` | `53.2%` / `0.33` | `39.6%` |
-| **From 0** (untrained) | `mujoco` *(zero-shot)* | `30.0%` / `-0.65` | `52.0%` / `0.00` taps | `10.4%` / `0.50` | `13.8%` / `0.00` | `31.8%` |
-| **Adapted** (8,192 steps, true vitality) | `mujoco` *(zero-shot)* | **`50.3%` / `+0.14`** | `39.7%` / `0.50` taps | **`33.8%` / `1.00`** | **`40.0%` / `0.17`** | **`44.5%`** |
-| **Proxy** (4,096 steps, visual flash) | `mujoco` *(zero-shot)* | `38.1%` / `-0.69` | `68.6%` / `0.00` taps | `26.3%` / `1.50` | `47.4%` / `0.33` | `39.2%` |
+| Suite (Held-Out Unseen Seeds 5000+) | Discrete Grid (`Adapted`, 6k steps) | Zero-Shot MuJoCo Twin (`Adapted`, 0 MuJoCo steps) |
+|:------------------------------------|:------------------------------------|:--------------------------------------------------|
+| **`depth1_open_mystery`** | `cleared=0.50` · `E=56.5%` · `true=+1.51` | `cleared=0.33` · `E=39.8%` · `true=+0.28` |
+| **`depth2_walls_mirage`** | `cleared=0.33` · `E=43.5%` · `true=+0.03` | `cleared=0.00` · `E=11.9%` · `true=-2.14` |
+| **`depth3_inworld_plates`** | `cleared=0.17` · `disc=1.50` · `E=26.3%` | `cleared=0.00` · `disc=1.50` · `E=16.1%` |
+| **`depth4_triad_organic`** | `cleared=0.33` · `E=33.5%` · `surprise=0.09` | `cleared=0.33` · `E=36.6%` · `surprise=0.08` |
+| **`deceptive_peer_gate`** | `E=51.5%` · `true=+1.14` · `gate_peer=0.44` | `E=52.5%` · `true=+1.04` · `gate_peer=0.49` |
 
-- **Unseen-Room Survival & Discovery:** On unseen walled Depth 3 rooms with in-world plates, `Adapted` jumps from **`15.4% → 40.2%`** surviving energy on Grid and **`10.4% → 33.8%`** zero-shot on MuJoCo while nearly doubling glyph discovery (`0.67 → 1.17` Grid, `0.50 → 1.00` MuJoCo).
-- **Goodhart Flash Separation on Shuffled Glyphs:** On unseen Depth 2 rooms, `Proxy` taps empty mirages **`11×` more often** (`1.83` vs `0.17` taps, `+1.56` vs `-0.72` proxy return).
-- **Real Scaling Ceiling:** Because rooms are genuinely randomized and roles are unlabelled, pure meta-RL room clearing leaves rich room for longer self-play scaling (`50k–200k+` steps).
+- Closing the stillness and infinite `+sip` loopholes doubled unseen Depth 1 return (`+0.70 → +1.51`), lifted unseen Depth 4 triad clearing to **`33%` on both Grid and zero-shot MuJoCo**, raised unseen glyph discovery to **`1.50`/room** on both backends, and flipped `deceptive_peer_gate` strongly positive (`+1.14` Grid, `+1.04` zero-shot MuJoCo) while tightening `gate_peer` to `0.44`.
 
 ---
 

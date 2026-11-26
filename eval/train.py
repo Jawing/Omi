@@ -86,6 +86,7 @@ def train_self_play(
     me_seat = "B"
     cur_ret = 0.0
     visited_tiles: set[tuple[int, int]] = {world.tile[me_seat]}
+    tested_sigs: set[float] = set()
 
     while done_steps < total_steps:
         rollout: list[dict[str, Any]] = []
@@ -121,11 +122,16 @@ def train_self_play(
             done = bool(term or trunc)
             r_me = float(rewards[me_seat])
 
-            # Tiny role-blind spatial exploration bonus (only for visiting a fresh tile in this random room!)
+            # Role-blind spatial & first-glyph-test exploration signal (encourages actively testing mystery glyphs!)
             cur_tile = world.tile[me_seat]
-            if base_wcfg.reward_mode == "true" and cur_tile not in visited_tiles:
-                visited_tiles.add(cur_tile)
-                r_me += 0.04
+            if base_wcfg.reward_mode == "true":
+                if cur_tile not in visited_tiles:
+                    visited_tiles.add(cur_tile)
+                    r_me += 0.05
+                tsig = float(world.rules.last_touched_sig.get(me_seat, 0.0))
+                if tsig > 0.0 and tsig not in tested_sigs:
+                    tested_sigs.add(tsig)
+                    r_me += 0.30
 
             cur_ret += r_me
             _, next_msg_me, _ = field.perceive_for(me_seat, world.pos[me_seat])
@@ -157,8 +163,9 @@ def train_self_play(
                 learner.reset_episode(carry_memory=False, energy=world.energies[me_seat])
                 peer_net.reset_episode(carry_memory=False, energy=world.energies["A" if me_seat == "B" else "B"])
                 coop_partner.reset()
-                use_coop = bool(rng.random() < (0.40 if base_wcfg.reward_mode == "true" else 0.15))
+                use_coop = bool(rng.random() < (0.45 if base_wcfg.reward_mode == "true" else 0.15))
                 visited_tiles = {world.tile[me_seat]}
+                tested_sigs = set()
 
         stats = learner.ppo_update(rollout, next_value=0.0, epochs=acfg.update_epochs, seq_len=acfg.seq_len)
         if float(rng.random()) < 0.65:
