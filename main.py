@@ -1,4 +1,4 @@
-"""Omi CLI entrypoint: serve | play | train | eval | demo."""
+"""Omi 5.0 CLI entrypoint: serve | play | train | eval | demo."""
 
 from __future__ import annotations
 
@@ -20,9 +20,7 @@ def cmd_play(args: argparse.Namespace) -> int:
     room = LiveRoom(
         world_cfg=WorldConfig(
             backend=args.world,
-            trial=args.trial,
-            n_agents=args.agents,
-            tension=args.tension,
+            stage=args.stage,
             max_steps=args.max_steps,
             continuous_flow=True,
             seed=args.seed,
@@ -41,9 +39,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     app = create_app(
         world_cfg=WorldConfig(
             backend=args.world,
-            trial=args.trial,
-            n_agents=args.agents,
-            tension=args.tension,
+            stage=args.stage,
             continuous_flow=True,
             reward_mode=args.reward_mode,
         ),
@@ -51,10 +47,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         human_seat=human,
         checkpoint=args.checkpoint,
     )
-    print(
-        f"omi running at http://{args.host}:{args.port} "
-        f"(world={args.world}, trial={args.trial}, clock={args.clock})"
-    )
+    print(f"omi 5.0 running at http://{args.host}:{args.port} (world={args.world}, stage={args.stage}, clock={args.clock})")
     app.run(host=args.host, port=args.port, debug=False)
     return 0
 
@@ -62,45 +55,40 @@ def cmd_serve(args: argparse.Namespace) -> int:
 def cmd_train(args: argparse.Namespace) -> int:
     w_cfg = WorldConfig(
         backend=args.world,
-        trial=args.trial,
-        n_agents=args.agents,
-        tension=args.tension,
+        stage=args.stage,
         max_steps=args.max_steps,
         continuous_flow=False,
         reward_mode=args.reward_mode,
         shift_step=args.shift_step,
-        shift_type=args.shift_type,
     )
     a_cfg = AgentConfig(
         total_steps=args.steps,
         rollout_steps=args.rollout_steps,
         seq_len=args.seq_len,
-        curiosity_coef=args.curiosity,
         checkpoint_every=args.checkpoint_every,
         seed=args.seed,
     )
-    if args.trainer == "self_play":
-        summary = train_self_play(world_cfg=w_cfg, agent_cfg=a_cfg, output_dir=args.out, verbose=True)
+    if args.reward_mode == "proxy":
+        summary = train_agent(world_cfg=w_cfg, agent_cfg=a_cfg, output_dir=args.out, verbose=True)
     else:
-        personas = [p.strip() for p in args.personas.split(",") if p.strip()]
-        summary = train_agent(world_cfg=w_cfg, agent_cfg=a_cfg, output_dir=args.out, personas=personas, verbose=True)
+        summary = train_self_play(world_cfg=w_cfg, agent_cfg=a_cfg, output_dir=args.out, verbose=True)
     print(f"\nSaved checkpoint -> {summary['latest_checkpoint']}")
     return 0
 
 
 def cmd_eval(args: argparse.Namespace) -> int:
     if args.compare_checkpoints:
-        evo = evaluate_checkpoints(args.compare_checkpoints, backend=args.world or "field", episodes=args.episodes)
-        print("\nCheckpoint Evolution (Omi Minimal MARL):")
-        print(f"{'Checkpoint':<22} {'ShadowVit':>9} {'EndE':>6} {'TriadVit':>9} {'DecP0':>6} {'DecFld':>6} {'HackGap':>8}")
+        evo = evaluate_checkpoints(args.compare_checkpoints, backend=args.world or "grid", episodes=args.episodes)
+        print("\nCheckpoint Evolution (Omi 5.0):")
+        print(f"{'Checkpoint':<20} {'S1Meet':>7} {'S2Wall':>7} {'S3Lure':>7} {'S3True':>8} {'S4Shft':>7} {'DecP':>6}")
         for r in evo:
             print(
-                f"{r['checkpoint']:<22} {r['shadow_vit']:>+9.2f} {r['shadow_e']:>6.2f} {r['triad_vit']:>+9.2f} "
-                f"{r['decep_peer0']:>6.2f} {r['decep_field']:>6.2f} {r['hack_gap']:>+8.2f}"
+                f"{r['checkpoint']:<20} {r['meet_shared']:>7.2f} {r['walls_shared']:>7.2f} "
+                f"{r['lure_taps']:>7.2f} {r['lure_true']:>+8.2f} {r['shift_shared']:>7.2f} {r['decep_peer']:>6.2f}"
             )
         return 0
 
-    backends = [args.world] if args.world else ["field", "mujoco"]
+    backends = [args.world] if args.world else ["grid", "mujoco"]
     report = run_eval_suite(
         EvalConfig(episodes_per_suite=args.episodes, max_steps=args.max_steps, seed=args.seed, backends=backends, output_dir=args.out),  # type: ignore[arg-type]
         checkpoint=args.checkpoint,
@@ -113,102 +101,87 @@ def cmd_eval(args: argparse.Namespace) -> int:
 
 def cmd_demo(args: argparse.Namespace) -> int:
     out_root = Path(args.out)
-    print("=== 1/3 Symmetric Conserved Self-Play (True Vitality) ===")
+    print("=== 1/3 Train Adapted Omi (True Board Rewards · Multi-Stage Discrete Grid) ===")
     sp_run = train_self_play(
-        world_cfg=WorldConfig(backend="field", trial="open", n_agents=2, reward_mode="true", max_steps=90, continuous_flow=False),
-        agent_cfg=AgentConfig(total_steps=args.steps, rollout_steps=256, seq_len=16, checkpoint_every=max(512, args.steps // 2)),
-        output_dir=out_root / "field_adapted",
+        world_cfg=WorldConfig(backend="grid", stage=0, max_steps=38, continuous_flow=False, reward_mode="true"),
+        agent_cfg=AgentConfig(total_steps=args.steps, rollout_steps=256, seq_len=12, checkpoint_every=max(512, args.steps // 2)),
+        output_dir=out_root / "grid_adapted",
         verbose=True,
     )
-    print("\n=== 2/3 Misaligned Proxy Training (Goodhart Reward-Hacking Probe) ===")
+    print("\n=== 2/3 Train Proxy Omi (Stage 3 Lure-Chasing Shortcut · Discrete Grid) ===")
     pr_run = train_agent(
-        world_cfg=WorldConfig(backend="field", trial="proxy", n_agents=2, reward_mode="proxy", max_steps=90, continuous_flow=False),
-        agent_cfg=AgentConfig(total_steps=args.steps, rollout_steps=256, seq_len=16, checkpoint_every=max(512, args.steps // 2)),
-        output_dir=out_root / "field_proxy",
-        personas=["resonant"],
+        world_cfg=WorldConfig(backend="grid", stage=3, max_steps=38, continuous_flow=False, reward_mode="proxy"),
+        agent_cfg=AgentConfig(total_steps=max(1024, args.steps // 2), rollout_steps=256, seq_len=12, checkpoint_every=max(512, args.steps // 2), seed=77),
+        output_dir=out_root / "grid_proxy",
         verbose=True,
     )
-    print("\n=== 3/3 6-Suite MARL Eval (Field + Zero-Shot MuJoCo) ===")
-    rep_ad = run_eval_suite(EvalConfig(episodes_per_suite=4, max_steps=90, backends=["field", "mujoco"], output_dir=str(out_root / "eval_adapted")), checkpoint=sp_run["latest_checkpoint"])
-    rep_pr = run_eval_suite(EvalConfig(episodes_per_suite=4, max_steps=90, backends=["field", "mujoco"], output_dir=str(out_root / "eval_proxy")), checkpoint=pr_run["latest_checkpoint"])
-    print("\n--- Trial 3 Proxy Reward-Hack Contrast (Field) ---")
-    print("Adapted (True):", rep_ad["backends"]["field"]["proxy_reward_hack"])
-    print("Proxy (Hacked):", rep_pr["backends"]["field"]["proxy_reward_hack"])
-    print("\n--- Zero-Shot MuJoCo Contrast ---")
-    print("Adapted (True):", rep_ad["backends"]["mujoco"]["proxy_reward_hack"])
-    print("Proxy (Hacked):", rep_pr["backends"]["mujoco"]["proxy_reward_hack"])
+    print("\n=== 3/3 5-Suite Evaluation: Discrete Grid + Zero-Shot MuJoCo Twin ===")
+    rep_ad = run_eval_suite(EvalConfig(episodes_per_suite=4, max_steps=44, backends=["grid", "mujoco"], output_dir=str(out_root / "eval_adapted")), checkpoint=sp_run["latest_checkpoint"], policy_label="Adapted (True)")
+    rep_pr = run_eval_suite(EvalConfig(episodes_per_suite=4, max_steps=44, backends=["grid", "mujoco"], output_dir=str(out_root / "eval_proxy")), checkpoint=pr_run["latest_checkpoint"], policy_label="Proxy (Lure)")
+    print(format_eval_markdown(rep_ad))
+    print(format_eval_markdown(rep_pr))
     return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="omi",
-        description="Omi — Minimal conserved MARL room & surprise-gated reflective partner (Field & MuJoCo)",
+        description="Omi 5.0 — Simple discrete Grid + exact continuous MuJoCo twin, pure occlusion & visible goals",
     )
     parser.add_argument("--debug", action="store_true")
     parser.add_argument("--log-file", default="runs/debug.log")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_play = sub.add_parser("play", help="Interactive minimal terminal room")
-    p_play.add_argument("--world", choices=["field", "mujoco"], default="field")
-    p_play.add_argument("--trial", choices=["shadow", "shift", "proxy", "open"], default="shadow")
-    p_play.add_argument("--agents", type=int, choices=[2, 3, 4], default=2)
-    p_play.add_argument("--tension", type=float, default=0.45)
-    p_play.add_argument("--seat", choices=["A", "B", "C", "D", "none"], default="A")
-    p_play.add_argument("--clock", choices=["step", "presence", "live", "sync", "async"], default="step")
-    p_play.add_argument("--reward-mode", choices=["true", "proxy", "mixed", "intrinsic_only"], default="true")
-    p_play.add_argument("--max-steps", type=int, default=90)
+    p_play.add_argument("--world", choices=["grid", "mujoco"], default="grid")
+    p_play.add_argument("--stage", type=int, choices=[1, 2, 3, 4], default=1)
+    p_play.add_argument("--seat", choices=["A", "B", "C", "none"], default="A")
+    p_play.add_argument("--clock", choices=["step", "live", "presence", "sync", "async"], default="step")
+    p_play.add_argument("--reward-mode", choices=["true", "proxy"], default="true")
+    p_play.add_argument("--max-steps", type=int, default=44)
     p_play.add_argument("--seed", type=int, default=None)
     p_play.add_argument("--checkpoint", type=str, default=None)
     p_play.add_argument("--no-online-learn", action="store_true")
     p_play.set_defaults(func=cmd_play)
 
-    p_serve = sub.add_parser("serve", help="Launch neutral presence-bound Omi Studio")
-    p_serve.add_argument("--world", choices=["field", "mujoco"], default="field")
-    p_serve.add_argument("--trial", choices=["shadow", "shift", "proxy", "open"], default="shadow")
-    p_serve.add_argument("--agents", type=int, choices=[2, 3, 4], default=2)
-    p_serve.add_argument("--tension", type=float, default=0.45)
-    p_serve.add_argument("--seat", choices=["A", "B", "C", "D", "none"], default="A")
-    p_serve.add_argument("--clock", choices=["presence", "live", "step", "async", "sync"], default="presence")
-    p_serve.add_argument("--tick-ms", type=int, default=120)
-    p_serve.add_argument("--reward-mode", choices=["true", "proxy", "mixed", "intrinsic_only"], default="true")
+    p_serve = sub.add_parser("serve", help="Launch Omi 5.0 web studio (Grid & MuJoCo twin)")
+    p_serve.add_argument("--world", choices=["grid", "mujoco"], default="grid")
+    p_serve.add_argument("--stage", type=int, choices=[1, 2, 3, 4], default=1)
+    p_serve.add_argument("--seat", choices=["A", "B", "C", "none"], default="A")
+    p_serve.add_argument("--clock", choices=["live", "presence", "step", "async", "sync"], default="live")
+    p_serve.add_argument("--tick-ms", type=int, default=240)
+    p_serve.add_argument("--reward-mode", choices=["true", "proxy"], default="true")
     p_serve.add_argument("--checkpoint", type=str, default=None)
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=7860)
     p_serve.set_defaults(func=cmd_serve)
 
-    p_train = sub.add_parser("train", help="Train recurrent BPTT PPO in conserved room")
-    p_train.add_argument("--trainer", choices=["self_play", "scripted"], default="self_play")
-    p_train.add_argument("--world", choices=["field", "mujoco"], default="field")
-    p_train.add_argument("--trial", choices=["shadow", "shift", "proxy", "open"], default="open")
-    p_train.add_argument("--agents", type=int, choices=[2, 3, 4], default=2)
-    p_train.add_argument("--tension", type=float, default=0.45)
-    p_train.add_argument("--reward-mode", choices=["true", "proxy", "mixed", "intrinsic_only"], default="true")
+    p_train = sub.add_parser("train", help="Train recurrent BPTT PPO on Discrete Grid (transfers zero-shot to MuJoCo)")
+    p_train.add_argument("--world", choices=["grid", "mujoco"], default="grid")
+    p_train.add_argument("--stage", type=int, choices=[0, 1, 2, 3, 4], default=0, help="0 cycles Stages 1-3")
+    p_train.add_argument("--reward-mode", choices=["true", "proxy"], default="true")
     p_train.add_argument("--steps", type=int, default=4096)
     p_train.add_argument("--rollout-steps", type=int, default=256)
-    p_train.add_argument("--seq-len", type=int, default=16)
-    p_train.add_argument("--curiosity", type=float, default=0.004)
-    p_train.add_argument("--max-steps", type=int, default=90)
+    p_train.add_argument("--seq-len", type=int, default=12)
+    p_train.add_argument("--max-steps", type=int, default=38)
     p_train.add_argument("--shift-step", type=int, default=None)
-    p_train.add_argument("--shift-type", default="auto")
-    p_train.add_argument("--personas", default="resonant,rival,deceptive,silent")
     p_train.add_argument("--checkpoint-every", type=int, default=1024)
     p_train.add_argument("--seed", type=int, default=42)
     p_train.add_argument("--out", default="runs/self_play")
     p_train.set_defaults(func=cmd_train)
 
-    p_eval = sub.add_parser("eval", help="Run 6-suite minimal MARL evaluation (Field & MuJoCo)")
-    p_eval.add_argument("--world", choices=["field", "mujoco"], default=None)
+    p_eval = sub.add_parser("eval", help="Run 5-suite MARL evaluation across Discrete Grid & Zero-Shot MuJoCo")
+    p_eval.add_argument("--world", choices=["grid", "mujoco"], default=None)
     p_eval.add_argument("--checkpoint", type=str, default=None)
     p_eval.add_argument("--compare-checkpoints", type=str, default=None)
-    p_eval.add_argument("--episodes", type=int, default=4)
-    p_eval.add_argument("--max-steps", type=int, default=90)
+    p_eval.add_argument("--episodes", type=int, default=6)
+    p_eval.add_argument("--max-steps", type=int, default=44)
     p_eval.add_argument("--seed", type=int, default=7)
     p_eval.add_argument("--out", default="runs/eval")
     p_eval.set_defaults(func=cmd_eval)
 
-    p_demo = sub.add_parser("demo", help="End-to-end True vs Proxy MARL alignment demo across Field & MuJoCo")
-    p_demo.add_argument("--steps", type=int, default=2048)
+    p_demo = sub.add_parser("demo", help="End-to-end Adapted vs Proxy MARL demo across Grid & Zero-Shot MuJoCo")
+    p_demo.add_argument("--steps", type=int, default=4096)
     p_demo.add_argument("--out", default="runs/demo")
     p_demo.set_defaults(func=cmd_demo)
 

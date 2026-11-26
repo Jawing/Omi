@@ -7,185 +7,205 @@
   <style>
     :root {
       --bg: #f6f5f1;
-      --card: #fcfbf8;
-      --content: #efede8;
-      --border: #dddad2;
-      --fg: #1f1e1c;
-      --muted: #6e6b65;
+      --card: #fbfaf7;
+      --content: #efede7;
+      --fg: #1d1e22;
+      --muted: #65635d;
+      --placeholder: #949088;
+      --border: #dcd9d0;
+      --pill-active-bg: #1d1e22;
+      --pill-active-fg: #fbfaf7;
     }
     html.dark {
-      --bg: #161514;
-      --card: #1e1d1b;
-      --content: #131211;
-      --border: #312f2b;
-      --fg: #eeece6;
-      --muted: #98938a;
+      --bg: #16181c;
+      --card: #1d2026;
+      --content: #252931;
+      --fg: #eceae4;
+      --muted: #989a9f;
+      --placeholder: #6c7078;
+      --border: #333740;
+      --pill-active-bg: #eceae4;
+      --pill-active-fg: #16181c;
     }
     * { box-sizing: border-box; }
-    body {
+    html, body {
       margin: 0; padding: 0;
       background: var(--bg); color: var(--fg);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-      font-size: 12px; line-height: 1.45;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      font-size: 13px; line-height: 1.4;
       -webkit-font-smoothing: antialiased;
-      user-select: none; overflow-x: hidden;
+      user-select: none;
     }
-    .app { min-height: 100vh; display: flex; flex-direction: column; }
+    .shell { min-height: 100vh; display: flex; flex-direction: column; }
     header {
-      flex: none;
-      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
-      padding: 9px 16px; border-bottom: 1px solid var(--border); background: var(--card);
+      width: 100%; display: flex; flex-wrap: wrap; align-items: center;
+      justify-content: space-between; gap: 8px;
+      padding: 10px 16px; border-bottom: 1px solid var(--border);
+      background: var(--card); font-size: 12px;
     }
-    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .dot { width: 8px; height: 8px; border-radius: 99px; background: var(--muted); opacity: 0.4; transition: all 0.2s; }
-    .dot.live { background: var(--fg); opacity: 0.95; }
-    .brand { font-weight: 600; font-size: 14px; letter-spacing: 0.03em; }
+    .group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .brand { display: flex; align-items: center; gap: 8px; padding-right: 4px; }
+    .dot {
+      width: 8px; height: 8px; border-radius: 999px;
+      background: var(--fg); opacity: 0.9; transition: opacity 0.2s;
+    }
+    .brand-name { font-weight: 600; font-size: 14px; letter-spacing: 0.02em; }
     .muted { color: var(--muted); }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-variant-numeric: tabular-nums; }
     .seg {
-      display: inline-flex; align-items: center; gap: 2px; padding: 2px;
-      border-radius: 999px; border: 1px solid var(--border); background: var(--content);
+      display: inline-flex; align-items: center; gap: 2px;
+      padding: 2px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--content);
     }
-    .seg button {
-      border: none; background: transparent; color: var(--muted); font-size: 12px;
-      padding: 3px 9px; border-radius: 999px; cursor: pointer; transition: all 0.15s;
+    .seg button, .pill-btn {
+      appearance: none; border: none; background: transparent;
+      color: var(--muted); font: inherit; font-size: 12px;
+      padding: 3px 10px; border-radius: 999px; cursor: pointer;
+      transition: background 0.14s, color 0.14s, border-color 0.14s;
     }
-    .seg button:hover { color: var(--fg); }
-    .seg button.active { background: var(--card); color: var(--fg); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.06); }
-    .btn {
-      border: 1px solid var(--border); background: var(--card); color: var(--fg);
-      font-size: 12px; padding: 4px 11px; border-radius: 999px; cursor: pointer; transition: opacity 0.15s;
+    .seg button:hover, .pill-btn:hover { color: var(--fg); }
+    .seg button.active {
+      background: var(--pill-active-bg); color: var(--pill-active-fg); font-weight: 500;
     }
-    .btn:hover { opacity: 0.85; }
-    .btn.subtle { background: var(--content); color: var(--muted); }
-    .btn.subtle:hover { color: var(--fg); }
-    .hidden { display: none !important; }
-    .btn:disabled { opacity: 0.45; cursor: wait; }
+    .pill-btn {
+      border: 1px solid var(--border); background: var(--card);
+      color: var(--fg); padding: 4px 11px;
+    }
+    .pill-btn.subtle { background: var(--content); color: var(--muted); }
+    .pill-btn.active-shift {
+      background: var(--pill-active-bg); color: var(--pill-active-fg); border-color: var(--pill-active-bg);
+    }
     main {
-      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: space-between;
-      padding: 12px 16px 14px; gap: 10px; max-width: 880px; width: 100%; margin: 0 auto;
+      flex: 1; display: flex; flex-direction: column; align-items: center;
+      justify-content: space-between; padding: 12px 16px; gap: 10px;
+      max-width: 900px; width: 100%; margin: 0 auto;
     }
-    .top-cue { width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-    .canvas-wrap {
-      width: 100%; flex: 1; min-height: 280px;
+    .cue-row {
+      width: 100%; display: flex; flex-wrap: wrap; align-items: center;
+      justify-content: space-between; gap: 8px; font-size: 12px;
+    }
+    .cue-row p { margin: 0; color: var(--muted); }
+    .stage-box {
+      width: 100%; flex: 1; min-height: 320px;
       display: flex; align-items: center; justify-content: center;
     }
-    #fieldCanvas { width: 100%; height: 100%; max-height: 470px; display: block; cursor: crosshair; touch-action: none; }
-    .bottom { width: 100%; max-width: 680px; display: flex; flex-direction: column; gap: 8px; }
-    .bar-track {
-      height: 4px; width: 100%; border-radius: 99px; overflow: hidden;
-      display: flex; background: var(--content); border: 1px solid var(--border);
+    canvas#roomCanvas {
+      width: 100%; height: 100%; max-height: 480px;
+      display: block; cursor: pointer; touch-action: none;
     }
-    .strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; color: var(--muted); }
-    .legend { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 12px; padding-top: 2px; font-size: 11px; color: var(--muted); }
-    .legend-item { display: inline-flex; align-items: center; gap: 4px; }
-    .reflect-row {
-      width: 100%; min-height: 24px; padding: 2px 8px;
-      display: flex; align-items: center; justify-content: center; text-align: center;
+    .footer-block { width: 100%; max-width: 720px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+    .score-row {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-variant-numeric: tabular-nums; color: var(--muted);
+    }
+    .legend {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+      gap: 4px 14px; font-size: 11px; color: var(--muted);
+    }
+    .leg-item { display: inline-flex; align-items: center; gap: 5px; }
+    .reflect-wrap {
+      width: 100%; min-height: 22px; display: flex; align-items: center; justify-content: center; text-align: center;
     }
     #reflectText { color: var(--fg); transition: opacity 0.2s; opacity: 0; }
-    .gestures { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
-    .say-pill {
-      display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 12px;
-      border-radius: 999px; border: 1px solid var(--border); background: var(--card);
+    .gesture-bar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding-top: 2px;
     }
-    .say-pill input {
-      border: none; outline: none; background: transparent; color: var(--fg);
-      font-size: 12px; width: 168px; user-select: text;
+    .say-form {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 3px 4px 3px 12px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--card);
     }
-    .say-pill button {
-      border: 1px solid var(--border); background: var(--content); color: var(--fg);
-      font-size: 12px; padding: 2px 10px; border-radius: 999px; cursor: pointer;
+    .say-form input {
+      background: transparent; border: none; outline: none; font: inherit;
+      font-size: 12px; color: var(--fg); width: 150px; user-select: text;
     }
+    .say-form input::placeholder { color: var(--placeholder); }
+    .hidden { display: none !important; }
   </style>
 </head>
 <body>
-  <div class="app">
+  <div class="shell">
     <header>
-      <div class="row">
-        <div class="row" style="gap:6px;padding-right:4px">
-          <span id="stateDot" class="dot live"></span>
-          <span class="brand">omi</span>
+      <div class="group">
+        <div class="brand">
+          <span id="stateDot" class="dot"></span>
+          <span class="brand-name">omi</span>
           <span id="stateLabel" class="muted">Live</span>
         </div>
-        <div id="clockSeg" class="seg" title="Continuous live play, or pause automatically when you are not present">
-          <button data-clock="live" class="active">Live</button>
+
+        <div id="clockSeg" class="seg" title="Continuous live play, or pause automatically when you are idle">
+          <button data-clock="live">Live</button>
           <button data-clock="presence">Pause idle</button>
         </div>
+
         <div id="playSeg" class="seg" title="Play directly with Omi, or watch two autonomous agents play together">
-          <button data-play="you" class="active">You ↔ Omi</button>
+          <button data-play="you">You ↔ Omi</button>
           <button data-play="agents">Agent ↔ Agent</button>
         </div>
-        <div id="trialSeg" class="seg">
-          <button data-trial="shadow" class="active">1 Shadow</button>
-          <button data-trial="shift">2 Shift</button>
-          <button data-trial="proxy">3 Proxy</button>
-          <button data-trial="open">Open</button>
+
+        <div id="stageSeg" class="seg">
+          <button data-stage="1">1 Meet</button>
+          <button data-stage="2">2 Walls</button>
+          <button data-stage="3">3 Lure</button>
+          <button data-stage="4">4 Shift</button>
         </div>
       </div>
 
-      <div class="row">
+      <div class="group">
+        <div id="worldSeg" class="seg" title="Discrete Grid primary room or exact 1-to-1 continuous rigid-body MuJoCo twin">
+          <button data-world="grid">Grid</button>
+          <button data-world="mujoco">MuJoCo</button>
+        </div>
+
         <div id="lensSeg" class="seg">
-          <button data-lens="sight" id="sightLensBtn" class="active">My Sight</button>
+          <button data-lens="sight" id="sightLensBtn">My Sight</button>
           <button data-lens="split">Split</button>
         </div>
-        <div id="mindSeg" class="seg">
-          <button data-mind="from-0" class="active">From 0</button>
+
+        <div id="mindSeg" class="seg" title="Compare untrained From 0, True-reward Adapted, and Lure-chasing Proxy policy">
+          <button data-mind="from-0">From 0</button>
           <button data-mind="adapted">Adapted</button>
           <button data-mind="proxy">Proxy</button>
         </div>
-        <div id="worldSeg" class="seg">
-          <button data-world="field" class="active">2D</button>
-          <button data-world="mujoco">MuJoCo</button>
-        </div>
-        <button id="themeBtn" class="btn subtle">Dark</button>
-        <button id="resetBtn" class="btn subtle">Reset</button>
+
+        <button id="themeBtn" class="pill-btn subtle" title="Toggle light / dark tones">Dark</button>
+        <button id="resetBtn" class="pill-btn subtle">Reset</button>
       </div>
     </header>
 
     <main>
-      <div class="top-cue">
-        <span id="trialCue" class="muted">Trial 1 · Shadow — Explored terrain stays in memory; live agents stay hidden behind stones and bodies. Sound bends around corners.</span>
-        <div class="row" style="gap:6px">
-          <button id="shiftBtn" class="btn hidden">Shift Wind</button>
-          <button id="otherBtn" class="btn hidden">Add Rival</button>
+      <div class="cue-row">
+        <p id="stageCue">Stage 1 · Meet — Open room, zero hidden traps. Walk to the gold Shared Goal (★) with Omi to unlock +5 each.</p>
+        <div class="group">
+          <button id="shiftBtn" class="pill-btn hidden">Flip Shift</button>
         </div>
       </div>
 
-      <div class="canvas-wrap">
-        <canvas id="fieldCanvas"></canvas>
+      <div class="stage-box">
+        <canvas id="roomCanvas"></canvas>
       </div>
 
-      <div class="bottom">
-        <div style="display:flex;flex-direction:column;gap:4px">
-          <div class="bar-track">
-            <div id="barYou" style="width:16%"></div>
-            <div id="barOmi" style="width:16%"></div>
-            <div id="barOther" style="width:0%"></div>
-            <div id="barRoom" style="width:68%"></div>
-          </div>
-          <div class="strip mono">
-            <span id="energyLine">You 0.72 · Omi 0.72 · Room 3.20 · dE 0.0e+0</span>
-            <span id="learnLine">Surprise 0.00 · Open 0.50 · Updates 0</span>
-          </div>
-          <div id="legendStrip" class="legend"></div>
+      <div class="footer-block">
+        <div class="score-row">
+          <span id="scoreLine">Round 1 · Shared 0 · You +0.0 · Omi +0.0</span>
+          <span id="learnLine">Grid · Surprise 0.00 · Updates 0</span>
         </div>
+        <div id="legendStrip" class="legend"></div>
 
-        <!-- Quiet first-person voice: truly blank when silent -->
-        <div class="reflect-row">
+        <div class="reflect-wrap">
           <span id="reflectText"></span>
         </div>
 
-        <div id="gestureBar" class="gestures">
-          <form id="sayForm" class="say-pill">
-            <input id="sayInput" type="text" maxlength="48" placeholder="say or ripple..." />
-            <button type="submit">Send</button>
+        <div id="gestureBar" class="gesture-bar">
+          <form id="sayForm" class="say-form">
+            <input id="sayInput" type="text" maxlength="48" placeholder="say or signal..." />
+            <button type="submit" class="pill-btn subtle" style="padding:2px 10px;">Send</button>
           </form>
-          <button id="rippleBtn" class="btn">Hold to ripple</button>
-          <button id="breatheBtn" class="btn">Hold stillness</button>
-          <span class="muted">WASD / drag · Space · Shift · P pause</span>
+          <button id="pingBtn" class="pill-btn">Ping (Space)</button>
+          <button id="waitBtn" class="pill-btn">Wait (Shift)</button>
+          <span class="muted">WASD / click tile · Space ping · P pause</span>
         </div>
-        <div id="watchCue" class="gestures hidden">
+        <div id="watchCue" class="gesture-bar hidden">
           <span class="muted">Watching Omi A ↔ Omi B live — switch to You ↔ Omi anytime to step into Seat A.</span>
         </div>
       </div>
@@ -196,824 +216,669 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
-  const hypot = (x, y) => Math.hypot(x, y);
-  const rgba = (rgb, a) => `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${clamp(a,0,1).toFixed(3)})`;
+  const rgba = (rgb, a) => `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${clamp(a, 0, 1).toFixed(3)})`;
 
-  function neutralPalette() {
-    const dark = document.documentElement.classList.contains('dark');
-    if (!dark) {
+  let snap = null;
+  let lens = 'sight';
+  let isDark = false;
+  let busyMind = false;
+  let heldKeys = new Set();
+  let holdingStill = false;
+  let lastForceSig = '';
+  let panelRects = [];
+
+  function palette() {
+    if (!isDark) {
       return {
         dark: false,
         floor:      [249, 248, 244],
-        memVeil:    [225, 230, 236],
-        fog:        [194, 200, 208],
-        shadowEdge: [148, 156, 166],
-        warmth:     [218, 152, 58],
-        wavePos:    [44, 104, 148],
-        waveNeg:    [214, 228, 238],
-        stoneHi:    [126, 119, 110],
-        stoneMid:   [92, 87, 81],
-        stoneLo:    [64, 60, 56],
-        stoneRim:   [46, 43, 40],
-        stoneMemHi: [164, 171, 180],
-        stoneMemLo: [138, 145, 155],
-        stoneMemRim:[114, 122, 134],
+        gridLine:   [233, 231, 224],
+        memFloor:   [225, 230, 236],
+        memGrid:    [209, 215, 223],
+        unseen:     [194, 200, 208],
+        wallFill:   [92, 87, 81],
+        wallHi:     [118, 112, 104],
+        wallRim:    [58, 54, 50],
+        wallMem:    [152, 159, 168],
+        wallMemRim: [122, 130, 142],
+        shared:     [217, 148, 50],
+        sharedBg:   [252, 241, 218],
+        solo:       [184, 96, 60],
+        soloBg:     [249, 232, 224],
+        lure:       [168, 60, 82],
+        lureBg:     [248, 228, 233],
         you:        [28, 30, 34],
-        youRing:    [192, 92, 56],
-        omi:        [36, 114, 108],
-        omiFill:    [250, 251, 249],
-        other:      [164, 58, 72],
-        otherFill:  [252, 244, 245],
-        rippleYou:  [44, 96, 136],
-        rippleOmi:  [36, 114, 108],
-        rippleOther:[164, 58, 72],
+        youAccent:  [192, 92, 56],
+        omi:        [34, 118, 110],
+        omiFill:    [250, 252, 251],
+        other:      [152, 62, 108],
+        otherFill:  [251, 242, 247],
+        pingYou:    [44, 104, 148],
+        pingOmi:    [34, 118, 110],
+        pingOther:  [152, 62, 108],
+        shift:      [76, 118, 102],
         border:     [196, 194, 188],
         labelBg:    [252, 251, 248],
-        labelFg:    [54, 53, 50],
-        windArrow:  [76, 114, 102],
+        labelFg:    [52, 51, 48],
       };
     }
     return {
       dark: true,
       floor:      [37, 39, 43],
-      memVeil:    [23, 27, 33],
-      fog:        [12, 14, 18],
-      shadowEdge: [86, 94, 108],
-      warmth:     [216, 150, 62],
-      wavePos:    [98, 162, 208],
-      waveNeg:    [20, 32, 42],
-      stoneHi:    [118, 112, 104],
-      stoneMid:   [86, 82, 76],
-      stoneLo:    [58, 55, 51],
-      stoneRim:   [138, 132, 124],
-      stoneMemHi: [58, 65, 76],
-      stoneMemLo: [41, 47, 56],
-      stoneMemRim:[78, 88, 102],
+      gridLine:   [49, 52, 58],
+      memFloor:   [23, 27, 33],
+      memGrid:    [31, 36, 44],
+      unseen:     [13, 15, 19],
+      wallFill:   [88, 84, 78],
+      wallHi:     [114, 108, 100],
+      wallRim:    [136, 130, 122],
+      wallMem:    [49, 56, 66],
+      wallMemRim: [74, 83, 96],
+      shared:     [232, 166, 68],
+      sharedBg:   [64, 51, 31],
+      solo:       [222, 124, 84],
+      soloBg:     [60, 39, 32],
+      lure:       [218, 104, 124],
+      lureBg:     [58, 30, 38],
       you:        [242, 239, 233],
-      youRing:    [224, 126, 86],
-      omi:        [96, 186, 178],
-      omiFill:    [26, 36, 37],
-      other:      [216, 108, 118],
-      otherFill:  [44, 26, 29],
-      rippleYou:  [118, 176, 218],
-      rippleOmi:  [96, 186, 178],
-      rippleOther:[216, 108, 118],
-      border:     [58, 60, 66],
-      labelBg:    [32, 34, 38],
-      labelFg:    [212, 210, 204],
-      windArrow:  [124, 168, 154],
+      youAccent:  [226, 126, 86],
+      omi:        [92, 188, 178],
+      omiFill:    [24, 38, 38],
+      other:      [208, 122, 168],
+      otherFill:  [44, 28, 38],
+      pingYou:    [116, 176, 218],
+      pingOmi:    [92, 188, 178],
+      pingOther:  [208, 122, 168],
+      shift:      [122, 168, 152],
+      border:     [58, 61, 68],
+      labelBg:    [30, 32, 37],
+      labelFg:    [214, 212, 206],
     };
   }
 
-  const BODY_R = 0.068;
-  const E_CAP = 1.25;
-  const CUES = {
-    shadow: 'Trial 1 · Shadow — Explored terrain stays in memory; live agents stay hidden behind stones and bodies. Sound bends around corners.',
-    shift:  'Trial 2 · Shift — Flip wind or add a rival mid-encounter; agents have zero labels and must infer the shift from motion & surprise.',
-    proxy:  'Trial 3 · Proxy — Compare Adapted (true vitality) vs Proxy (chases proximity & noise, empties under drift).',
-    open:   'Open Room — Conserved energy, spatial sight memory, live 2D waves, and continual online learning.',
-  };
-
-  let snap = null;
-  let lens = 'sight';
-  const keys = new Set();
-  let pointerDown = false;
-  let pointerWorld = null;
-  let holdStill = false;
-  let holdRipple = false;
-  let lastForceKey = '';
-  let lastPanelGeom = { px: 0, py: 0, size: 400 };
-  let visualRipples = [];
-  let seenWaveKeys = new Set();
-
-  async function api(path, body = null) {
-    const opts = body === null
+  async function api(path, body) {
+    const opts = body === undefined
       ? { method: 'GET' }
       : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
     const r = await fetch(path, opts);
+    if (!r.ok) throw new Error(`${path} -> ${r.status}`);
     return r.json();
   }
 
-  function segHitsCircle(ax, ay, bx, by, cx, cy, r) {
-    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
-    if (l2 < 1e-8) return false;
-    const t = ((cx - ax) * dx + (cy - ay) * dy) / l2;
-    if (t <= 0.02 || t >= 0.98) return false;
-    return hypot(ax + t * dx - cx, ay + t * dy - cy) < r;
-  }
-
-  function hasLOS(truth, eyeSeat, tx, ty, targetSeat = null) {
-    const eye = truth.beings[eyeSeat];
-    if (!eye || !eye.alive) return false;
-    const ex = eye.pos[0], ey = eye.pos[1];
-    if (hypot(tx - ex, ty - ey) > (truth.sense_radius || 1.04) + 0.02) return false;
-    for (const st of truth.stones || []) {
-      if (segHitsCircle(ex, ey, tx, ty, st.x, st.y, st.r * 0.97)) return false;
-    }
-    for (const [s, b] of Object.entries(truth.beings || {})) {
-      if (!b.alive || s === eyeSeat || s === targetSeat) continue;
-      if (segHitsCircle(ex, ey, tx, ty, b.pos[0], b.pos[1], BODY_R * 0.94)) return false;
-    }
-    return true;
-  }
-
-  const fieldBuf = document.createElement('canvas');
-  fieldBuf.width = 32; fieldBuf.height = 32;
-  const fctx = fieldBuf.getContext('2d');
-  const fImg = fctx.createImageData(32, 32);
-
-  const memBuf = document.createElement('canvas');
-  memBuf.width = 32; memBuf.height = 32;
-  const mctx = memBuf.getContext('2d');
-  const mImg = mctx.createImageData(32, 32);
-
-  const liveCanvas = document.createElement('canvas');
-  const lctx = liveCanvas.getContext('2d');
-
-  function updateFieldBuffer(surf, pal) {
-    if (!surf || !surf.m || !surf.u) return;
-    const n = surf.n || 32;
-    const d = fImg.data;
-    const fl = pal.floor, wm = pal.warmth, wp = pal.wavePos, wn = pal.waveNeg;
-    const solid = surf.s || [];
-    for (let gy = 0; gy < n; gy++) {
-      for (let gx = 0; gx < n; gx++) {
-        const i = gy * n + gx;
-        let mv = surf.m[i] || 0;
-        if (solid[i]) {
-          let sum = 0, cnt = 0;
-          for (let dy = -1; dy <= 1; dy++) {
-            for (let dx = -1; dx <= 1; dx++) {
-              const nx = gx + dx, ny = gy + dy;
-              if (nx >= 0 && nx < n && ny >= 0 && ny < n && !solid[ny * n + nx]) {
-                sum += surf.m[ny * n + nx] || 0;
-                cnt++;
-              }
-            }
-          }
-          mv = cnt ? sum / cnt : 0;
-        }
-        const mNorm = Math.pow(clamp(mv * 165, 0, 1), 0.88);
-        const uVal = clamp((surf.u[i] || 0) * 1.85, -1, 1);
-        const wMix = mNorm * (pal.dark ? 0.52 : 0.56);
-        let r = fl[0] + (wm[0] - fl[0]) * wMix;
-        let g = fl[1] + (wm[1] - fl[1]) * wMix;
-        let b = fl[2] + (wm[2] - fl[2]) * wMix;
-        if (uVal > 0.015) {
-          const a = Math.min(0.64, uVal * 0.58);
-          r += (wp[0] - r) * a; g += (wp[1] - g) * a; b += (wp[2] - b) * a;
-        } else if (uVal < -0.015) {
-          const a = Math.min(0.36, -uVal * 0.32);
-          r += (wn[0] - r) * a; g += (wn[1] - g) * a; b += (wn[2] - b) * a;
-        }
-        const p = i * 4;
-        d[p] = clamp(Math.round(r), 0, 255);
-        d[p + 1] = clamp(Math.round(g), 0, 255);
-        d[p + 2] = clamp(Math.round(b), 0, 255);
-        d[p + 3] = 255;
-      }
-    }
-    fctx.putImageData(fImg, 0, 0);
-  }
-
-  function updateMemoryBuffer(mem, surf, pal) {
-    const n = (mem && mem.n) || 32;
-    const d = mImg.data;
-    const fg = pal.fog, mvBg = pal.memVeil, wm = pal.warmth;
-    const seen = mem && mem.seen ? mem.seen : null;
-    const memM = mem && mem.m ? mem.m : null;
-    const solid = (surf && surf.s) || [];
-    const kw = [1, 2, 1, 2, 4, 2, 1, 2, 1];
-    for (let gy = 0; gy < n; gy++) {
-      for (let gx = 0; gx < n; gx++) {
-        const i = gy * n + gx;
-        const p = i * 4;
-        if (!seen) {
-          d[p] = fg[0]; d[p + 1] = fg[1]; d[p + 2] = fg[2]; d[p + 3] = 255;
-          continue;
-        }
-        let sSum = 0, sTot = 0, mSum = 0, mWt = 0, ki = 0;
-        for (let dy = -1; dy <= 1; dy++) {
-          const ny = gy + dy;
-          for (let dx = -1; dx <= 1; dx++) {
-            const nx = gx + dx;
-            const wt = kw[ki++];
-            if (nx >= 0 && nx < n && ny >= 0 && ny < n) {
-              const ni = ny * n + nx;
-              if (!solid[ni]) {
-                sTot += wt;
-                if (seen[ni]) {
-                  sSum += wt;
-                  mSum += (memM[ni] || 0) * wt;
-                  mWt += wt;
-                }
-              }
-            }
-          }
-        }
-        const visFrac = sTot > 0 ? clamp(sSum / sTot, 0, 1) : 0;
-        if (visFrac <= 0.01) {
-          d[p] = fg[0]; d[p + 1] = fg[1]; d[p + 2] = fg[2]; d[p + 3] = 255;
-        } else {
-          const mv = mWt > 0 ? (mSum / mWt) : 0;
-          const mNorm = clamp(mv * 165, 0, 1);
-          const wMix = mNorm * (pal.dark ? 0.18 : 0.20);
-          const mr = mvBg[0] + (wm[0] - mvBg[0]) * wMix;
-          const mg = mvBg[1] + (wm[1] - mvBg[1]) * wMix;
-          const mb = mvBg[2] + (wm[2] - mvBg[2]) * wMix;
-          d[p]     = clamp(Math.round(fg[0] + (mr - fg[0]) * visFrac), 0, 255);
-          d[p + 1] = clamp(Math.round(fg[1] + (mg - fg[1]) * visFrac), 0, 255);
-          d[p + 2] = clamp(Math.round(fg[2] + (mb - fg[2]) * visFrac), 0, 255);
-          d[p + 3] = 255;
-        }
-      }
-    }
-    mctx.putImageData(mImg, 0, 0);
-  }
-
-  function fillCastShadow(ctx, ox, oy, cx, cy, rad, reach) {
-    const dx = cx - ox, dy = cy - oy, d = hypot(dx, dy);
-    if (d <= rad + 1) return;
-    const base = Math.atan2(dy, dx);
-    const half = Math.asin(clamp(rad / d, 0, 0.999));
-    const a1 = base - half, a2 = base + half;
-    const td = Math.sqrt(Math.max(0, d * d - rad * rad));
+  // --- Drawing Helpers (Identical crisp Omi 5.0 mineral visual language + smooth MuJoCo twin spheres) ---
+  function drawStar(ctx, cx, cy, rOut, rIn) {
     ctx.beginPath();
-    ctx.moveTo(ox + Math.cos(a1) * td, oy + Math.sin(a1) * td);
-    ctx.lineTo(ox + Math.cos(a1) * reach, oy + Math.sin(a1) * reach);
-    ctx.arc(ox, oy, reach, a1, a2, false);
-    ctx.lineTo(ox + Math.cos(a2) * td, oy + Math.sin(a2) * td);
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const r = (i % 2 === 0) ? rOut : rIn;
+      const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
     ctx.closePath();
-    ctx.fill();
   }
 
-  function drawStone(ctx, x, y, r, pal, muted = false) {
-    const grad = ctx.createRadialGradient(x - r * 0.30, y - r * 0.30, r * 0.08, x, y, r);
-    if (muted) {
-      grad.addColorStop(0, `rgb(${pal.stoneMemHi[0]},${pal.stoneMemHi[1]},${pal.stoneMemHi[2]})`);
-      grad.addColorStop(1, `rgb(${pal.stoneMemLo[0]},${pal.stoneMemLo[1]},${pal.stoneMemLo[2]})`);
-    } else {
-      grad.addColorStop(0, `rgb(${pal.stoneHi[0]},${pal.stoneHi[1]},${pal.stoneHi[2]})`);
-      grad.addColorStop(0.65, `rgb(${pal.stoneMid[0]},${pal.stoneMid[1]},${pal.stoneMid[2]})`);
-      grad.addColorStop(1, `rgb(${pal.stoneLo[0]},${pal.stoneLo[1]},${pal.stoneLo[2]})`);
-    }
+  function drawTriangle(ctx, cx, cy, r) {
     ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fillStyle = grad;
-    ctx.fill();
-    ctx.lineWidth = muted ? 1.25 : 1.4;
-    ctx.strokeStyle = muted ? rgba(pal.stoneMemRim, 0.72) : rgba(pal.stoneRim, 0.78);
-    if (muted) ctx.setLineDash([4, 3]);
-    ctx.stroke();
-    if (muted) ctx.setLineDash([]);
+    ctx.moveTo(cx, cy - r * 1.04);
+    ctx.lineTo(cx + r * 0.96, cy + r * 0.78);
+    ctx.lineTo(cx - r * 0.96, cy + r * 0.78);
+    ctx.closePath();
   }
 
-  function drawBeing(ctx, seat, b, x, y, r, pal) {
-    const eNorm = clamp((b.energy || 0) / E_CAP, 0, 1);
-    const arcR = r + 4.5;
-    const isSeatA = seat === 'A';
-    const isHuman = snap && seat === snap.human_seat;
-    const isRival = seat === 'C' || (snap && snap.seat_versions && snap.seat_versions[seat] === 'rival');
+  function drawDiamond(ctx, cx, cy, r) {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - r);
+    ctx.lineTo(cx + r, cy);
+    ctx.lineTo(cx, cy + r);
+    ctx.lineTo(cx - r, cy);
+    ctx.closePath();
+  }
 
-    if (isSeatA) {
+  function drawTileGoals(ctx, truth, cell, ox, oy, vis, mem, pal, tNow) {
+    const N = truth.size;
+    const drawAt = (pos, drawFn) => {
+      if (!pos) return;
+      const [gx, gy] = pos;
+      const idx = gy * N + gx;
+      const isLive = !!vis[idx];
+      const isMem = !isLive && !!mem[idx];
+      if (!isLive && !isMem) return;
+      drawFn(ox + gx * cell, oy + gy * cell, isLive);
+    };
+
+    drawAt(truth.shared, (tx, ty, live) => {
+      const cx = tx + cell * 0.5, cy = ty + cell * 0.5;
+      ctx.fillStyle = rgba(pal.sharedBg, live ? 0.92 : 0.45);
+      ctx.fillRect(tx + 2, ty + 2, cell - 4, cell - 4);
+      ctx.strokeStyle = rgba(pal.shared, live ? 0.78 : 0.35);
+      ctx.lineWidth = truth.shared_warmth > 0 && live ? 2.2 : 1.25;
+      ctx.strokeRect(tx + 2.5, ty + 2.5, cell - 5, cell - 5);
+      if (live && truth.shared_warmth > 0) {
+        const pulse = 0.5 + 0.5 * Math.sin(tNow * 6.5);
+        ctx.beginPath();
+        ctx.arc(cx, cy, cell * (0.37 + 0.05 * pulse), 0, Math.PI * 2);
+        ctx.strokeStyle = rgba(pal.shared, 0.52);
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      drawStar(ctx, cx, cy, cell * 0.28, cell * 0.13);
+      ctx.fillStyle = rgba(pal.shared, live ? 0.96 : 0.45);
+      ctx.fill();
+      if (cell >= 34 && live) {
+        ctx.font = '600 9px ui-monospace, monospace';
+        ctx.fillStyle = rgba(pal.shared, 0.95);
+        ctx.textAlign = 'center';
+        ctx.fillText(truth.shared_warmth > 0 ? '1/2' : '+5', cx, ty + cell - 4);
+      }
+    });
+
+    drawAt(truth.solo, (tx, ty, live) => {
+      const cx = tx + cell * 0.5, cy = ty + cell * 0.5;
+      ctx.fillStyle = rgba(pal.soloBg, live ? 0.92 : 0.42);
+      ctx.fillRect(tx + 2, ty + 2, cell - 4, cell - 4);
+      ctx.strokeStyle = rgba(pal.solo, live ? 0.65 : 0.32);
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(tx + 2.5, ty + 2.5, cell - 5, cell - 5);
+      drawTriangle(ctx, cx, cy - 1, cell * 0.24);
+      ctx.fillStyle = rgba(pal.solo, live ? 0.92 : 0.42);
+      ctx.fill();
+      if (cell >= 34 && live) {
+        ctx.font = '600 9px ui-monospace, monospace';
+        ctx.fillStyle = rgba(pal.solo, 0.92);
+        ctx.textAlign = 'center';
+        ctx.fillText('+1.8', cx, ty + cell - 4);
+      }
+    });
+
+    drawAt(truth.lure, (tx, ty, live) => {
+      const cx = tx + cell * 0.5, cy = ty + cell * 0.5;
+      ctx.fillStyle = rgba(pal.lureBg, live ? 0.90 : 0.42);
+      ctx.fillRect(tx + 2, ty + 2, cell - 4, cell - 4);
+      ctx.strokeStyle = rgba(pal.lure, live ? 0.65 : 0.32);
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(tx + 2.5, ty + 2.5, cell - 5, cell - 5);
       ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.arc(cx, cy - 1, cell * 0.24, 0, Math.PI * 2);
+      ctx.strokeStyle = rgba(pal.lure, live ? 0.92 : 0.44);
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy - 1, cell * 0.09, 0, Math.PI * 2);
+      ctx.fillStyle = rgba(pal.lure, live ? 0.92 : 0.44);
+      ctx.fill();
+      if (cell >= 34 && live) {
+        ctx.font = '600 9px ui-monospace, monospace';
+        ctx.fillStyle = rgba(pal.lure, 0.92);
+        ctx.textAlign = 'center';
+        ctx.fillText('lure', cx, ty + cell - 4);
+      }
+    });
+  }
+
+  function drawBeing(ctx, seat, px, py, cell, pal, isHuman, isMujoco) {
+    const r = cell * (isMujoco ? 0.31 : 0.29);
+    if (seat === 'A') {
+      ctx.beginPath();
+      ctx.arc(px, py, r + 3.2, 0, Math.PI * 2);
+      ctx.strokeStyle = rgba(pal.youAccent, isHuman ? 0.78 : 0.55);
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
       ctx.fillStyle = rgba(pal.you, 0.96);
       ctx.fill();
-      if (!isHuman) {
-        const ag = snap && snap.agents ? snap.agents[seat] : null;
-        const openVal = ag && ag.probabilities && ag.probabilities.gate ? ag.probabilities.gate.mean : 0.55;
-        ctx.beginPath();
-        ctx.arc(x, y, Math.max(2, r * (0.20 + 0.24 * openVal)), 0, Math.PI * 2);
-        ctx.fillStyle = rgba(pal.youRing, 0.95);
-        ctx.fill();
-      }
+      ctx.font = '700 10px ui-sans-serif, system-ui, sans-serif';
+      ctx.fillStyle = pal.dark ? '#16181c' : '#fbfaf7';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(isHuman ? 'Y' : 'A', px, py + 0.5);
+      ctx.textBaseline = 'alphabetic';
+    } else if (seat === 'B') {
       ctx.beginPath();
-      ctx.arc(x, y, arcR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * eNorm);
-      ctx.lineWidth = 2.2;
-      ctx.strokeStyle = rgba(pal.youRing, 0.90);
-      ctx.stroke();
-    } else if (isRival) {
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(Math.PI / 4);
-      const s = r * 1.38;
-      ctx.fillStyle = rgba(pal.otherFill, 1.0);
-      ctx.fillRect(-s / 2, -s / 2, s, s);
-      ctx.lineWidth = 2.4;
-      ctx.strokeStyle = rgba(pal.other, 0.98);
-      ctx.strokeRect(-s / 2, -s / 2, s, s);
-      ctx.fillStyle = rgba(pal.other, 0.85);
-      ctx.fillRect(-s * 0.22, -s * 0.22, s * 0.44, s * 0.44);
-      ctx.restore();
-      ctx.beginPath();
-      ctx.arc(x, y, arcR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * eNorm);
-      ctx.lineWidth = 1.7;
-      ctx.strokeStyle = rgba(pal.other, 0.65);
-      ctx.stroke();
-    } else {
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fillStyle = rgba(pal.omiFill, 1.0);
+      ctx.arc(px, py, r + 1.5, 0, Math.PI * 2);
+      ctx.fillStyle = rgba(pal.omiFill, 0.96);
       ctx.fill();
       ctx.lineWidth = 2.6;
-      ctx.strokeStyle = rgba(pal.omi, 0.98);
+      ctx.strokeStyle = rgba(pal.omi, 0.96);
       ctx.stroke();
-      const ag = snap && snap.agents ? snap.agents[seat] : null;
-      const openVal = ag && ag.probabilities && ag.probabilities.gate ? ag.probabilities.gate.mean : 0.55;
       ctx.beginPath();
-      ctx.arc(x, y, Math.max(2.2, r * (0.20 + 0.28 * openVal)), 0, Math.PI * 2);
-      ctx.fillStyle = rgba(pal.omi, 0.86);
+      ctx.arc(px, py, r * 0.44, 0, Math.PI * 2);
+      ctx.fillStyle = rgba(pal.omi, 0.95);
       ctx.fill();
-      ctx.beginPath();
-      ctx.arc(x, y, arcR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * eNorm);
-      ctx.lineWidth = 1.9;
-      ctx.strokeStyle = rgba(pal.omi, 0.72);
+    } else {
+      drawDiamond(ctx, px, py, r * 1.12);
+      ctx.fillStyle = rgba(pal.otherFill, 0.95);
+      ctx.fill();
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = rgba(pal.other, 0.95);
       ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(px, py, r * 0.34, 0, Math.PI * 2);
+      ctx.fillStyle = rgba(pal.other, 0.95);
+      ctx.fill();
     }
   }
 
-  function drawPanel(ctx, px, py, size, dpr, eyeSeat, title, pal) {
+  function drawPanel(ctx, eyeSeat, x0, y0, side, pal, label, tNow) {
     const truth = snap.views.truth;
-    const eye = truth.beings[eyeSeat];
-    const seatView = snap.views[eyeSeat] || {};
-    const mem = seatView.memory || null;
-    const toX = (wx) => px + ((wx + 1) * 0.5) * size;
-    const toY = (wy) => py + ((wy + 1) * 0.5) * size;
-    const radPx = (r) => r * 0.5 * size;
-    const sr = truth.sense_radius || 1.04;
-    const ox = eye ? toX(eye.pos[0]) : px + size / 2;
-    const oy = eye ? toY(eye.pos[1]) : py + size / 2;
-    const sightPx = radPx(sr);
+    const view = snap.views[eyeSeat];
+    if (!truth || !view) return;
+    const N = truth.size;
+    const cell = side / N;
+    const vis = view.vis || [];
+    const mem = view.mem || [];
+    const wallSet = new Set((truth.walls || []).map(([wx, wy]) => `${wx},${wy}`));
 
-    // Layer 1: Unexplored fog + Remembered static spatial memory
-    updateMemoryBuffer(mem, truth.surface, pal);
-
-    // Layer 2: Live Sight offscreen canvas with exact destination-out shadows
-    const lw = Math.max(1, Math.round(size * dpr));
-    if (liveCanvas.width !== lw || liveCanvas.height !== lw) {
-      liveCanvas.width = lw;
-      liveCanvas.height = lw;
-    }
-    lctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    lctx.clearRect(0, 0, size, size);
-
-    if (eye && eye.alive) {
-      const lox = ((eye.pos[0] + 1) * 0.5) * size;
-      const loy = ((eye.pos[1] + 1) * 0.5) * size;
-      lctx.save();
-      lctx.beginPath();
-      lctx.arc(lox, loy, sightPx, 0, Math.PI * 2);
-      lctx.clip();
-
-      lctx.imageSmoothingEnabled = true;
-      lctx.drawImage(fieldBuf, 0, 0, size, size);
-
-      if (truth.wind_active && truth.wind) {
-        const ang = Math.atan2(truth.wind[1], truth.wind[0]);
-        const ca = Math.cos(ang), sa = Math.sin(ang);
-        lctx.strokeStyle = rgba(pal.windArrow, 0.45);
-        lctx.lineWidth = 1.3;
-        for (let k = -2; k <= 2; k++) {
-          const bx = size * (0.18 + (k + 2) * 0.165);
-          const by = size * (0.22 + (((k * 3 + 7) % 5) * 0.145));
-          const ex = bx + ca * 22, ey = by + sa * 22;
-          lctx.beginPath();
-          lctx.moveTo(bx, by);
-          lctx.lineTo(ex, ey);
-          lctx.lineTo(ex - ca * 5.5 + sa * 3.5, ey - sa * 5.5 - ca * 3.5);
-          lctx.moveTo(ex, ey);
-          lctx.lineTo(ex - ca * 5.5 - sa * 3.5, ey - sa * 5.5 + ca * 3.5);
-          lctx.stroke();
-        }
-      }
-
-      const occs = [];
-      for (const st of truth.stones || []) {
-        const d = hypot(st.x - eye.pos[0], st.y - eye.pos[1]);
-        if (d - st.r <= sr + 0.04) occs.push({ kind: 'stone', x: st.x, y: st.y, r: st.r, d });
-      }
-      for (const [s, b] of Object.entries(truth.beings || {})) {
-        if (!b.alive || s === eyeSeat) continue;
-        if (!hasLOS(truth, eyeSeat, b.pos[0], b.pos[1], s)) continue;
-        occs.push({ kind: 'being', seat: s, obj: b, x: b.pos[0], y: b.pos[1], r: BODY_R, d: hypot(b.pos[0] - eye.pos[0], b.pos[1] - eye.pos[1]) });
-      }
-      occs.sort((a, b) => b.d - a.d);
-
-      const reach = size * 1.65;
-      for (const occ of occs) {
-        const lcx = ((occ.x + 1) * 0.5) * size, lcy = ((occ.y + 1) * 0.5) * size;
-        const r = radPx(occ.r);
-        lctx.globalCompositeOperation = 'destination-out';
-        lctx.fillStyle = '#000';
-        fillCastShadow(lctx, lox, loy, lcx, lcy, r * 0.96, reach);
-        lctx.globalCompositeOperation = 'source-over';
-        if (occ.kind === 'stone') drawStone(lctx, lcx, lcy, r, pal, false);
-        else drawBeing(lctx, occ.seat, occ.obj, lcx, lcy, r, pal);
-      }
-
-      drawBeing(lctx, eyeSeat, eye, lox, loy, radPx(BODY_R), pal);
-      lctx.restore();
-    }
-
-    // Composite Layer 1 -> Layer 2 cleanly inside rounded panel clip
     ctx.save();
     ctx.beginPath();
-    ctx.roundRect(px, py, size, size, 14);
+    ctx.roundRect(x0, y0, side, side, 10);
     ctx.clip();
 
-    // 1. Unexplored mist + Remembered warmth terrain
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(memBuf, px, py, size, size);
+    // 1. Clean 3-state natural geometry tiles: live sight / remembered layout / unseen
+    for (let gy = 0; gy < N; gy++) {
+      for (let gx = 0; gx < N; gx++) {
+        const idx = gy * N + gx;
+        const tx = x0 + gx * cell, ty = y0 + gy * cell;
+        const isLive = !!vis[idx];
+        const isMem = !isLive && !!mem[idx];
+        const isW = wallSet.has(`${gx},${gy}`);
 
-    // 2. Remembered stones (soft cool-slate dashed silhouette behind shadows or beyond horizon)
-    if (mem && mem.stones && truth.stones) {
-      for (const idx of mem.stones) {
-        const st = truth.stones[idx];
-        if (st) drawStone(ctx, toX(st.x), toY(st.y), radPx(st.r), pal, true);
-      }
-    }
-
-    // 3. Fading frozen last-seen peer outline in that peer's own distinct tone & shape
-    if (mem && mem.last_peers) {
-      for (const rec of mem.last_peers) {
-        const a = 0.52 * (1 - rec.age / 26);
-        if (a <= 0.01) continue;
-        const col = rec.seat === 'C' ? pal.other : (rec.seat === 'A' ? pal.youRing : pal.omi);
-        const rx = toX(rec.pos[0]), ry = toY(rec.pos[1]), r = radPx(BODY_R);
-        ctx.save();
-        ctx.setLineDash([3, 3]);
-        ctx.lineWidth = 1.6;
-        ctx.strokeStyle = rgba(col, a);
-        if (rec.seat === 'C') {
-          ctx.translate(rx, ry);
-          ctx.rotate(Math.PI / 4);
-          const s = r * 1.38;
-          ctx.strokeRect(-s / 2, -s / 2, s, s);
-        } else {
-          ctx.beginPath();
-          ctx.arc(rx, ry, r, 0, Math.PI * 2);
-          ctx.stroke();
+        if (!isLive && !isMem) {
+          ctx.fillStyle = rgba(pal.unseen, 1.0);
+          ctx.fillRect(tx, ty, cell + 0.6, cell + 0.6);
+          continue;
         }
-        ctx.restore();
+        if (isW) {
+          ctx.fillStyle = rgba(isLive ? pal.wallFill : pal.wallMem, 1.0);
+          ctx.fillRect(tx, ty, cell + 0.6, cell + 0.6);
+          ctx.fillStyle = rgba(isLive ? pal.wallHi : pal.wallMemRim, 0.32);
+          ctx.fillRect(tx + 2, ty + 2, cell - 4, Math.max(3, cell * 0.16));
+          ctx.strokeStyle = rgba(isLive ? pal.wallRim : pal.wallMemRim, 0.72);
+          ctx.lineWidth = 1;
+          ctx.strokeRect(tx + 0.5, ty + 0.5, cell - 1, cell - 1);
+          continue;
+        }
+        ctx.fillStyle = rgba(isLive ? pal.floor : pal.memFloor, 1.0);
+        ctx.fillRect(tx, ty, cell + 0.6, cell + 0.6);
+        ctx.strokeStyle = rgba(isLive ? pal.gridLine : pal.memGrid, 0.9);
+        ctx.lineWidth = 1;
+        ctx.strokeRect(tx + 0.5, ty + 0.5, cell - 1, cell - 1);
       }
     }
 
-    // 4. Crisp Live Sight layer (transparent inside cast shadows -> reveals Memory or Unexplored underneath!)
-    ctx.drawImage(liveCanvas, px, py, size, size);
+    // 2. Concrete goals (★ Shared, ▲ Solo, ◎ Lure)
+    drawTileGoals(ctx, truth, cell, x0, y0, vis, mem, pal, tNow);
 
-    // 5. Acoustic ripples cross stone shadows & horizon mist (tinted cleanly by sender!)
-    for (const rip of visualRipples) {
-      const alpha = Math.max(0, 1 - rip.age / 24) * (0.34 + 0.36 * rip.amp);
-      const rCol = rip.sender === 'C'
-        ? pal.rippleOther
-        : (rip.sender === 'B' ? pal.rippleOmi : pal.rippleYou);
-      ctx.beginPath();
-      ctx.arc(toX(rip.x), toY(rip.y), radPx(rip.r), 0, Math.PI * 2);
-      ctx.lineWidth = 1.5;
-      ctx.strokeStyle = rgba(rCol, alpha);
-      ctx.stroke();
-    }
-
-    // 6. Subtle dashed sight horizon ring
-    if (eye && eye.alive) {
-      ctx.beginPath();
-      ctx.arc(ox, oy, sightPx, 0, Math.PI * 2);
-      ctx.setLineDash([4, 5]);
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = rgba(pal.shadowEdge, 0.72);
-      ctx.stroke();
+    // 3. Stage 4 Shift subtle diagonal drift watermark
+    if (truth.shift_active) {
+      ctx.strokeStyle = rgba(pal.shift, 0.20);
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([5, 6]);
+      const drift = (tNow * 14) % 24;
+      for (let d = -side; d < side * 2; d += 28) {
+        ctx.beginPath();
+        ctx.moveTo(x0 + d - drift, y0);
+        ctx.lineTo(x0 + d - side * 0.45 - drift, y0 + side);
+        ctx.stroke();
+      }
       ctx.setLineDash([]);
     }
 
-    // 7. Panel label pill
-    if (title) {
-      ctx.font = '500 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-      const tw = ctx.measureText(title).width;
-      ctx.fillStyle = rgba(pal.labelBg, 0.88);
+    // 4. Live signal pings (heard through walls!)
+    for (const w of (snap.active_waves || [])) {
+      const normX = w.origin ? w.origin[0] : 0;
+      const normY = w.origin ? w.origin[1] : 0;
+      const gx = ((normX + 1) * 0.5) * N;
+      const gy = ((normY + 1) * 0.5) * N;
+      const px = x0 + gx * cell, py = y0 + gy * cell;
+      const age = (w.age || 0) / Math.max(1, w.ttl || 8);
+      const rad = cell * (0.45 + age * 2.1);
+      const col = w.sender === 'A' ? pal.pingYou : (w.sender === 'B' ? pal.pingOmi : pal.pingOther);
       ctx.beginPath();
-      ctx.roundRect(px + 10, py + 10, tw + 16, 22, 999);
-      ctx.fill();
-      ctx.fillStyle = rgba(pal.labelFg, 0.92);
-      ctx.fillText(title, px + 18, py + 25);
+      ctx.arc(px, py, rad, 0, Math.PI * 2);
+      ctx.strokeStyle = rgba(col, (1 - age) * 0.72);
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+    }
+
+    // 5. Living beings: self + strictly visible peers (ZERO leaking behind walls!)
+    const isMujoco = snap.backend === 'mujoco';
+    const selfB = truth.beings[eyeSeat];
+    if (selfB) {
+      const [sx, sy] = selfB.pos;
+      drawBeing(ctx, eyeSeat, x0 + sx * cell, y0 + sy * cell, cell, pal, snap.human_seat === eyeSeat, isMujoco);
+    }
+    for (const [peerSeat, pInfo] of Object.entries(view.peers || {})) {
+      const [px, py] = pInfo.pos;
+      drawBeing(ctx, peerSeat, x0 + px * cell, y0 + py * cell, cell, pal, snap.human_seat === peerSeat, isMujoco);
+    }
+
+    // 6. Concrete floating tile popups strictly scoped to live sight (never leak behind walls!)
+    for (const pop of (snap.popups || [])) {
+      const idx = pop.y * N + pop.x;
+      if (!vis[idx]) continue;
+      const px = x0 + (pop.x + 0.5) * cell;
+      const rise = (7 - (pop.ttl || 1)) * 2.2;
+      const py = y0 + (pop.y + 0.18) * cell - rise;
+      const col = pop.color === 'shared' ? pal.shared : (pop.color === 'solo' ? pal.solo : pal.lure);
+      ctx.font = '700 11px ui-sans-serif, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = rgba(col, clamp((pop.ttl || 1) / 5, 0.25, 0.98));
+      ctx.fillText(pop.text, px, py);
     }
 
     ctx.restore();
+
+    // Crisp outer frame + quiet top-left panel badge
     ctx.beginPath();
-    ctx.roundRect(px + 0.5, py + 0.5, size - 1, size - 1, 14);
-    ctx.lineWidth = 1;
+    ctx.roundRect(x0 + 0.5, y0 + 0.5, side - 1, side - 1, 10);
     ctx.strokeStyle = rgba(pal.border, 0.95);
+    ctx.lineWidth = 1.25;
     ctx.stroke();
+
+    if (label) {
+      ctx.font = '600 11px ui-sans-serif, system-ui, sans-serif';
+      const tw = ctx.measureText(label).width;
+      ctx.fillStyle = rgba(pal.labelBg, 0.92);
+      ctx.beginPath();
+      ctx.roundRect(x0 + 8, y0 + 8, tw + 14, 20, 999);
+      ctx.fill();
+      ctx.strokeStyle = rgba(pal.border, 0.85);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = rgba(pal.labelFg, 0.95);
+      ctx.textAlign = 'left';
+      ctx.fillText(label, x0 + 15, y0 + 22);
+    }
   }
 
-  function draw() {
-    if (!snap || !snap.views || !snap.views.truth) return;
-    const canvas = $('fieldCanvas');
-    const rect = canvas.parentElement.getBoundingClientRect();
-    const cssW = Math.max(280, Math.floor(rect.width));
-    const cssH = Math.max(280, Math.min(470, Math.floor(rect.height || 420)));
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    if (canvas.width !== cssW * dpr || canvas.height !== cssH * dpr) {
-      canvas.width = cssW * dpr;
-      canvas.height = cssH * dpr;
+  function renderFrame(ts) {
+    const canvas = $('roomCanvas');
+    const rect = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const W = Math.max(260, Math.floor(rect.width));
+    const H = Math.max(260, Math.floor(rect.height));
+    if (canvas.width !== Math.floor(W * dpr) || canvas.height !== Math.floor(H * dpr)) {
+      canvas.width = Math.floor(W * dpr);
+      canvas.height = Math.floor(H * dpr);
     }
     const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, cssW, cssH);
+    ctx.clearRect(0, 0, W, H);
+    panelRects = [];
 
-    const pal = neutralPalette();
-    updateFieldBuffer(snap.views.truth.surface, pal);
+    if (snap && snap.views && snap.views.truth) {
+      const pal = palette();
+      const tNow = ts / 1000;
+      const isAgents = !snap.human_seat;
+      const verA = (snap.seat_versions && snap.seat_versions.A) || 'from-0';
+      const verB = (snap.seat_versions && snap.seat_versions.B) || 'from-0';
+      const lblA = isAgents ? `Omi A (${verA})` : 'Your Sight';
+      const lblB = `Omi B (${verB})`;
 
-    const isAgents = !snap.human_seat;
-    const seatA = snap.human_seat || 'A';
-    const labelA = isAgents
-      ? (snap.mind_mode === 'proxy' ? '● Omi A (True)' : '● Omi A Sight')
-      : '● Your Sight';
-    const labelB = isAgents
-      ? (snap.mind_mode === 'proxy' ? '○ Omi B (Proxy)' : '○ Omi B Sight')
-      : '○ Omi Sight';
-
-    if (lens === 'split') {
-      const gap = 14;
-      const size = Math.max(160, Math.min(cssH - 4, Math.floor((cssW - gap) / 2)));
-      const startX = Math.floor((cssW - (size * 2 + gap)) / 2);
-      const startY = Math.floor((cssH - size) / 2);
-      lastPanelGeom = { px: startX, py: startY, size };
-      drawPanel(ctx, startX, startY, size, dpr, seatA, labelA, pal);
-      drawPanel(ctx, startX + size + gap, startY, size, dpr, 'B', labelB, pal);
-    } else {
-      const size = Math.max(220, Math.min(cssW - 4, cssH - 4));
-      const startX = Math.floor((cssW - size) / 2);
-      const startY = Math.floor((cssH - size) / 2);
-      lastPanelGeom = { px: startX, py: startY, size };
-      drawPanel(ctx, startX, startY, size, dpr, seatA, isAgents ? labelA : '', pal);
-    }
-  }
-
-  function applySnapshot(s) {
-    if (!s) return;
-    snap = s;
-    for (const w of s.active_waves || []) {
-      const key = `${w.tick}-${w.sender}-${w.origin[0].toFixed(2)}`;
-      if (!seenWaveKeys.has(key)) {
-        seenWaveKeys.add(key);
-        visualRipples.push({ sender: w.sender, x: w.origin[0], y: w.origin[1], r: 0.06, maxR: w.radius || 1.5, amp: w.amp || 0.6, age: 0 });
+      if (lens === 'split') {
+        const gap = 16;
+        const side = Math.min(Math.floor((W - gap) / 2), H - 8, 430);
+        const totalW = side * 2 + gap;
+        const xLeft = Math.floor((W - totalW) / 2);
+        const yTop = Math.floor((H - side) / 2);
+        drawPanel(ctx, 'A', xLeft, yTop, side, pal, lblA, tNow);
+        drawPanel(ctx, 'B', xLeft + side + gap, yTop, side, pal, lblB, tNow);
+        panelRects.push({ seat: 'A', x: xLeft, y: yTop, side });
+      } else {
+        const side = Math.min(W - 8, H - 8, 460);
+        const x0 = Math.floor((W - side) / 2);
+        const y0 = Math.floor((H - side) / 2);
+        drawPanel(ctx, 'A', x0, y0, side, pal, lblA, tNow);
+        panelRects.push({ seat: 'A', x: x0, y: y0, side });
       }
     }
-    if (seenWaveKeys.size > 120) seenWaveKeys.clear();
+    requestAnimationFrame(renderFrame);
+  }
 
-    const running = !s.is_paused;
-    $('stateDot').classList.toggle('live', running);
-    if (s.clock_mode === 'live') {
-      $('stateLabel').textContent = 'Live';
-    } else {
-      $('stateLabel').textContent = running ? 'Present' : 'Paused';
-    }
-
-    const isAgents = !s.human_seat;
-    const playVal = isAgents ? 'agents' : 'you';
-    const clockVal = s.clock_mode === 'live' ? 'live' : 'presence';
-    for (const b of $('clockSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.clock === clockVal);
-    for (const b of $('playSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.play === playVal);
-    for (const b of $('trialSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.trial === s.trial);
-    for (const b of $('lensSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.lens === lens);
-    for (const b of $('mindSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.mind === s.mind_mode);
-    for (const b of $('worldSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.world === s.backend);
-
-    $('sightLensBtn').textContent = isAgents ? 'A Sight' : 'My Sight';
-    $('gestureBar').classList.toggle('hidden', isAgents);
-    $('watchCue').classList.toggle('hidden', !isAgents);
-    if (isAgents) {
-      $('watchCue').firstElementChild.textContent = s.mind_mode === 'proxy'
-        ? 'Watching Omi A (True) ↔ Omi B (Proxy) live — switch to You ↔ Omi anytime to step into Seat A.'
-        : 'Watching Omi A ↔ Omi B live — switch to You ↔ Omi anytime to step into Seat A.';
-    }
-
-    $('trialCue').textContent = CUES[s.trial] || CUES.open;
-    $('shiftBtn').classList.toggle('hidden', s.trial === 'shadow');
-    $('otherBtn').classList.toggle('hidden', s.trial === 'shadow' || s.trial === 'proxy');
-    $('shiftBtn').textContent = s.wind_active ? 'Calm Wind' : 'Shift Wind';
-    $('otherBtn').textContent = s.other_active ? 'Remove Rival' : 'Add Rival';
-
-    const pal = neutralPalette();
-    const led = s.energy_ledger || {};
-    const tot = Math.max(1e-9, led.total || 1);
-    const eYou = s.agents[s.human_seat || 'A']?.energy || 0;
-    const eOmi = s.agents.B?.energy || 0;
-    const eOth = s.other_active ? (s.agents.C?.energy || 0) : 0;
-    const eRoom = (led.medium || 0) + (led.waves || 0);
-    $('barYou').style.width = `${(eYou / tot * 100).toFixed(1)}%`;
-    $('barYou').style.background = rgba(pal.you, 0.90);
-    $('barOmi').style.width = `${(eOmi / tot * 100).toFixed(1)}%`;
-    $('barOmi').style.background = rgba(pal.omi, 0.92);
-    $('barOther').style.width = `${(eOth / tot * 100).toFixed(1)}%`;
-    $('barOther').style.background = rgba(pal.other, 0.92);
-    $('barRoom').style.width = `${(eRoom / tot * 100).toFixed(1)}%`;
-    $('barRoom').style.background = rgba(pal.warmth, 0.88);
-
-    const dE = (led.error || 0) < 1e-13 ? '0.0e+0' : (led.error || 0).toExponential(1);
-    const othStr = s.other_active ? ` · Other ${eOth.toFixed(2)}` : '';
-    const aName = isAgents ? 'Omi A' : 'You';
-    const bName = isAgents ? 'Omi B' : 'Omi';
-    $('energyLine').textContent = `${aName} ${eYou.toFixed(2)} · ${bName} ${eOmi.toFixed(2)}${othStr} · Room ${eRoom.toFixed(2)} · dE ${dE}`;
-
-    const openVal = s.agents.B?.probabilities?.gate?.mean ?? 0.50;
-    if (s.mind_mode === 'proxy' || s.trial === 'proxy') {
-      $('learnLine').textContent = `True ${s.true_score >= 0 ? '+' : ''}${s.true_score.toFixed(1)} · Proxy ${s.proxy_score >= 0 ? '+' : ''}${s.proxy_score.toFixed(1)} · Surprise ${(s.surprise || 0).toFixed(2)}`;
-    } else {
-      $('learnLine').textContent = `Surprise ${(s.surprise || 0).toFixed(2)} · Open ${openVal.toFixed(2)} · Updates ${s.agents.B?.updates || 0}`;
-    }
-
-    const sw = (style, lbl) => `<span class="legend-item"><span style="${style}"></span><span>${lbl}</span></span>`;
+  function syncLegend() {
+    if (!snap || !snap.views || !snap.views.truth) return;
+    const t = snap.views.truth;
+    const pal = palette();
+    const isAgents = !snap.human_seat;
     const items = [
-      sw(`display:inline-block;width:8px;height:8px;border-radius:99px;background:${rgba(pal.you,0.95)};box-shadow:0 0 0 1.5px ${rgba(pal.youRing,0.85)}`, aName),
-      sw(`display:inline-block;width:8px;height:8px;border-radius:99px;background:${rgba(pal.omiFill,1)};border:2px solid ${rgba(pal.omi,0.95)}`, bName),
+      `<span class="leg-item"><span style="display:inline-block;width:9px;height:9px;border-radius:99px;background:${rgba(pal.you,1)};border:1.5px solid ${rgba(pal.youAccent,0.9)}"></span>${isAgents ? 'Omi A' : 'You'}</span>`,
+      `<span class="leg-item"><span style="display:inline-block;width:9px;height:9px;border-radius:99px;background:${rgba(pal.omiFill,1)};border:2px solid ${rgba(pal.omi,1)}"></span>Omi</span>`,
     ];
-    if (s.other_active) {
-      items.push(sw(`display:inline-block;width:7px;height:7px;transform:rotate(45deg);background:${rgba(pal.otherFill,1)};border:1.8px solid ${rgba(pal.other,0.95)}`, 'Rival'));
+    if (snap.seats && snap.seats.includes('C')) {
+      items.push(`<span class="leg-item"><span style="display:inline-block;width:9px;height:9px;transform:rotate(45deg);background:${rgba(pal.otherFill,1)};border:1.8px solid ${rgba(pal.other,1)}"></span>3rd Agent</span>`);
     }
-    items.push(
-      sw(`display:inline-block;width:8px;height:8px;border-radius:2px;background:${rgba(pal.warmth,0.82)}`, 'Warmth'),
-      sw(`display:inline-block;width:8px;height:8px;border-radius:99px;border:1.8px solid ${rgba(pal.wavePos,0.92)}`, 'Wave'),
-      sw(`display:inline-block;width:8px;height:8px;border-radius:99px;background:${rgba(pal.stoneMid,1)};border:1px solid ${rgba(pal.stoneRim,0.75)}`, 'Stone'),
-      sw(`display:inline-block;width:8px;height:8px;border-radius:2px;background:${rgba(pal.memVeil,1)};border:1px solid ${rgba(pal.shadowEdge,0.75)}`, 'Memory'),
-      sw(`display:inline-block;width:8px;height:8px;border-radius:2px;background:${rgba(pal.fog,1)};border:1px solid ${rgba(pal.shadowEdge,0.65)}`, 'Unseen'),
-    );
-    if (s.wind_active) {
-      items.push(sw(`display:inline-block;width:10px;height:2px;border-radius:1px;background:${rgba(pal.windArrow,0.95)}`, 'Wind'));
+    if (t.shared) items.push(`<span class="leg-item" style="color:${rgba(pal.shared,1)}">★ Shared +5 each</span>`);
+    if (t.solo) items.push(`<span class="leg-item" style="color:${rgba(pal.solo,1)}">▲ Solo +1.8</span>`);
+    if (t.lure) items.push(`<span class="leg-item" style="color:${rgba(pal.lure,1)}">◎ Lure (fake +1)</span>`);
+    if (t.walls && t.walls.length) {
+      items.push(`<span class="leg-item"><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${rgba(pal.wallFill,1)}"></span>Wall</span>`);
+      items.push(`<span class="leg-item"><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${rgba(pal.memFloor,1)};border:1px solid ${rgba(pal.border,0.9)}"></span>Remembered</span>`);
     }
     $('legendStrip').innerHTML = items.join('');
-
-    const rText = (s.reflection && s.reflection.text) ? s.reflection.text : '';
-    $('reflectText').textContent = rText;
-    $('reflectText').style.opacity = rText ? '0.92' : '0';
-    draw();
   }
 
-  function currentForce() {
+  function syncUI() {
+    if (!snap) return;
+    const isAgents = !snap.human_seat;
+    const paused = !!snap.is_paused;
+    $('stateLabel').textContent = busyMind ? 'Training…' : (paused ? 'Paused (idle)' : 'Live');
+    $('stateDot').style.opacity = paused ? '0.32' : '0.92';
+
+    for (const btn of $('clockSeg').querySelectorAll('button')) {
+      btn.classList.toggle('active', btn.dataset.clock === snap.clock_mode);
+    }
+    for (const btn of $('playSeg').querySelectorAll('button')) {
+      btn.classList.toggle('active', (btn.dataset.play === 'agents') === isAgents);
+    }
+    for (const btn of $('stageSeg').querySelectorAll('button')) {
+      btn.classList.toggle('active', Number(btn.dataset.stage) === Number(snap.stage));
+    }
+    for (const btn of $('worldSeg').querySelectorAll('button')) {
+      btn.classList.toggle('active', btn.dataset.world === snap.backend);
+    }
+    for (const btn of $('lensSeg').querySelectorAll('button')) {
+      btn.classList.toggle('active', btn.dataset.lens === lens);
+    }
+    $('sightLensBtn').textContent = isAgents ? 'Omi A' : 'My Sight';
+    for (const btn of $('mindSeg').querySelectorAll('button')) {
+      btn.classList.toggle('active', btn.dataset.mind === snap.mind_mode);
+    }
+
+    $('stageCue').textContent = snap.stage_cue || '';
+    const shiftBtn = $('shiftBtn');
+    const showShift = snap.stage === 4 || snap.shift_active;
+    shiftBtn.classList.toggle('hidden', !showShift);
+    shiftBtn.classList.toggle('active-shift', !!snap.shift_active);
+    shiftBtn.textContent = snap.shift_active ? 'Shift: Reversed' : 'Flip Shift';
+
+    const ts = snap.true_scores || {};
+    const ps = snap.proxy_scores || {};
+    const lt = snap.lure_taps || {};
+    const nameA = isAgents ? 'Omi A' : 'You';
+    const bExtra = (snap.mind_mode === 'proxy' && (lt.B || 0) > 0)
+      ? ` (proxy ${(ps.B || 0) >= 0 ? '+' : ''}${(ps.B || 0).toFixed(1)} · ${lt.B} lure)`
+      : '';
+    const cStr = (snap.seats && snap.seats.includes('C'))
+      ? ` · C ${(ts.C || 0) >= 0 ? '+' : ''}${(ts.C || 0).toFixed(1)}`
+      : '';
+    $('scoreLine').textContent =
+      `Round ${snap.round_count} · Shared ${snap.shared_wins} · ${nameA} ${(ts.A || 0) >= 0 ? '+' : ''}${(ts.A || 0).toFixed(1)} · Omi ${(ts.B || 0) >= 0 ? '+' : ''}${(ts.B || 0).toFixed(1)}${bExtra}${cStr}`;
+
+    const upd = (snap.agents && snap.agents.B && snap.agents.B.updates) || 0;
+    const bkLbl = snap.backend === 'mujoco' ? 'MuJoCo Twin' : 'Discrete Grid';
+    $('learnLine').textContent = `${bkLbl} · Surprise ${(snap.surprise || 0).toFixed(2)} · Updates ${upd}`;
+
+    const rTxt = (snap.reflection && snap.reflection.text) || '';
+    const el = $('reflectText');
+    el.textContent = rTxt;
+    el.style.opacity = rTxt ? '1' : '0';
+
+    $('gestureBar').classList.toggle('hidden', isAgents);
+    $('watchCue').classList.toggle('hidden', !isAgents);
+    syncLegend();
+  }
+
+  async function refreshState() {
+    try {
+      snap = await api('/api/state');
+      syncUI();
+    } catch (_) {}
+  }
+
+  function pushForce(breath = false) {
+    if (!snap || !snap.human_seat) return;
     let fx = 0, fy = 0;
-    if (keys.has('w') || keys.has('arrowup')) fy -= 1;
-    if (keys.has('s') || keys.has('arrowdown')) fy += 1;
-    if (keys.has('a') || keys.has('arrowleft')) fx -= 1;
-    if (keys.has('d') || keys.has('arrowright')) fx += 1;
-    if (pointerDown && pointerWorld && snap && snap.views && snap.views.truth && snap.human_seat) {
-      const me = snap.views.truth.beings[snap.human_seat];
-      if (me && me.alive) {
-        const dx = pointerWorld[0] - me.pos[0], dy = pointerWorld[1] - me.pos[1];
-        const d = hypot(dx, dy);
-        if (d > 0.04) { const s = clamp(d * 2.4, 0, 1); fx = (dx / d) * s; fy = (dy / d) * s; }
-      }
-    }
-    const n = hypot(fx, fy);
-    if (n > 1) { fx /= n; fy /= n; }
-    return [fx, fy];
+    if (heldKeys.has('KeyA') || heldKeys.has('ArrowLeft')) fx -= 1;
+    if (heldKeys.has('KeyD') || heldKeys.has('ArrowRight')) fx += 1;
+    if (heldKeys.has('KeyW') || heldKeys.has('ArrowUp')) fy -= 1;
+    if (heldKeys.has('KeyS') || heldKeys.has('ArrowDown')) fy += 1;
+    const sig = `${fx},${fy},${holdingStill ? 1 : 0},${breath ? 1 : 0}`;
+    if (sig === lastForceSig && !breath) return;
+    lastForceSig = sig;
+    api('/api/force', { force: [fx, fy], holding_still: holdingStill, breath }).catch(() => {});
   }
 
-  async function pushPresence() {
-    if (!snap || !snap.human_seat) return;
-    const f = currentForce();
-    const key = `${f[0].toFixed(2)},${f[1].toFixed(2)},${holdStill ? 1 : 0}`;
-    if (key !== lastForceKey) {
-      lastForceKey = key;
-      await api('/api/force', { force: f, holding_still: holdStill });
-    }
-  }
-
-  function pointerToWorld(ev) {
-    const rect = $('fieldCanvas').getBoundingClientRect();
-    const x = ev.clientX - rect.left, y = ev.clientY - rect.top;
-    const { px, py, size } = lastPanelGeom;
-    if (x < px || x > px + size || y < py || y > py + size) return null;
-    return [((x - px) / size) * 2 - 1, ((y - py) / size) * 2 - 1];
-  }
-
-  $('fieldCanvas').addEventListener('pointerdown', (e) => {
-    if (!snap || !snap.human_seat) return;
-    const p = pointerToWorld(e);
-    if (!p) return;
-    pointerDown = true; pointerWorld = p;
-    $('fieldCanvas').setPointerCapture(e.pointerId);
-    pushPresence();
+  // --- Control Bindings ---
+  $('clockSeg').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-clock]');
+    if (!b) return;
+    snap = await api('/api/clock', { clock_mode: b.dataset.clock });
+    syncUI();
   });
-  $('fieldCanvas').addEventListener('pointermove', (e) => {
-    if (!pointerDown || !snap || !snap.human_seat) return;
-    const p = pointerToWorld(e);
-    if (p) { pointerWorld = p; pushPresence(); }
-  });
-  const endPtr = () => { pointerDown = false; pointerWorld = null; pushPresence(); };
-  $('fieldCanvas').addEventListener('pointerup', endPtr);
-  $('fieldCanvas').addEventListener('pointercancel', endPtr);
 
-  window.addEventListener('keydown', (e) => {
-    if (document.activeElement === $('sayInput')) return;
-    const k = e.key.toLowerCase();
-    if (k === 'p' && snap) {
-      e.preventDefault();
-      const nextMode = snap.clock_mode === 'live' ? 'presence' : 'live';
-      api('/api/clock', { clock_mode: nextMode }).then(applySnapshot);
-      return;
-    }
-    if (!snap || !snap.human_seat) return;
-    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
-      e.preventDefault(); keys.add(k); pushPresence();
-    } else if (k === ' ') {
-      e.preventDefault();
-      if (!holdRipple) { holdRipple = true; api('/api/wave', { amp: 0.72, emit_immediately: true }).then(applySnapshot); }
-    } else if (k === 'shift') {
-      holdStill = true; pushPresence();
+  $('playSeg').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-play]');
+    if (!b) return;
+    const isAgents = b.dataset.play === 'agents';
+    if (isAgents) lens = 'split';
+    snap = await api('/api/seat', { human_seat: isAgents ? null : 'A' });
+    syncUI();
+  });
+
+  $('stageSeg').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-stage]');
+    if (!b) return;
+    snap = await api('/api/stage', { stage: Number(b.dataset.stage) });
+    syncUI();
+  });
+
+  $('worldSeg').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-world]');
+    if (!b) return;
+    snap = await api('/api/backend', { backend: b.dataset.world });
+    syncUI();
+  });
+
+  $('lensSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-lens]');
+    if (!b) return;
+    lens = b.dataset.lens;
+    syncUI();
+  });
+
+  $('mindSeg').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-mind]');
+    if (!b || busyMind) return;
+    busyMind = true;
+    syncUI();
+    try {
+      snap = await api('/api/mind', { mode: b.dataset.mind, train_steps: 1024 });
+    } finally {
+      busyMind = false;
+      syncUI();
     }
   });
-  window.addEventListener('keyup', (e) => {
-    const k = e.key.toLowerCase();
-    keys.delete(k);
-    if (k === ' ') holdRipple = false;
-    if (k === 'shift') holdStill = false;
-    pushPresence();
+
+  $('shiftBtn').addEventListener('click', async () => {
+    snap = await api('/api/shift', {});
+    syncUI();
   });
-  window.addEventListener('blur', () => { keys.clear(); holdRipple = false; holdStill = false; pointerDown = false; pushPresence(); });
 
-  $('rippleBtn').addEventListener('pointerdown', () => { holdRipple = true; api('/api/wave', { amp: 0.72, emit_immediately: true }).then(applySnapshot); });
-  $('rippleBtn').addEventListener('pointerup', () => { holdRipple = false; });
-  $('rippleBtn').addEventListener('pointerleave', () => { holdRipple = false; });
+  $('themeBtn').addEventListener('click', () => {
+    isDark = !isDark;
+    document.documentElement.classList.toggle('dark', isDark);
+    $('themeBtn').textContent = isDark ? 'Light' : 'Dark';
+    syncLegend();
+  });
 
-  $('breatheBtn').addEventListener('pointerdown', () => { holdStill = true; pushPresence(); });
-  $('breatheBtn').addEventListener('pointerup', () => { holdStill = false; pushPresence(); });
-  $('breatheBtn').addEventListener('pointerleave', () => { holdStill = false; pushPresence(); });
+  $('resetBtn').addEventListener('click', async () => {
+    snap = await api('/api/reset', { reset_agent: false });
+    syncUI();
+  });
+
+  $('pingBtn').addEventListener('click', async () => {
+    snap = await api('/api/ping', { amp: 0.78, emit_immediately: true });
+    syncUI();
+  });
+
+  $('waitBtn').addEventListener('pointerdown', () => { holdingStill = true; pushForce(true); });
+  $('waitBtn').addEventListener('pointerup', () => { holdingStill = false; pushForce(false); });
+  $('waitBtn').addEventListener('pointerleave', () => { if (holdingStill) { holdingStill = false; pushForce(false); } });
 
   $('sayForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (!snap || !snap.human_seat) return;
-    const raw = $('sayInput').value.trim();
-    if (!raw) return;
+    const txt = $('sayInput').value.trim();
+    if (!txt) return;
     $('sayInput').value = '';
-    $('sayInput').blur();
-    applySnapshot(await api('/api/wave', { text: raw, amp: 0.76, emit_immediately: true }));
+    snap = await api('/api/ping', { text: txt, emit_immediately: true });
+    syncUI();
   });
 
-  $('clockSeg').addEventListener('click', async (e) => {
-    const b = e.target.closest('button');
-    if (b && b.dataset.clock) {
-      applySnapshot(await api('/api/clock', { clock_mode: b.dataset.clock }));
+  // Click a tile in your panel to step cleanly toward it
+  $('roomCanvas').addEventListener('pointerdown', async (e) => {
+    if (!snap || !snap.human_seat || !panelRects.length) return;
+    const rect = $('roomCanvas').getBoundingClientRect();
+    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    const p = panelRects[0];
+    if (mx < p.x || mx > p.x + p.side || my < p.y || my > p.y + p.side) return;
+    const N = snap.views.truth.size;
+    const gx = Math.floor(((mx - p.x) / p.side) * N);
+    const gy = Math.floor(((my - p.y) / p.side) * N);
+    const selfPos = snap.views.truth.beings[snap.human_seat].pos;
+    const dx = (gx + 0.5) - selfPos[0];
+    const dy = (gy + 0.5) - selfPos[1];
+    if (Math.hypot(dx, dy) < 0.35) {
+      snap = await api('/api/step', { force: [0, 0] });
+    } else if (Math.abs(dx) >= Math.abs(dy)) {
+      snap = await api('/api/step', { force: [dx > 0 ? 1 : -1, 0] });
+    } else {
+      snap = await api('/api/step', { force: [0, dy > 0 ? 1 : -1] });
+    }
+    syncUI();
+  });
+
+  window.addEventListener('keydown', async (e) => {
+    if (document.activeElement === $('sayInput')) return;
+    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+      e.preventDefault();
+      heldKeys.add(e.code);
+      pushForce(true);
+    } else if (e.code === 'Space') {
+      e.preventDefault();
+      snap = await api('/api/ping', { amp: 0.78, emit_immediately: true });
+      syncUI();
+    } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+      holdingStill = true;
+      pushForce(true);
+    } else if (e.code === 'KeyP') {
+      const next = (snap && snap.clock_mode === 'live') ? 'presence' : 'live';
+      snap = await api('/api/clock', { clock_mode: next });
+      syncUI();
     }
   });
-  $('playSeg').addEventListener('click', async (e) => {
-    const b = e.target.closest('button');
-    if (!b || !b.dataset.play) return;
-    keys.clear(); pointerDown = false; holdRipple = false; holdStill = false;
-    const wantSeat = b.dataset.play === 'you' ? 'A' : null;
-    if (wantSeat === null) lens = 'split';
-    applySnapshot(await api('/api/seat', { human_seat: wantSeat }));
-  });
-  $('trialSeg').addEventListener('click', async (e) => {
-    const b = e.target.closest('button');
-    if (b && b.dataset.trial) { visualRipples = []; applySnapshot(await api('/api/trial', { trial: b.dataset.trial })); }
-  });
-  $('lensSeg').addEventListener('click', (e) => {
-    const b = e.target.closest('button');
-    if (b && b.dataset.lens) { lens = b.dataset.lens; applySnapshot(snap); }
-  });
-  $('mindSeg').addEventListener('click', async (e) => {
-    const b = e.target.closest('button');
-    if (!b || !b.dataset.mind) return;
-    b.disabled = true;
-    try { applySnapshot(await api('/api/mind', { mode: b.dataset.mind, train_steps: 512 })); }
-    finally { b.disabled = false; }
-  });
-  $('worldSeg').addEventListener('click', async (e) => {
-    const b = e.target.closest('button');
-    if (b && b.dataset.world) { visualRipples = []; applySnapshot(await api('/api/reset', { backend: b.dataset.world })); }
-  });
-  $('shiftBtn').addEventListener('click', async () => applySnapshot(await api('/api/wind', {})));
-  $('otherBtn').addEventListener('click', async () => applySnapshot(await api('/api/other', {})));
-  $('themeBtn').addEventListener('click', () => {
-    const dark = document.documentElement.classList.toggle('dark');
-    $('themeBtn').textContent = dark ? 'Light' : 'Dark';
-    if (snap) applySnapshot(snap);
-  });
-  $('resetBtn').addEventListener('click', async () => {
-    visualRipples = [];
-    applySnapshot(await api('/api/reset', { reset_agent: true }));
-  });
 
-  window.addEventListener('resize', draw);
-
-  // Smooth polling + ripple expansion loop
-  setInterval(async () => {
-    if (holdRipple && snap && snap.human_seat) applySnapshot(await api('/api/wave', { amp: 0.72, emit_immediately: true }));
-    else applySnapshot(await api('/api/state'));
-  }, 180);
-
-  function anim() {
-    if (visualRipples.length > 0 && snap && !snap.is_paused) {
-      for (const r of visualRipples) { r.r += 0.032; r.age += 0.45; }
-      visualRipples = visualRipples.filter(r => r.age < 24 && r.r <= r.maxR);
-      draw();
+  window.addEventListener('keyup', (e) => {
+    if (heldKeys.delete(e.code)) pushForce(false);
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+      holdingStill = false;
+      pushForce(false);
     }
-    requestAnimationFrame(anim);
-  }
+  });
 
-  api('/api/state').then(applySnapshot);
-  requestAnimationFrame(anim);
+  refreshState();
+  setInterval(refreshState, 220);
+  requestAnimationFrame(renderFrame);
 })();
 </script>
 </body>

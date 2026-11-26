@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "omi-ai"
-version = "4.0.0"
-description = "Omi — Minimal conserved MARL room and surprise-gated reflective partner (2D & MuJoCo, stone & body sight shadows, shifting dynamics, and reward-hacking probes)."
+version = "5.0.0"
+description = "Omi 5.0 — Simple discrete Grid + exact continuous MuJoCo twin MARL room with pure wall/body occlusion, static layout memory, visible Shared/Solo/Lure rewards, and quiet reflection."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

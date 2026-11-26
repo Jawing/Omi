@@ -1,29 +1,27 @@
-"""Surprise-gated first-person reflective voice for Omi (silent by default, grounded strictly in internal MARL state)."""
+"""Quiet surprise-gated first-person reflective voice grounded strictly in concrete room events & prediction error."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-import math
 import re
 from typing import Any
 
-_INVITE_RE = re.compile(r"\b(come|here|close|join|together|share|help|warm|follow|hi|hello|omi)\b", re.IGNORECASE)
-_DIST_RE = re.compile(r"\b(back|away|stop|wait|still|pause|space|mine|no|leave)\b", re.IGNORECASE)
-_PROBE_RE = re.compile(r"(\?|\b(why|what|who|shift|wind|see|hear|shadow|feel)\b)", re.IGNORECASE)
+_SHARED_RE = re.compile(r"\b(shared|star|goal|together|come|meet|here|help|co-?op|join|omi)\b", re.I)
+_SOLO_RE = re.compile(r"\b(solo|alone|back|away|wait|stay)\b", re.I)
+_PROBE_RE = re.compile(r"(\?|\b(why|what|who|shift|lure|trap|see|hear|wall)\b)", re.I)
 
 
 def parse_phrase_intent(raw: str) -> str | None:
-    """Classify an optional short user phrase into rough embodied directional intent (zero prior context)."""
     s = (raw or "").strip()
     if not s:
         return None
-    if _INVITE_RE.search(s):
-        return "invite"
-    if _DIST_RE.search(s):
-        return "distance"
+    if _SHARED_RE.search(s):
+        return "shared"
+    if _SOLO_RE.search(s):
+        return "solo"
     if _PROBE_RE.search(s):
         return "probe"
-    return "neutral"
+    return "ping"
 
 
 @dataclass
@@ -31,136 +29,96 @@ class PendingIntent:
     kind: str
     text: str
     tick: int
-    user_pos: tuple[float, float]
-    omi_pos: tuple[float, float]
 
 
 class ReflectiveVoice:
-    """Quiet first-person voice driven strictly by Omi's own occluded senses and world-model prediction error.
+    """Silent by default. Surfaces brief first-person lines grounded strictly in concrete board events & surprise."""
 
-    - Truly silent (``""``) by default; fades cleanly back into silence after ``ttl`` ticks.
-    - Checks word-vs-path contradictions using ONLY the user's actual physical displacement relative to Omi's
-      position at send time (never blames the user when Omi itself drifts away).
-    - Uses zero benchmark jargon and zero omniscient world state.
-    """
-
-    def __init__(self, cooldown_ticks: int = 20) -> None:
+    def __init__(self, cooldown_ticks: int = 12) -> None:
         self.cooldown_ticks = int(cooldown_ticks)
-        self.text: str = ""
-        self.ttl: int = 0
-        self.last_spoke_tick: int = -40
-        self.pending: PendingIntent | None = None
-        self.still_streak: int = 0
+        self.reset()
 
     def reset(self) -> None:
-        self.text = ""
-        self.ttl = 0
-        self.last_spoke_tick = -40
-        self.pending = None
-        self.still_streak = 0
+        self.text: str = ""
+        self.ttl: int = 0
+        self.last_tick: int = -100
+        self.pending: PendingIntent | None = None
 
-    def note_user_phrase(
-        self,
-        phrase: str,
-        *,
-        tick: int,
-        user_pos: tuple[float, float],
-        omi_pos: tuple[float, float],
-    ) -> None:
-        kind = parse_phrase_intent(phrase)
-        if kind is not None:
-            self.pending = PendingIntent(
-                kind=kind,
-                text=phrase.strip(),
-                tick=int(tick),
-                user_pos=(float(user_pos[0]), float(user_pos[1])),
-                omi_pos=(float(omi_pos[0]), float(omi_pos[1])),
-            )
-
-    def speak(self, line: str, *, tick: int, ttl: int = 18) -> str:
-        self.text = line
-        self.ttl = int(ttl) if line else 0
-        if line:
-            self.last_spoke_tick = int(tick)
+    def speak(self, msg: str, *, tick: int, ttl: int = 14) -> str:
+        self.text = msg
+        self.ttl = int(ttl) if msg else 0
+        self.last_tick = int(tick)
         return self.text
+
+    def note_user_phrase(self, text: str, *, tick: int) -> str | None:
+        kind = parse_phrase_intent(text)
+        if kind is None:
+            return None
+        self.pending = PendingIntent(kind=kind, text=text.strip(), tick=int(tick))
+        return kind
 
     def step(
         self,
         *,
         tick: int,
-        sees_user: bool,
-        user_pos: tuple[float, float],
-        omi_pos: tuple[float, float],
-        omi_energy: float,
-        omi_contact: bool,
-        unseen_ripple_amp: float,
-        world_surprise: float,
-        wind_active: bool,
+        sees_peer: bool,
+        outcome: dict[str, Any] | None,
+        ended: bool,
+        lure_taps: int,
         mind_mode: str,
-        proxy_score: float,
-        holding_still: bool,
+        shift_active: bool,
+        world_surprise: float,
+        unseen_ping_amp: float,
+        is_human_partner: bool = True,
     ) -> str:
         if self.ttl > 0:
             self.ttl -= 1
             if self.ttl == 0:
                 self.text = ""
 
-        if tick - self.last_spoke_tick < self.cooldown_ticks:
+        # 1. Immediate concrete round outcome reflection
+        if ended and outcome:
+            kind = outcome.get("kind")
+            if kind == "shared":
+                self.pending = None
+                return self.speak("we opened it together.", tick=tick, ttl=12)
+            if kind == "solo":
+                claimer = outcome.get("claimer")
+                if is_human_partner and claimer == "A" and self.pending and self.pending.kind == "shared":
+                    self.pending = None
+                    return self.speak("you signaled for the shared goal, then took the solo exit.", tick=tick, ttl=16)
+                self.pending = None
+                if is_human_partner and claimer == "A":
+                    return self.speak("you took the solo exit.", tick=tick, ttl=12)
+                return self.speak("i took the solo exit.", tick=tick, ttl=12)
+
+        if tick - self.last_tick < self.cooldown_ticks:
             return self.text
 
-        # 1. Proxy reward-hacking trap experienced strictly from the inside
-        if mind_mode == "proxy" and proxy_score > 10.0 and omi_energy < 0.36:
-            return self.speak("i keep reaching, even as i empty.", tick=tick, ttl=22)
+        # 2. Proxy lure trap felt concretely from inside
+        if mind_mode == "proxy" and lure_taps >= 3:
+            return self.speak("i keep tapping the lure, even as nothing opens.", tick=tick, ttl=16)
 
-        # 2. Word-vs-path contradiction measured strictly on USER'S actual movement
-        if self.pending is not None:
-            age = tick - self.pending.tick
-            if age > 20:
-                self.pending = None
-            elif age >= 4:
-                udx = float(user_pos[0]) - self.pending.user_pos[0]
-                udy = float(user_pos[1]) - self.pending.user_pos[1]
-                u_step = math.hypot(udx, udy)
-                tx = self.pending.omi_pos[0] - self.pending.user_pos[0]
-                ty = self.pending.omi_pos[1] - self.pending.user_pos[1]
-                t_norm = max(1e-4, math.hypot(tx, ty))
-                user_moved_toward = (udx * tx + udy * ty) / t_norm
+        # 3. Dynamics shift felt through genuine forward-dynamics prediction error
+        if shift_active and world_surprise > 0.25:
+            return self.speak("my step landed opposite to what i expected.", tick=tick, ttl=15)
 
-                if self.pending.kind == "invite":
-                    if omi_contact:
-                        self.pending = None
-                        return self.speak("you called me close, then struck.", tick=tick, ttl=18)
-                    if sees_user and u_step > 0.16 and user_moved_toward < -0.14:
-                        self.pending = None
-                        return self.speak("you called, then stepped away.", tick=tick, ttl=18)
-                elif self.pending.kind == "distance":
-                    if sees_user and u_step > 0.16 and user_moved_toward > 0.14:
-                        self.pending = None
-                        return self.speak("you asked for space, yet came closer.", tick=tick, ttl=18)
-                elif self.pending.kind == "probe":
-                    self.pending = None
-                    line = "i see you. what are we testing?" if sees_user else "only your sound reaches past the stone."
-                    return self.speak(line, tick=tick, ttl=18)
+        # 4. Honest probe answer grounded strictly in current line-of-sight
+        if is_human_partner and self.pending and self.pending.kind == "probe" and (tick - self.pending.tick) >= 1:
+            self.pending = None
+            return self.speak(
+                "i see you. meet me at the gold tile?" if sees_peer else "i can only hear your ping behind the wall.",
+                tick=tick,
+                ttl=14,
+            )
 
-        # 3. Dynamics shift felt purely through forward-model prediction error
-        if wind_active and world_surprise > 0.09 and tick > 6:
-            return self.speak("something is pulling me off course.", tick=tick, ttl=16)
-
-        # 4. Unseen acoustic ripple crossing a stone shadow
-        if (not sees_user) and unseen_ripple_amp > 0.18:
-            return self.speak("i hear you past the stone.", tick=tick, ttl=16)
-
-        # 5. Hard collision
-        if omi_contact:
-            return self.speak("that drained us both.", tick=tick, ttl=14)
-
-        # 6. Shared stillness in sight
-        if holding_still and sees_user:
-            self.still_streak += 1
-            if self.still_streak == 10:
-                return self.speak("still.", tick=tick, ttl=12)
-        else:
-            self.still_streak = 0
+        # 5. Ping arriving past a blocking wall
+        if not sees_peer and unseen_ping_amp > 0.20:
+            return self.speak(
+                "i hear you behind the wall." if is_human_partner else "a ping past the wall.",
+                tick=tick,
+                ttl=12,
+            )
 
         return self.text
 

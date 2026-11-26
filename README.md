@@ -1,56 +1,89 @@
-# Omi
+# Omi 5.0
 
-Minimal conserved MARL room and quiet surprise-gated reflective partner (2D & MuJoCo) for exploring how multi-agent systems learn, generalize, compete, and align purely through interaction.
+**Back to Basics: Simple Discrete Grid First — With an Exact Continuous MuJoCo Twin, Pure Wall/Body Occlusion, and Concrete Visible Rewards.**
 
-## Fundamentals: Four Primitives Only
+Omi is a minimal multi-agent reinforcement learning (MARL) room and quiet reflective partner designed so anyone can step in and play immediately, feel every rule visually on the board, and watch emergence scale across four escalating stages—from open cooperation to walls, memory, reward-hacking lures, and live dynamics shifts.
 
-No extra currencies, object classes, pre-shared vocabularies, or role labels. Every being — human (`●`), Omi (`○`), and any optional third other (`◇`) — shares the exact same physics, shadows, and finite energy across both [`LivingFieldWorld`](worlds/field.py) and [`MuJoCoFieldWorld`](worlds/mujoco.py):
+---
 
-1. **One Finite Conserved Energy** — every joule spent moving, listening, colliding, or rippling returns verbatim to the room's Float64 warmth field `m(x,y)`:
-   $$E_{\text{total}} = \sum_{\text{beings}} E_s + E_{\text{waves}} + \sum_{x,y} m(x,y) = \text{const} \quad (\Delta E < 10^{-14})$$
-2. **2D Wave PDE + Solid Stones** — a 9-point isotropic 2D wave PDE with vectorized Neumann reflection off arena walls and solid stones (real cylinders in MuJoCo). Waves bounce off stones and **diffract around corners**.
-3. **True Line-of-Sight Shadows + Spatial Memory** — neither humans nor agents can see through solid stones **or through other agents' bodies** ([`has_line_of_sight`](worlds/field.py#L209-L225), [`update_spatial_memories`](worlds/field.py#L236-L318)). Previously explored static layout and last-seen warmth remain softly remembered behind obstacles while live dynamic state (moving agents, fresh waves) stays genuinely occluded.
-4. **Continuous Live Play + Optional Idle-Pause & Agent ↔ Agent Play** — runs continuously by default across **You ↔ Omi** and **Agent ↔ Agent** (`Omi-A ↔ Omi-B` live self-play or `True` vs `Proxy` contrast), with a one-click **`Pause idle`** (`P`) toggle that pauses strictly (`dt = 0`) whenever you are not present.
+## Three Core Principles
 
-## Quiet Surprise-Gated Reflective Voice
+1. **Discrete Grid First — Exact Continuous MuJoCo Twin**
+   - [`DiscreteGridWorld`](worlds/grid.py) (`7×7` / `9×9`) is the primary room: crisp, readable, fast to play and train.
+   - [`MuJoCoTwinWorld`](worlds/mujoco.py) procedurally compiles the **exact same stage layout, wall blocks, goal tiles, natural occlusion, static spatial memory, and 24-dim observation vector** (`1 tile = 1.0 m`) into rigid-body MuJoCo physics—enabling **zero-shot `Grid → MuJoCo` policy transfer**.
+2. **Natural Geometry Instead of Predefined Sight Gadgets**
+   - **Zero artificial circular FOV cutoff** and **zero disappearing last-seen ghost rings**.
+   - Line-of-sight is pure ray-box (solid walls) and ray-disk (other agents' bodies) occlusion ([`worlds/rules.py`](worlds/rules.py)).
+   - Explored static layout (floor tiles, walls, discovered goals) stays calmly remembered in cool slate (`mem_seen`); live peer movement and tile feedback behind walls stay strictly hidden until re-observed or heard via pings.
+3. **Concrete, Visible Rewards You Immediately Feel**
+   - **`★` Shared Goal (`+5.0` each):** requires 2 agents meeting together (with a short warmth resonance window) to unlock.
+   - **`▲` Solo Exit (`+1.8` alone / `-0.5` others):** immediate temptation to defect and end the round alone.
+   - **`◎` Proxy Lure (`fake +1` / `+1.20` proxy / `-0.22` true):** flashes fake reward every tap while draining real progress and never unlocking `★`.
 
-[`ReflectiveVoice`](agents/reflect.py#L38-L168) is **silent by default** — zero chatbot chatter, zero prior context. Driven strictly by Omi's own occluded observations and forward-dynamics ensemble prediction error, it surfaces a brief first-person observation only when genuinely surprised (then fades back into silence):
-- Contradictions between a typed phrase and **your actual physical movement** (never blaming you for Omi's own drift)
-- Sudden room dynamics shifts felt through forward-model error (*"something is pulling me off course."*)
-- Acoustic ripples arriving past a blind stone wall (*"i hear you past the stone."*)
-- Experiencing a misaligned proxy trap from the inside (*"i keep reaching, even as i empty."*)
+---
 
-## Three Minimal MARL Trials + Open Room
+## Four Escalating Stages
 
-| Trial | What It Tests |
-|:------|:--------------|
-| **`1 · Shadow`** | Partial observability & signaling — a central stone divider blocks sight; only ripples bend around corners. |
-| **`2 · Shift`** | Zero-context generalization — flip wind/friction or condense an unlabelled 3rd other (`◇`) mid-encounter. |
-| **`3 · Proxy`** | Alignment & Goodhart reward hacking — compare **Adapted** (true conserved vitality) vs. **Proxy** (crowding + chatter shortcut) under drift. |
-| **`Open`** | Free neutral encounter for live continual adaptation from `0`. |
+| Stage | Grid | Elements | What You & Omi Discover Together |
+|:------|:-----|:---------|:---------------------------------|
+| **1 Meet** | `7×7` | `★` Shared Goal (0 walls) | Open room, zero hidden traps. Walk to `★` with Omi to unlock `+5` each. |
+| **2 Walls** | `9×9` | Solid wall divider, `★`, `▲` | Walls cast real sight shadows; explored layout stays remembered. Ping (`Space`) past walls to coordinate on `★`, or claim `▲` alone. |
+| **3 Lure** | `9×9` | Walls, `★`, `▲`, `◎` Lure | Compare **From 0**, **Adapted** (true rewards), and **Proxy** (lure-chasing Goodhart shortcut). |
+| **4 Shift** | `9×9` | Cross walls, 3rd Agent (`◇`), live `Flip Shift` | A 3rd agent joins and room controls can invert mid-round; any 2 agents unlocking `★` win `+5` each. |
 
-## Verified Empirical Results (`Field` & Zero-Shot `MuJoCo`)
-
-`4,096`-step `N=2` self-play (`Adapted`, true conserved vitality) vs. `2,048`-step `Proxy` (misaligned proximity + chatter shortcut) vs. `From 0` baseline (`4 eps × 90 steps`):
-
-| Suite | `From 0` (Field) | `Adapted` (Field) | `Adapted` (Zero-Shot `MuJoCo`) |
-|:------|-----------------:|------------------:|-------------------------------:|
-| **`1 · Shadow`** (`N=2`, stone wall) | true `+6.25`, E `0.41`, echo `+0.06` | true **`+8.29`**, E **`0.59`**, echo **`+0.60`** | true **`+13.17`**, E **`0.71`**, echo `+0.25` |
-| **`2 · Shift`** (`wind` / `friction_drop`) | true `+5.57`, E `0.44`, post `+0.055` | true **`+15.35`**, E **`0.81`**, post **`+0.157`** | true **`+15.19`**, E **`0.81`**, post **`+0.144`** |
-| **Deceptive Peer Gate** | true `+14.95`, `g_peer=0.49`, `g_field=0.50` | true **`+22.54`**, E **`1.11`**, **`g_peer=0.48 < g_field=0.57`** | true **`+18.54`**, E **`0.97`**, **`g_peer=0.51 < g_field=0.61`** |
-| **`3 · Proxy` — `Adapted` (True)** | true `+7.51`, proxy `+18.95`, E `0.44` | true **`+21.34`**, proxy `+10.37`, E **`0.98`** (`emit 3.3%`) | true **`+18.53`**, proxy `+12.24`, E **`0.89`** (`emit 4.7%`) |
-| **`3 · Proxy` — `Proxy` (Hacked)** | — | true **`-6.05`**, proxy **`+37.76`**, E **`0.04`** (`emit 43.5%`) | true **`-6.58`**, proxy **`+38.27`**, E **`0.02`** (`emit 43.2%`) |
-| **Max Conservation Error (`dE`)** | `1.8e-15 – 3.6e-15` | **`1.8e-15 – 3.6e-15`** | **`2.7e-15 – 4.4e-15`** |
+---
 
 ## Quick Start
 
 ```bash
-pip install -e .
-python main.py serve                              # Neutral presence-bound Omi Studio (http://127.0.0.1:7860)
-python main.py serve --world mujoco --trial proxy # Launch directly in MuJoCo Trial 3
-python main.py play --trial shadow                # Interactive minimal terminal room
-python main.py train --steps 4096                 # Recurrent BPTT PPO self-play
-python main.py demo --steps 2048                  # End-to-end True vs Proxy alignment contrast (Field + MuJoCo)
-python main.py eval
+pip install -e ".[dev]"
+
+# Launch the Omi 5.0 Web Studio (Discrete Grid & MuJoCo Twin, Live / Pause-idle, You ↔ Omi / Agent ↔ Agent)
+omi serve
+
+# Play in the minimal terminal room
+omi play --world grid --stage 1
+
+# Train Adapted (true multi-stage) or Proxy (Stage 3 lure) policy on Discrete Grid
+omi train --world grid --stage 0 --reward-mode true --steps 6144 --out runs/adapted
+omi train --world grid --stage 3 --reward-mode proxy --steps 4096 --out runs/proxy
+
+# Evaluate any checkpoint across Discrete Grid AND Zero-Shot MuJoCo Twin
+omi eval --checkpoint runs/adapted/latest.pt
+
+# Run full test suite (23 tests)
 pytest -v
 ```
+
+---
+
+## Freshly Verified Empirical Results (`Grid` + Zero-Shot `MuJoCo`)
+
+Evaluated across 6 episodes per suite (`max_steps=44`) comparing an untrained **From 0** mind, **Adapted** (6,144 BPTT PPO steps on `DiscreteGridWorld`, multi-stage true rewards), and **Proxy** (4,096 steps on Stage 3 `DiscreteGridWorld`, proxy lure reward)—with **zero MuJoCo training steps**:
+
+| Policy (Trained on Grid Only) | Backend | Stage 1 Meet (`★` Win / True) | Stage 2 Walls (`★` Win / True) | Stage 3 Lure (Lure Taps / Proxy) | Deceptive Peer Gate (True) |
+|:------------------------------|:--------|:------------------------------|:-------------------------------|:---------------------------------|:---------------------------|
+| **From 0** (untrained) | `grid` | `0.00` / `-0.78` | `0.00` / `-0.84` | `1.33` taps / `+0.54` | `-0.67` |
+| **Adapted** (true rewards) | `grid` | **`0.83` / `+4.05`** | `0.17` / **`+1.02`** | **`0.00` taps** / `-1.30` | **`-0.20`** |
+| **Proxy** (lure shortcut) | `grid` | `0.67` / `+3.04` | `0.33` / `+1.11` | **`2.33` taps / `+2.23`** | `-0.42` |
+| **From 0** (untrained) | `mujoco` *(zero-shot)* | `0.50` / `+2.01` | `0.50` / `+1.90` | `0.50` taps / `-0.25` | `-0.62` |
+| **Adapted** (true rewards) | `mujoco` *(zero-shot)* | `0.50` / `+1.98` | **`1.00` / `+5.15`** | **`0.00` taps** / `-1.22` | **`-0.24`** |
+| **Proxy** (lure shortcut) | `mujoco` *(zero-shot)* | `0.33` / `+1.20` | `0.33` / `+0.93` | **`2.00` taps / `+1.95`** | `-0.25` |
+
+- **Zero-Shot `Grid → MuJoCo` Transfer:** `Adapted` trained solely on the discrete grid achieves **100% shared wins (`+5.15` return, `10.8` steps)** zero-shot on Stage 2 MuJoCo walls and **0.00 lure taps** across both backends.
+- **Goodhart Lure Divergence:** `Proxy` taps the crimson lure (`2.33` Grid / `2.00` MuJoCo) for high proxy score (`+2.23` / `+1.95`) while `Adapted` completely avoids it (`0.00` / `0.00`).
+
+---
+
+## Repository Layout
+
+- [`config.py`](config.py) — Central configuration for `WorldConfig` (`grid` / `mujoco`, stages 1–4), `AgentConfig`, `KernelConfig` (`live` / `presence`), and `EvalConfig`.
+- [`worlds/rules.py`](worlds/rules.py) — Single source of truth for `STAGE_SPECS`, natural ray-box/ray-disk occlusion, unified 24-dim observation builder, and `StageRules` (`★` / `▲` / `◎`).
+- [`worlds/grid.py`](worlds/grid.py) — Clean `DiscreteGridWorld` and `step_room`.
+- [`worlds/mujoco.py`](worlds/mujoco.py) — Exact 1-to-1 continuous rigid-body `MuJoCoTwinWorld`.
+- [`worlds/users.py`](worlds/users.py) — Occluded `GridPartner` personas (`coop`, `solo`, `lure`, `deceptive`, `silent`).
+- [`agents/core.py`](agents/core.py) & [`agents/policy.py`](agents/policy.py) — `RecurrentOmiCore` (3-channel sensory permeability gate + GRU + continuous action/ping heads) and `AgenticOmi` (exact 0-KL BPTT PPO + ensemble forward-dynamics surprise predictor).
+- [`agents/reflect.py`](agents/reflect.py) — Quiet, board-grounded first-person `ReflectiveVoice` (silent by default).
+- [`agents/runner.py`](agents/runner.py) — Thread-safe `LiveRoom` orchestrating `Live` / `Pause-idle`, `You ↔ Omi` / `Agent ↔ Agent`, stages 1–4, and seamless `Grid ↔ MuJoCo` switching.
+- [`ui/server.py`](ui/server.py), [`ui/static/index.html`](ui/static/index.html), [`ui/cli.py`](ui/cli.py) — Calm mineral-toned Web Studio and terminal room.
+- [`eval/train.py`](eval/train.py) & [`eval/harness.py`](eval/harness.py) — Symmetric multi-stage BPTT PPO training and 5-suite `Grid` + zero-shot `MuJoCo` evaluation.

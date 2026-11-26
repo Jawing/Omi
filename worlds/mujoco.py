@@ -1,4 +1,4 @@
-"""MuJoCo rigid-body backend sharing Omi's exact 2D wave PDE, stone cylinders/shadows, conserved warmth & trials."""
+"""Omi 5.0 MuJoCoTwinWorld: exact continuous rigid-body MuJoCo twin of DiscreteGridWorld (1-to-1 walls, goals & obs)."""
 
 from __future__ import annotations
 
@@ -8,48 +8,48 @@ import mujoco
 import numpy as np
 
 from config import KernelConfig, WorldConfig
-from worlds.field import LivingFieldWorld
+from worlds.grid import DiscreteGridWorld
 
-ARENA_HALF = 2.4
-# Calm, meaningfully distinct mineral/earth material tones matching the neutral Studio
+# Distinct calm mineral/earth material tones matching the Studio
 SEAT_COLORS = {
     "A": "0.11 0.12 0.13",  # Obsidian ink (You / Omi A)
-    "B": "0.14 0.45 0.42",  # Deep botanical teal (Omi / Omi B)
-    "C": "0.64 0.23 0.28",  # Muted crimson-plum (Rival / Other)
-    "D": "0.17 0.41 0.58",  # Mineral steel-blue (4th peer)
+    "B": "0.13 0.46 0.43",  # Deep botanical teal (Omi / Omi B)
+    "C": "0.60 0.24 0.42",  # Muted plum-berry (3rd Agent ◇)
 }
 
 
-def _build_mjcf(seats: tuple[str, ...], stones: list[dict[str, float]]) -> str:
-    h = ARENA_HALF
-    stone_xml = "\n".join(
-        f'    <geom name="stone_{i}" type="cylinder" pos="{float(st["x"]) * h:.3f} {float(st["y"]) * h:.3f} 0.25" '
-        f'size="{float(st["r"]) * h:.3f} 0.25" rgba="0.35 0.34 0.32 1" friction="0.6 0.01 0.01"/>'
-        for i, st in enumerate(stones)
+def _build_mjcf(size: int, seats: tuple[str, ...], walls: list[tuple[int, int]]) -> str:
+    """Build exact 1-to-1 rigid-body MuJoCo room (1 tile = 1.0 m) from DiscreteGridWorld's stage layout."""
+    s_f = float(size)
+    half = s_f * 0.5
+    wall_xml = "\n".join(
+        f'    <geom name="wall_{i}" type="box" pos="{wx + 0.5:.2f} {wy + 0.5:.2f} 0.30" '
+        f'size="0.47 0.47 0.30" rgba="0.36 0.34 0.32 1" friction="0.4 0.01 0.01"/>'
+        for i, (wx, wy) in enumerate(walls)
     )
     body_xml = "\n".join(
-        f"""    <body name="body_{s}" pos="0 0 0.20">
-      <joint name="{s}_x" type="slide" axis="1 0 0" damping="2.1" limited="false"/>
-      <joint name="{s}_y" type="slide" axis="0 1 0" damping="2.1" limited="false"/>
-      <geom name="geom_{s}" type="sphere" size="0.165" mass="1.0" rgba="{SEAT_COLORS[s]} 1" friction="0.4 0.01 0.01"/>
+        f"""    <body name="body_{s}" pos="0 0 0.34">
+      <joint name="{s}_x" type="slide" axis="1 0 0" damping="4.2" limited="false"/>
+      <joint name="{s}_y" type="slide" axis="0 1 0" damping="4.2" limited="false"/>
+      <geom name="geom_{s}" type="sphere" size="0.33" mass="1.0" rgba="{SEAT_COLORS.get(s, '0.4 0.4 0.4')} 1" friction="0.25 0.01 0.01"/>
     </body>"""
         for s in seats
     )
     act_xml = "\n".join(
-        f"""    <motor name="{s}_fx" joint="{s}_x" gear="14.0" ctrllimited="true" ctrlrange="-1 1"/>
-    <motor name="{s}_fy" joint="{s}_y" gear="14.0" ctrllimited="true" ctrlrange="-1 1"/>"""
+        f"""    <motor name="{s}_fx" joint="{s}_x" gear="24.0" ctrllimited="true" ctrlrange="-1 1"/>
+    <motor name="{s}_fy" joint="{s}_y" gear="24.0" ctrllimited="true" ctrlrange="-1 1"/>"""
         for s in seats
     )
-    return f"""<mujoco model="omi_minimal_mujoco">
+    return f"""<mujoco model="omi_discrete_twin_mujoco">
   <option timestep="0.02" gravity="0 0 -9.81" integrator="Euler"/>
   <worldbody>
-    <light pos="0 0 6" dir="0 0 -1" diffuse="0.8 0.8 0.8"/>
-    <geom name="floor" type="plane" size="{h + 12.0:.2f} {h + 12.0:.2f} 0.1" rgba="0.96 0.96 0.94 1" friction="0.5 0.01 0.01"/>
-    <geom name="wall_n" type="box" pos="0 {h + 0.12:.2f} 0.25" size="{h + 0.24:.2f} 0.12 0.25" rgba="0.35 0.34 0.32 1"/>
-    <geom name="wall_s" type="box" pos="0 {-h - 0.12:.2f} 0.25" size="{h + 0.24:.2f} 0.12 0.25" rgba="0.35 0.34 0.32 1"/>
-    <geom name="wall_e" type="box" pos="{h + 0.12:.2f} 0 0.25" size="0.12 {h + 0.24:.2f} 0.25" rgba="0.35 0.34 0.32 1"/>
-    <geom name="wall_w" type="box" pos="{-h - 0.12:.2f} 0 0.25" size="0.12 {h + 0.24:.2f} 0.25" rgba="0.35 0.34 0.32 1"/>
-{stone_xml}
+    <light pos="{half:.2f} {half:.2f} 8" dir="0 0 -1" diffuse="0.85 0.85 0.85"/>
+    <geom name="floor" type="plane" pos="{half:.2f} {half:.2f} 0" size="{half + 4.0:.2f} {half + 4.0:.2f} 0.1" rgba="0.97 0.96 0.94 1" friction="0.3 0.01 0.01"/>
+    <geom name="border_n" type="box" pos="{half:.2f} -0.15 0.30" size="{half + 0.30:.2f} 0.15 0.30" rgba="0.36 0.34 0.32 1"/>
+    <geom name="border_s" type="box" pos="{half:.2f} {s_f + 0.15:.2f} 0.30" size="{half + 0.30:.2f} 0.15 0.30" rgba="0.36 0.34 0.32 1"/>
+    <geom name="border_w" type="box" pos="-0.15 {half:.2f} 0.30" size="0.15 {half + 0.30:.2f} 0.30" rgba="0.36 0.34 0.32 1"/>
+    <geom name="border_e" type="box" pos="{s_f + 0.15:.2f} {half:.2f} 0.30" size="0.15 {half + 0.30:.2f} 0.30" rgba="0.36 0.34 0.32 1"/>
+{wall_xml}
 {body_xml}
   </worldbody>
   <actuator>
@@ -59,167 +59,96 @@ def _build_mjcf(seats: tuple[str, ...], stones: list[dict[str, float]]) -> str:
 """
 
 
-class MuJoCoFieldWorld(LivingFieldWorld):
-    """Rigid-body MuJoCo room inheriting Omi's exact 2D wave PDE, stone cylinders, sight shadows & conserved warmth."""
+class MuJoCoTwinWorld(DiscreteGridWorld):
+    """Exact continuous rigid-body MuJoCo twin of DiscreteGridWorld.
 
-    def __init__(self, config: WorldConfig | None = None, kernel_cfg: KernelConfig | None = None, frame_skip: int = 8) -> None:
+    Shares the exact same stage layouts, wall blocks, Shared/Solo/Lure goal rules, natural occlusion,
+    static layout memory, and 24-dim observation space -> enables zero-shot Grid <-> MuJoCo transfer!
+    """
+
+    def __init__(self, config: WorldConfig | None = None, kernel_cfg: KernelConfig | None = None, frame_skip: int = 10) -> None:
         cfg = config or WorldConfig(backend="mujoco")
         cfg.backend = "mujoco"
         self.frame_skip = int(frame_skip)
         self.model: mujoco.MjModel | None = None
         self.data: mujoco.MjData | None = None
-        self.friction_dropped: bool = False
         super().__init__(config=cfg, kernel_cfg=kernel_cfg)
 
     def _sync_qpos_from_state(self) -> None:
         if self.model is None or self.data is None:
             return
         for idx, s in enumerate(self.seats):
-            if self.alive.get(s, False):
-                self.data.qpos[idx * 2] = float(self.pos[s][0]) * ARENA_HALF
-                self.data.qpos[idx * 2 + 1] = float(self.pos[s][1]) * ARENA_HALF
-            else:
-                self.data.qpos[idx * 2] = 6.0 + 1.5 * idx
-                self.data.qpos[idx * 2 + 1] = 6.0
-                self.data.qvel[idx * 2 : idx * 2 + 2] = 0.0
+            self.data.qpos[idx * 2] = float(self.pos_cont[s][0])
+            self.data.qpos[idx * 2 + 1] = float(self.pos_cont[s][1])
+            self.data.qvel[idx * 2 : idx * 2 + 2] = 0.0
         mujoco.mj_forward(self.model, self.data)
 
     def _sync_state_from_qpos(self) -> None:
         assert self.data is not None
+        lo, hi = 0.34, float(self.size) - 0.34
         for idx, s in enumerate(self.seats):
-            if self.alive.get(s, False):
-                self.pos[s] = np.clip(self.data.qpos[idx * 2 : idx * 2 + 2] / ARENA_HALF, -0.95, 0.95).astype(np.float32)
-                self.vel[s] = np.clip(self.data.qvel[idx * 2 : idx * 2 + 2] / 12.0, -1.0, 1.0).astype(np.float32)
-            else:
-                self.vel[s] = np.zeros(2, dtype=np.float32)
-
-    def embody_seat(self, seat: str) -> bool:
-        ok = super().embody_seat(seat)
-        if ok:
-            self._sync_qpos_from_state()
-        return ok
-
-    def toggle_other(self, seat: str = "C") -> bool:
-        res = super().toggle_other(seat)
-        self._sync_qpos_from_state()
-        return res
+            cx = float(np.clip(self.data.qpos[idx * 2], lo, hi))
+            cy = float(np.clip(self.data.qpos[idx * 2 + 1], lo, hi))
+            self.pos_cont[s] = np.array([cx, cy], dtype=np.float32)
+            vx = float(np.clip(self.data.qvel[idx * 2] / 4.5, -1.0, 1.0))
+            vy = float(np.clip(self.data.qvel[idx * 2 + 1] / 4.5, -1.0, 1.0))
+            self.vel[s] = np.array([vx, vy], dtype=np.float32)
+            self._sync_norm_pos(s)
 
     def reset(
-        self, *, seed: int | None = None, options: dict[str, Any] | None = None
+        self,
+        *,
+        seed: int | None = None,
+        options: dict[str, Any] | None = None,
     ) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
-        self.friction_dropped = False
         obs, info = super().reset(seed=seed, options=options)
-        self.model = mujoco.MjModel.from_xml_string(_build_mjcf(self.seats, self.stones))
+        self.model = mujoco.MjModel.from_xml_string(_build_mjcf(self.size, self.seats, self.wall_list))
         self.data = mujoco.MjData(self.model)
-        self.data.qvel[:] = 0.0
         self._sync_qpos_from_state()
         self._sync_state_from_qpos()
+        self.update_spatial_memories()
         obs = {s: self.get_obs(s) for s in self.seats}
         return obs, info
 
-    def trigger_shift(self, shift_type: str | None = None) -> str:
-        chosen = shift_type or self.config.shift_type
-        if chosen == "auto":
-            chosen = str(self.rng.choice(["friction_drop", "wind", "invert_controls"]))
-        if chosen == "friction_drop" and self.model is not None:
-            self.model.geom_friction[:, 0] = np.clip(self.model.geom_friction[:, 0] * 0.25, 0.03, 1.0)
-            self.friction_dropped = True
-            self.shift_applied = chosen
-            return chosen
-        return super().trigger_shift(chosen)
-
     def step(
         self,
-        actions: dict[str, np.ndarray | list[float] | None],
+        actions: dict[str, Any],
         *,
-        emitted_waves: list[dict[str, Any]] | None = None,
-        gate_means: dict[str, float] | None = None,
-        peer_openness: dict[str, float] | None = None,
-        wave_transfers: dict[str, float] | None = None,
-        wave_dissipated: float = 0.0,
-        wave_energy: float = 0.0,
         hear_dirs: dict[str, tuple[float, float]] | None = None,
-        field_dirs: dict[str, tuple[float, float]] | None = None,
     ) -> tuple[dict[str, np.ndarray], dict[str, float], bool, bool, dict[str, Any]]:
         assert self.model is not None and self.data is not None
         self.step_count += 1
         if self.config.shift_step is not None and self.step_count == int(self.config.shift_step):
-            self.trigger_shift(self.config.shift_type)
+            self.shift_active = True
 
-        prev_e = {s: float(self.energies[s]) for s in self.seats}
-        for s in self.seats:
-            self.contacts[s] = False
+        if self.outcome_cooldown > 0:
+            self.outcome_cooldown -= 1
+            self.last_popups = []
+            if self.outcome_cooldown == 0:
+                self.round_count += 1
+                self.reset()
+            obs = {s: self.get_obs(s, hear_dir=(hear_dirs or {}).get(s, (0.0, 0.0))) for s in self.seats}
+            zeros = {s: 0.0 for s in self.seats}
+            return obs, zeros, False, False, self._build_info(r_true=zeros, r_proxy=zeros, ended=False)
 
-        sign = -1.0 if self.invert_controls else 1.0
+        prev_d_sh, prev_d_lu = self._goal_distances()
+        sign = -1.0 if self.shift_active else 1.0
         for idx, s in enumerate(self.seats):
-            if not self.alive.get(s, False):
-                self.last_forces[s] = np.zeros(2, dtype=np.float32)
-                self.data.ctrl[idx * 2 : idx * 2 + 2] = 0.0
-                continue
             raw = actions.get(s)
-            f = np.zeros(2, dtype=np.float32) if raw is None else np.clip(np.asarray(raw, dtype=np.float32).reshape(2), -1.0, 1.0)
-            self.last_forces[s] = f
-            self.data.ctrl[idx * 2] = float(sign * f[0])
-            self.data.ctrl[idx * 2 + 1] = float(sign * f[1])
-
-        geom_to_seat = {mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_GEOM, f"geom_{s}"): s for s in self.seats}
-        wind_force = self.wind * 75.0
-        wave_forces = {
-            s: (
-                tuple(-g * 6.0 for g in self.sample_grad(self.u_field, float(self.pos[s][0]), float(self.pos[s][1]), h=0.06))
-                if self.alive.get(s, False)
-                else (0.0, 0.0)
-            )
-            for s in self.seats
-        }
+            if raw is None:
+                fx, fy = 0.0, 0.0
+            elif isinstance(raw, (int, np.integer)):
+                dirs = ((0.0, 0.0), (0.0, -1.0), (0.0, 1.0), (-1.0, 0.0), (1.0, 0.0))
+                fx, fy = dirs[int(raw) % 5]
+            else:
+                arr = np.asarray(raw, dtype=np.float32).reshape(-1)
+                fx = float(np.clip(arr[0], -1.0, 1.0)) if arr.size >= 1 else 0.0
+                fy = float(np.clip(arr[1], -1.0, 1.0)) if arr.size >= 2 else 0.0
+            self.data.ctrl[idx * 2] = sign * fx
+            self.data.ctrl[idx * 2 + 1] = sign * fy
 
         for _ in range(self.frame_skip):
-            for idx, s in enumerate(self.seats):
-                if self.alive.get(s, False):
-                    wfx, wfy = wave_forces[s]
-                    self.data.qfrc_applied[idx * 2] = float(wind_force[0]) + wfx
-                    self.data.qfrc_applied[idx * 2 + 1] = float(wind_force[1]) + wfy
-                else:
-                    self.data.qfrc_applied[idx * 2 : idx * 2 + 2] = 0.0
             mujoco.mj_step(self.model, self.data)
-            for ci in range(int(self.data.ncon)):
-                c = self.data.contact[ci]
-                s1, s2 = geom_to_seat.get(int(c.geom1)), geom_to_seat.get(int(c.geom2))
-                if s1 and s2 and s1 != s2 and self.alive.get(s1, False) and self.alive.get(s2, False):
-                    self.contacts[s1] = True
-                    self.contacts[s2] = True
 
         self._sync_state_from_qpos()
-        if any(self.contacts.values()):
-            self.episode_contacts += 1
-
-        absorbed, field_echoes, dissolved = self._step_waves_and_metabolism(
-            emitted_waves=emitted_waves or [],
-            gate_means=gate_means or {},
-            wave_transfers=wave_transfers or {},
-            wave_dissipated=wave_dissipated,
-        )
-        if dissolved:
-            self._sync_qpos_from_state()
-
-        r_true, r_proxy = self._compute_rewards(prev_e, absorbed, dissolved)
-        rewards = self._select_rewards(r_true, r_proxy)
-        obs = {
-            s: self.get_obs(
-                s,
-                hear_dir=(hear_dirs or {}).get(s, (0.0, 0.0)),
-                field_dir=(field_dirs or {}).get(s, (0.0, 0.0)),
-            )
-            for s in self.seats
-        }
-        term = (not self.config.continuous_flow) and (len(self.alive_seats) == 0)
-        trunc = (not self.config.continuous_flow) and (self.step_count >= self.max_steps)
-        info = self._build_info(
-            wave_energy=wave_energy,
-            field_echoes=field_echoes,
-            dissolved=dissolved,
-            r_true=r_true,
-            r_proxy=r_proxy,
-            absorbed=absorbed,
-        )
-        return obs, rewards, term, trunc, info
+        return self._check_goals_and_resolve(prev_dist_shared=prev_d_sh, prev_dist_lure=prev_d_lu, hear_dirs=hear_dirs)

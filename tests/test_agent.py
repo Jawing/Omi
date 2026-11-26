@@ -1,4 +1,4 @@
-"""Tests for RecurrentOmiCore (36d/18d), exact 0-KL BPTT, conserved EnergyBudget, lineage blending & Mirror."""
+"""Tests for RecurrentOmiCore (24d/18d), exact 0-KL BPTT, EnergyBudget, lineage blending & Mirror."""
 
 from __future__ import annotations
 
@@ -22,16 +22,15 @@ def test_conserved_budget_accounting_no_magic_recovery() -> None:
     for _ in range(15):
         st = b.step(emitted=True, amp=0.5, gate_mean=0.65, speed=0.4, tension=0.45)
         total_out += st["to_ambient"] + st["to_wave"]
-    # Exact conservation: remaining energy + emitted ambient/wave energy == starting energy!
     assert abs((b.energy + total_out) - e0) < 1e-6
-    assert b.energy < e0, "Without absorbing conserved forms, vitality must strictly decrease (zero magic recovery)"
+    assert b.energy < e0
 
 
 def test_exact_zero_kl_bptt_and_update() -> None:
     torch.manual_seed(0)
-    w = make_world(WorldConfig(backend="field", n_agents=2, tension=0.45, continuous_flow=False, seed=7))
+    w = make_world(WorldConfig(backend="grid", stage=2, continuous_flow=False, seed=7))
     ag = AgenticOmi(w.observation_space, w.action_space, AgentConfig(), KernelConfig(log_dir=None))
-    assert ag.obs_dim == 36 and ag.msg_dim == 18
+    assert ag.obs_dim == 24 and ag.msg_dim == 18
     obs, _ = w.reset(seed=7)
     ag.reset_episode(energy=w.energies["B"], alive=w.alive["B"])
     rng = np.random.default_rng(7)
@@ -61,9 +60,9 @@ def test_exact_zero_kl_bptt_and_update() -> None:
 
 def test_calm_stillness_energy_mask_bounded_curiosity_and_lineage() -> None:
     k_cfg = KernelConfig(log_dir=None)
-    w_cfg = WorldConfig(backend="field", n_agents=2, tension=0.45, seed=3)
+    w_cfg = WorldConfig(backend="grid", stage=1, seed=3)
     a_cfg = AgentConfig()
-    assert a_cfg.max_intrinsic_per_tick < k_cfg.basal_decay, "Intrinsic curiosity must stay below basal entropy"
+    assert a_cfg.max_intrinsic_per_tick < k_cfg.basal_decay
 
     w = make_world(w_cfg, kernel_cfg=k_cfg)
     ag = AgenticOmi(w.observation_space, w.action_space, a_cfg, k_cfg)
@@ -93,30 +92,29 @@ def test_calm_stillness_energy_mask_bounded_curiosity_and_lineage() -> None:
     )
     assert 0.0 <= ls["intrinsic_reward"] <= a_cfg.max_intrinsic_per_tick + 1e-6
 
-    # Co-birth lineage blending between 2 parent minds
     parent2 = AgenticOmi(w.observation_space, w.action_space, a_cfg, k_cfg)
     child = AgenticOmi(w.observation_space, w.action_space, a_cfg, k_cfg)
     child.inherit_weights_from([ag, parent2], mutation_std=0.01, generation=1, label="child-g1")
     assert child.generation == 1 and child.checkpoint_label == "child-g1"
 
 
-def test_save_load_and_n2_to_n4_zero_shot(tmp_path: Path) -> None:
-    w2 = make_world(WorldConfig(backend="field", n_agents=2, seed=4))
-    w4 = make_world(WorldConfig(backend="field", n_agents=4, seed=4))
-    ag2 = AgenticOmi(w2.observation_space, w2.action_space, AgentConfig(), KernelConfig(log_dir=None))
-    ckpt = ag2.save(tmp_path / "omi_test.pt", metadata={"tag": "zero_shot_n4"})
+def test_save_load_and_grid_to_mujoco_triad_zero_shot(tmp_path: Path) -> None:
+    w_grid = make_world(WorldConfig(backend="grid", stage=1, seed=4))
+    w_mj3 = make_world(WorldConfig(backend="mujoco", stage=4, seed=4))
+    ag_g = AgenticOmi(w_grid.observation_space, w_grid.action_space, AgentConfig(), KernelConfig(log_dir=None))
+    ckpt = ag_g.save(tmp_path / "omi_test.pt", metadata={"tag": "grid_to_mujoco_s4"})
 
-    ag4 = AgenticOmi(w4.observation_space, w4.action_space, AgentConfig(), KernelConfig(log_dir=None))
-    meta = ag4.load(ckpt)
-    assert meta["tag"] == "zero_shot_n4"
-    obs4, _ = w4.reset(seed=4)
-    dec = ag4.act_and_inspect(obs4["D"], np.zeros(ag4.msg_dim, dtype=np.float32), deterministic=True)
+    ag_m = AgenticOmi(w_mj3.observation_space, w_mj3.action_space, AgentConfig(), KernelConfig(log_dir=None))
+    meta = ag_m.load(ckpt)
+    assert meta["tag"] == "grid_to_mujoco_s4"
+    obs3, _ = w_mj3.reset(seed=4)
+    dec = ag_m.act_and_inspect(obs3["C"], np.zeros(ag_m.msg_dim, dtype=np.float32), deterministic=True)
     assert dec["force_action"].shape == (2,)
 
 
 def test_text_projection_and_relational_mirror() -> None:
-    w1, a1 = project_text_to_wave("hello quiet field")
-    w2, a2 = project_text_to_wave("hello quiet field")
+    w1, a1 = project_text_to_wave("meet at the gold star")
+    w2, a2 = project_text_to_wave("meet at the gold star")
     w3, a3 = project_text_to_wave("something totally different")
     assert np.allclose(w1, w2) and a1 == a2
     assert not np.allclose(w1, w3) and 0.35 <= a3 <= 0.95

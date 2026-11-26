@@ -1,4 +1,4 @@
-"""Flask API for Omi: minimal conserved MARL room (Field & MuJoCo), trials, mind modes & ReflectiveVoice."""
+"""Flask API for Omi 5.0: simple discrete Grid + exact MuJoCo twin, 4 escalating stages, pings & mind comparison."""
 
 from __future__ import annotations
 
@@ -79,10 +79,6 @@ def create_app(
         )
         return jsonify({"ok": True, "is_paused": room.is_paused()})
 
-    @app.post("/api/embody")
-    def post_embody() -> Any:
-        return jsonify(room.embody_human())
-
     @app.post("/api/step")
     def post_step() -> Any:
         b = request.get_json(silent=True) or {}
@@ -95,6 +91,7 @@ def create_app(
             )
         )
 
+    @app.post("/api/ping")
     @app.post("/api/wave")
     def post_wave() -> Any:
         b = request.get_json(silent=True) or {}
@@ -107,24 +104,27 @@ def create_app(
             )
         )
 
-    @app.post("/api/trial")
-    def post_trial() -> Any:
+    @app.post("/api/stage")
+    def post_stage() -> Any:
         b = request.get_json(silent=True) or {}
-        return jsonify(room.set_trial(str(b.get("trial", "shadow")), reset_mind=bool(b.get("reset_mind", False))))
+        return jsonify(room.set_stage(int(b.get("stage", 1)), reset_mind=bool(b.get("reset_mind", False))))
+
+    @app.post("/api/backend")
+    def post_backend() -> Any:
+        b = request.get_json(silent=True) or {}
+        return jsonify(room.set_backend(str(b.get("backend", "grid"))))
+
+    @app.post("/api/shift")
+    def post_shift() -> Any:
+        b = request.get_json(silent=True) or {}
+        active = b.get("active")
+        return jsonify(room.toggle_shift(None if active is None else bool(active)))
 
     @app.post("/api/mind")
     def post_mind() -> Any:
         b = request.get_json(silent=True) or {}
-        steps = max(256, min(int(b.get("train_steps", 512)), 4096))
+        steps = max(256, min(int(b.get("train_steps", 1024)), 4096))
         return jsonify(room.set_mind_mode(str(b.get("mode", "from-0")), train_steps=steps))
-
-    @app.post("/api/wind")
-    def post_wind() -> Any:
-        return jsonify(room.toggle_wind())
-
-    @app.post("/api/other")
-    def post_other() -> Any:
-        return jsonify(room.toggle_other())
 
     @app.post("/api/seat")
     def post_seat() -> Any:
@@ -137,18 +137,11 @@ def create_app(
         b = request.get_json(silent=True) or {}
         return jsonify(room.set_seat_version(str(b.get("seat", "B")), str(b.get("version", "from-0"))))
 
-    @app.post("/api/tension")
-    def post_tension() -> Any:
-        b = request.get_json(silent=True) or {}
-        return jsonify(room.set_tension(float(b.get("tension", 0.45))))
-
     @app.post("/api/settings")
     def post_settings() -> Any:
         b = request.get_json(silent=True) or {}
         if "online_learn" in b:
             room.online_learn = bool(b["online_learn"])
-        if "human_openness" in b:
-            room.human_openness = max(0.0, min(1.0, float(b["human_openness"])))
         if "carry_memory" in b:
             room.kernel_cfg.carry_memory = bool(b["carry_memory"])
         return jsonify(room.snapshot())
@@ -162,19 +155,13 @@ def create_app(
         wp = b.get("witness_playing")
         return jsonify(room.set_clock_mode(mode, witness_playing=(None if wp is None else bool(wp))))
 
-    @app.post("/api/shift")
-    def post_shift() -> Any:
-        b = request.get_json(silent=True) or {}
-        return jsonify(room.trigger_shift(str(b.get("shift_type", "auto"))))
-
     @app.post("/api/reset")
     def post_reset() -> Any:
         b = request.get_json(silent=True) or {}
         kw: dict[str, Any] = {
             "backend": b.get("backend"),
-            "trial": b.get("trial"),
+            "stage": b.get("stage"),
             "n_agents": b.get("n_agents"),
-            "tension": b.get("tension"),
             "reward_mode": b.get("reward_mode"),
             "seed": b.get("seed"),
             "reset_agent": bool(b.get("reset_agent", False)),
@@ -203,7 +190,7 @@ def create_app(
             }
             label = ag.checkpoint_label
         rep = run_eval_suite(
-            EvalConfig(episodes_per_suite=eps, max_steps=60, backends=[backend]),
+            EvalConfig(episodes_per_suite=eps, max_steps=44, backends=[backend]),
             backend=backend,
             write_reports=False,
             state_bundle=bundle,

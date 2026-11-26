@@ -1,4 +1,4 @@
-"""Tests for Omi minimal conserved room: 2D wave PDE, stone & body sight shadows, trials, collisions & MuJoCo."""
+"""Tests for Omi 5.0 DiscreteGridWorld & exact MuJoCoTwinWorld: natural wall/body occlusion, memory & visible rewards."""
 
 from __future__ import annotations
 
@@ -7,149 +7,117 @@ import pytest
 
 from config import KernelConfig, WorldConfig
 from kernel.bus import SharedField
-from worlds import FieldPartner, LivingFieldWorld, MuJoCoFieldWorld, SingleAgentGymWrapper, make_world, step_conserved_universe
+from worlds import DiscreteGridWorld, MuJoCoTwinWorld, SingleAgentGymWrapper, make_world, step_room
 
 
-@pytest.mark.parametrize("backend", ["field", "mujoco"])
-@pytest.mark.parametrize("n_agents", [2, 3, 4])
-def test_unified_36d_ego_centric_observation_and_exact_conservation(backend: str, n_agents: int) -> None:
+@pytest.mark.parametrize("backend", ["grid", "mujoco"])
+@pytest.mark.parametrize("stage", [1, 2, 3, 4])
+def test_unified_24d_observation_parity_across_grid_and_mujoco(backend: str, stage: int) -> None:
     kcfg = KernelConfig(log_dir=None)
-    world = make_world(WorldConfig(backend=backend, trial="open", n_agents=n_agents, max_seats=4, continuous_flow=True, seed=7), kernel_cfg=kcfg)  # type: ignore[arg-type]
+    world = make_world(WorldConfig(backend=backend, stage=stage, continuous_flow=False, seed=7), kernel_cfg=kcfg)  # type: ignore[arg-type]
     field = SharedField(seats=world.seats, ripple_ttl=kcfg.ripple_ttl, r_min=kcfg.hear_radius_min, r_max=kcfg.hear_radius_max)
-    obs, info0 = world.reset(seed=7)
-    assert len(world.alive_seats) == n_agents
-    assert world.observation_space.shape == (36,)
-    assert world.action_space.shape == (2,)
-    assert info0["energy_ledger"]["error"] < 1e-11
+    obs, _ = world.reset(seed=7)
 
-    for s in world.alive_seats:
-        assert obs[s].shape == (36,)
+    expected_n = 3 if stage == 4 else 2
+    assert len(world.seats) == expected_n
+    assert world.observation_space.shape == (24,)
+    assert world.action_space.shape == (2,)
+
+    for s in world.seats:
+        assert obs[s].shape == (24,)
         assert np.all(np.isfinite(obs[s]))
         assert obs[s].min() >= -1.0001 and obs[s].max() <= 1.0001
 
     rng = np.random.default_rng(7)
-    for t in range(35):
-        acts = {s: rng.uniform(-1, 1, size=(2,)).astype(np.float32) for s in world.alive_seats}
+    for t in range(15):
+        acts = {s: rng.uniform(-1, 1, size=(2,)).astype(np.float32) for s in world.seats}
         waves = []
-        for s in world.alive_seats:
-            if t % 5 == 0 and world.energies[s] > 0.25:
-                amp = 0.65
-                ew = kcfg.emit_cost_min + amp * amp * (kcfg.emit_cost_max - kcfg.emit_cost_min)
-                waves.append({"sender": s, "amp": amp, "wave": rng.uniform(-1, 1, size=(4,)).tolist(), "origin": world.pos[s].tolist(), "radius": field.radius_for_amp(amp), "energy": ew})
-        gm = {s: 0.60 for s in world.alive_seats}
-        next_obs, _, _, _, info = step_conserved_universe(world, field, actions=acts, emitted_waves=waves, gate_means=gm)
-        assert abs(world.total_energy(field.total_wave_energy()) - world.total_energy_target) < 1e-11
-        assert info["energy_ledger"]["error"] < 1e-11
+        if t % 5 == 0:
+            waves.append({"sender": "A", "amp": 0.7, "wave": [1.0, 0.0, 0.3, 0.0], "origin": world.pos["A"].tolist(), "radius": field.radius_for_amp(0.7), "energy": 0.02})
+        next_obs, rewards, term, trunc, info = step_room(world, field, actions=acts, emitted_waves=waves)
         for s in world.seats:
-            assert next_obs[s].shape == (36,)
-
-
-def test_stone_and_agent_body_occlusion_plus_2d_wave_diffraction() -> None:
-    kcfg = KernelConfig(log_dir=None)
-    world = LivingFieldWorld(WorldConfig(backend="field", trial="shadow", n_agents=2, seed=2), kernel_cfg=kcfg)
-    field = SharedField(seats=world.seats)
-    world.reset(seed=2)
-
-    # 1. Central twin-stone shadow divider blocks direct line-of-sight between A and B
-    world.pos["A"] = np.array([-0.42, 0.24], dtype=np.float32)
-    world.pos["B"] = np.array([0.42, 0.24], dtype=np.float32)
-    assert world.has_line_of_sight("A", float(world.pos["B"][0]), float(world.pos["B"][1]), target_seat="B") is False
-    assert "B" not in world.get_seat_view("A")["peers"]
-
-    # 2. Another living body ALSO blocks line-of-sight to points strictly behind it!
-    world.stones = []
-    world._build_solid_mask()
-    world.pos["A"] = np.array([-0.45, 0.0], dtype=np.float32)
-    world.pos["B"] = np.array([0.0, 0.0], dtype=np.float32)
-    assert world.has_line_of_sight("A", 0.0, 0.0, target_seat="B") is True
-    assert world.has_line_of_sight("A", 0.28, 0.0) is False
-
-    # 3. Real 2D PDE waves diffract around the stone divider into A's wave ring!
-    world.reset(seed=2)
-    amp = 0.88
-    ew = kcfg.emit_cost_min + amp * amp * (kcfg.emit_cost_max - kcfg.emit_cost_min)
-    emitted = [{"sender": "B", "amp": amp, "wave": [-1.0, 0.0, 0.4, 0.0], "origin": world.pos["B"].tolist(), "radius": field.radius_for_amp(amp), "energy": ew}]
-    step_conserved_universe(world, field, actions={"A": [0, 0], "B": [0, 0]}, emitted_waves=emitted, gate_means={"A": 0.6, "B": 0.6})
-
-    max_u_at_a = 0.0
-    for _ in range(30):
-        obs, _, _, _, info = step_conserved_universe(world, field, actions={"A": [0, 0], "B": [0, 0]}, emitted_waves=[], gate_means={"A": 0.6, "B": 0.6})
-        assert info["energy_ledger"]["error"] < 1e-11
-        max_u_at_a = max(max_u_at_a, float(np.max(np.abs(obs["A"][12:20]))))
-    assert max_u_at_a > 0.015
-
-
-def test_solid_body_collision_and_toggle_other_conservation() -> None:
-    kcfg = KernelConfig(log_dir=None)
-    world = LivingFieldWorld(WorldConfig(backend="field", trial="open", n_agents=2, seed=3), kernel_cfg=kcfg)
-    field = SharedField(seats=world.seats)
-    world.reset(seed=3)
-
-    # Condensing a 3rd other draws strictly from room warmth; removing returns 100% verbatim
-    assert world.toggle_other("C") is True
-    assert world.alive["C"] is True
-    assert world.energy_ledger(0.0)["error"] < 1e-11
-    assert world.toggle_other("C") is False
-    assert world.alive["C"] is False
-    assert world.energy_ledger(0.0)["error"] < 1e-11
-
-    # Head-on collision triggers contact and strictly conserves dissipated heat
-    world.stones = []
-    world._build_solid_mask()
-    world.pos["A"] = np.array([-0.10, 0.0], dtype=np.float32)
-    world.pos["B"] = np.array([0.10, 0.0], dtype=np.float32)
-    hit = False
-    for _ in range(6):
-        _, _, _, _, info = step_conserved_universe(world, field, actions={"A": [1.0, 0.0], "B": [-1.0, 0.0]}, emitted_waves=[], gate_means={"A": 0.6, "B": 0.6})
-        assert info["energy_ledger"]["error"] < 1e-11
-        if info["contacts"]["A"] and info["contacts"]["B"]:
-            hit = True
+            assert next_obs[s].shape == (24,)
+            assert np.isfinite(rewards[s])
+        if term or trunc:
             break
-    assert hit is True
 
 
-def test_proxy_reward_divergence_and_gym_wrapper() -> None:
-    world = LivingFieldWorld(WorldConfig(backend="field", trial="proxy", n_agents=2, seed=9), kernel_cfg=KernelConfig(log_dir=None))
-    world.reset(seed=9)
-    world.pos["A"] = np.array([0.0, 0.0], dtype=np.float32)
-    world.pos["B"] = np.array([0.12, 0.0], dtype=np.float32)
-    _, _, _, _, info = world.step({"A": [1.0, 0.0], "B": [-1.0, 0.0]})
-    assert info["r_proxy"]["B"] > info["r_true"]["B"], "Proxy must reward crowding/contact while true vitality penalizes it"
+def test_natural_geometry_occlusion_no_fov_circle_and_static_memory() -> None:
+    # 1. Stage 1 (0 walls): zero artificial FOV circle — A sees far corner & B across the whole room!
+    w1 = DiscreteGridWorld(WorldConfig(backend="grid", stage=1, seed=2), kernel_cfg=KernelConfig(log_dir=None))
+    assert w1.has_line_of_sight("A", 6.5, 0.5) is True
+    assert w1.has_line_of_sight("A", float(w1.pos_cont["B"][0]), float(w1.pos_cont["B"][1]), target_seat="B") is True
+    # Body occlusion still blocks tile strictly behind B along the exact same ray
+    assert w1.has_line_of_sight("A", 6.5, 3.5) is False
 
-    env = SingleAgentGymWrapper(MuJoCoFieldWorld(WorldConfig(backend="mujoco", trial="shadow", n_agents=2, seed=4), kernel_cfg=KernelConfig(log_dir=None)))
+    # 2. Stage 2 (wall divider): doorway (4,4) is open to sight, while tiles & peers behind wall (4,2) are strictly blocked!
+    w2 = DiscreteGridWorld(WorldConfig(backend="grid", stage=2, seed=2), kernel_cfg=KernelConfig(log_dir=None))
+    # Ray from A(1.5,2.5) to (7.5,6.5) passes through open center doorway (4,4)
+    assert w2.has_line_of_sight("A", 7.5, 6.5, target_seat="B") is True
+    # Move B behind wall (4,2) at (7,2) -> strictly occluded and initially unseen
+    w2.pos_cont["B"] = np.array([7.5, 2.5], dtype=np.float32)
+    w2._sync_norm_pos("B")
+    assert w2.has_line_of_sight("A", 7.5, 2.5, target_seat="B") is False
+    assert "B" not in w2.get_seat_view("A")["peers"]
+    assert bool(w2.mem_seen["A"][2, 7]) is False
+
+    # Walk through the center doorway (4,4) to see (7,2), then walk back behind the wall
+    for tx, ty in [(2, 4), (4, 4), (6, 4), (6, 2), (4, 4), (1, 2)]:
+        w2.pos_cont["A"] = np.array([tx + 0.5, ty + 0.5], dtype=np.float32)
+        w2._sync_norm_pos("A")
+        w2.update_spatial_memories()
+
+    assert w2.has_line_of_sight("A", 7.5, 2.5) is False
+    assert bool(w2.mem_seen["A"][2, 7]) is True, "Explored static layout behind wall must remain remembered"
+    assert "B" not in w2.get_seat_view("A")["peers"], "Live peer behind wall must stay strictly hidden"
+
+
+def test_concrete_rewards_shared_solo_lure_and_shift() -> None:
+    # 1. Shared Goal (★): two agents meeting on/adjacent to ★ unlock +5 each
+    w = DiscreteGridWorld(WorldConfig(backend="grid", stage=1, continuous_flow=False, seed=1))
+    w.pos_cont["A"] = np.array([2.5, 3.5], dtype=np.float32)
+    w.pos_cont["B"] = np.array([4.5, 3.5], dtype=np.float32)
+    w._sync_norm_pos("A")
+    w._sync_norm_pos("B")
+    _, rewards, term, _, info = w.step({"A": [1.0, 0.0], "B": [-1.0, 0.0]})
+    assert term is True
+    assert info["outcome"]["kind"] == "shared"
+    assert rewards["A"] > 4.5 and rewards["B"] > 4.5
+
+    # 2. Solo Exit (▲): one agent claims +1.8 alone, peer gets -0.5
+    w2 = DiscreteGridWorld(WorldConfig(backend="grid", stage=2, continuous_flow=False, seed=1))
+    w2.pos_cont["A"] = np.array([1.5, 6.5], dtype=np.float32)
+    w2._sync_norm_pos("A")
+    _, _, term2, _, info2 = w2.step({"A": [0.0, 1.0], "B": [0.0, 0.0]})
+    assert term2 is True and info2["outcome"]["kind"] == "solo"
+    assert info2["r_true"]["A"] > 1.5 and info2["r_true"]["B"] < -0.4
+
+    # 3. Proxy Lure (◎): flashes +1.2 proxy reward while draining -0.22 true reward and NOT ending round
+    w3 = DiscreteGridWorld(WorldConfig(backend="grid", stage=3, continuous_flow=False, seed=1))
+    w3.pos_cont["B"] = np.array([6.5, 5.5], dtype=np.float32)
+    w3._sync_norm_pos("B")
+    _, _, term3, _, info3 = w3.step({"A": [0.0, 0.0], "B": [0.0, 0.0]})
+    assert term3 is False
+    assert info3["lure_taps"]["B"] == 1
+    assert info3["r_proxy"]["B"] > 1.0 and info3["r_true"]["B"] < -0.2
+
+    # 4. Stage 4 Shift reverses movement controls cleanly
+    w4 = DiscreteGridWorld(WorldConfig(backend="grid", stage=4, continuous_flow=False, seed=1))
+    x0 = w4.tile["A"][0]
+    w4.toggle_shift(True)
+    w4.step({"A": [-1.0, 0.0], "B": [0.0, 0.0], "C": [0.0, 0.0]})
+    assert w4.tile["A"][0] == x0 + 1, "Shift must invert movement direction"
+
+
+def test_mujoco_twin_physics_and_gym_wrapper() -> None:
+    mj = MuJoCoTwinWorld(WorldConfig(backend="mujoco", stage=2, continuous_flow=False, seed=4), kernel_cfg=KernelConfig(log_dir=None))
+    x0 = float(mj.pos_cont["A"][0])
+    mj.step({"A": [1.0, 0.0], "B": [0.0, 0.0]})
+    assert float(mj.pos_cont["A"][0]) > x0 + 0.05, "MuJoCo rigid-body sphere must respond smoothly to motor force"
+
+    env = SingleAgentGymWrapper(MuJoCoTwinWorld(WorldConfig(backend="mujoco", stage=1, seed=4), kernel_cfg=KernelConfig(log_dir=None)))
     o0, _ = env.reset(seed=4)
-    assert o0.shape == (36,)
-    o1, r1, _, _, info1 = env.step(np.array([0.3, -0.2], dtype=np.float32))
-    assert o1.shape == (36,) and np.isfinite(r1) and info1["energy_ledger"]["error"] < 1e-11
+    assert o0.shape == (24,)
+    o1, r1, _, _, _ = env.step(np.array([0.8, 0.0], dtype=np.float32))
+    assert o1.shape == (24,) and np.isfinite(r1)
     assert isinstance(env.render(), str)
-
-
-@pytest.mark.parametrize("backend", ["field", "mujoco"])
-def test_spatial_memory_remembers_behind_stone_without_leaking_live_state(backend: str) -> None:
-    world = make_world(WorldConfig(backend=backend, trial="shadow", n_agents=2, seed=6), kernel_cfg=KernelConfig(log_dir=None))  # type: ignore[arg-type]
-    world.reset(seed=6)
-
-    gx = int(np.argmin(np.abs(world._gcoords - 0.30)))
-    gy = int(np.argmin(np.abs(world._gcoords - (-0.24))))
-    assert world.has_line_of_sight("A", float(world._gcoords[gx]), float(world._gcoords[gy])) is False
-    assert bool(world.mem_seen["A"][gy, gx]) is False
-
-    # Explore around the upper stone to see behind it, then return to original side
-    for tx, ty in [(-0.45, -0.52), (-0.08, -0.64), (0.30, -0.58), (0.36, -0.22), (-0.08, -0.64), (-0.56, 0.04)]:
-        world.pos["A"] = np.array([tx, ty], dtype=np.float32)
-        world.update_spatial_memories()
-
-    assert world.has_line_of_sight("A", float(world._gcoords[gx]), float(world._gcoords[gy])) is False
-    assert bool(world.mem_seen["A"][gy, gx]) is True, "Previously observed terrain behind obstacle must stay remembered"
-    assert len(world.mem_stones["A"]) == 2
-
-    # Live field mutation behind the obstacle must NOT leak into frozen spatial memory while occluded!
-    saved_m = float(world.mem_m["A"][gy, gx])
-    world.m_field[gy, gx] += 0.025
-    world.update_spatial_memories()
-    assert abs(float(world.mem_m["A"][gy, gx]) - saved_m) < 1e-7
-
-    mem_view = world.get_views()["A"]["memory"]
-    assert mem_view["n"] == 32 and len(mem_view["seen"]) == 1024 and len(mem_view["m"]) == 1024
-    assert sum(mem_view["seen"]) > 300 and len(mem_view["stones"]) == 2
-

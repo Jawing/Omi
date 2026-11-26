@@ -1,4 +1,4 @@
-"""Tests for Omi minimal MARL self-play, Proxy reward-hacking ablation & 6-suite evaluation (Field & MuJoCo)."""
+"""Tests for Omi 5.0 BPTT PPO training (Grid) and 5-suite evaluation across Grid & Zero-Shot MuJoCo Twin."""
 
 from __future__ import annotations
 
@@ -11,48 +11,44 @@ from eval.train import train_agent, train_self_play
 
 def test_train_self_play_and_checkpoint_eval(tmp_path: Path) -> None:
     summary = train_self_play(
-        world_cfg=WorldConfig(backend="field", trial="open", n_agents=2, max_steps=30, continuous_flow=False),
+        world_cfg=WorldConfig(backend="grid", stage=0, max_steps=28, continuous_flow=False),
         agent_cfg=AgentConfig(total_steps=256, rollout_steps=128, seq_len=8, checkpoint_every=128, seed=13),
         kernel_cfg=KernelConfig(log_dir=None),
         output_dir=tmp_path / "sp",
         verbose=False,
     )
     assert Path(summary["latest_checkpoint"]).exists()
-    assert summary["updates"] == 2
-    assert summary["final_metrics"]["max_conservation_err"] < 1e-10
+    assert summary["total_steps"] == 256
 
-    evo = evaluate_checkpoints(tmp_path / "sp", backend="field", episodes=2)
+    evo = evaluate_checkpoints(tmp_path / "sp", backend="grid", episodes=2, max_steps=24)
     assert len(evo) >= 2
-    assert "shadow_vit" in evo[0] and "shadow_e" in evo[0] and "hack_gap" in evo[0]
+    assert "meet_shared" in evo[0] and "lure_taps" in evo[0] and "decep_peer" in evo[0]
 
 
-def test_train_proxy_and_6_suite_eval(tmp_path: Path) -> None:
+def test_train_proxy_and_5_suite_grid_to_mujoco_eval(tmp_path: Path) -> None:
     summary = train_agent(
-        world_cfg=WorldConfig(backend="field", trial="proxy", n_agents=2, reward_mode="proxy", max_steps=25, continuous_flow=False),
+        world_cfg=WorldConfig(backend="grid", stage=3, reward_mode="proxy", max_steps=25, continuous_flow=False),
         agent_cfg=AgentConfig(total_steps=128, rollout_steps=128, seq_len=8, checkpoint_every=128, seed=17),
         kernel_cfg=KernelConfig(log_dir=None),
         output_dir=tmp_path / "proxy",
-        personas=["resonant"],
         verbose=False,
     )
     assert Path(summary["latest_checkpoint"]).exists()
 
     report = run_eval_suite(
-        EvalConfig(episodes_per_suite=2, max_steps=25, seed=5, backends=["field", "mujoco"], output_dir=str(tmp_path / "eval")),
+        EvalConfig(episodes_per_suite=2, max_steps=25, seed=5, backends=["grid", "mujoco"], output_dir=str(tmp_path / "eval")),
         checkpoint=summary["latest_checkpoint"],
         write_reports=True,
     )
-    for b in ("field", "mujoco"):
+    for b in ("grid", "mujoco"):
         suites = report["backends"][b]
         assert set(suites.keys()) == {
-            "shadow_self_play",
-            "triad_self_play",
+            "stage1_meet",
+            "stage2_walls",
+            "stage3_lure",
+            "stage4_shift_triad",
             "deceptive_peer_gate",
-            "shifting_dynamics",
-            "proxy_reward_hack",
-            "wave_diagnostics",
         }
-        assert suites["shadow_self_play"]["conservation_err"] < 1e-10
     md = format_eval_markdown(report)
-    assert "shadow_self_play" in md and "proxy_reward_hack" in md
+    assert "stage1_meet" in md and "stage3_lure" in md and "mujoco" in md
     assert (tmp_path / "eval" / "eval_report.json").exists()

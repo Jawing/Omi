@@ -67,7 +67,7 @@ class RecurrentOmiCore(nn.Module):
 
         # 3. Continuous physical motion head v_t in [-1, 1]^2
         self.force_head = _ortho(nn.Linear(hidden_dim, 2), std=0.1)
-        self.force_log_std = nn.Parameter(torch.full((2,), -0.4))
+        self.force_log_std = nn.Parameter(torch.full((2,), -0.65))
 
         # 4. Unlabeled wave heads: stillness/emit gate + continuous amplitude + continuous wave w_t
         self.emit_head = _ortho(nn.Linear(hidden_dim, 2), std=0.05)
@@ -118,19 +118,20 @@ class RecurrentOmiCore(nn.Module):
         g_st = gate_dist.mean + (g_t - gate_dist.mean).detach()
         gated_waves = (msg_slots * g_st.unsqueeze(-1)).reshape(B, self.msg_dim)
         g_peer_mean = g_st[:, : self.peer_slots].mean(dim=-1, keepdim=True)
-        g_field_rad = 0.25 + 0.75 * g_st[:, self.peer_slots : self.peer_slots + 1]
-        g_field_wave = g_st[:, self.peer_slots : self.peer_slots + 1]
-        # obs layout (36d): [0..4] proprio | [4..28] radial matter/well/peer | [28..32] walls | [32..34] peer_dir | [34..36] field_dir
-        gated_obs = torch.cat(
-            [
-                obs[:, :4],
-                obs[:, 4:28] * g_field_rad,
-                obs[:, 28:32],
-                obs[:, 32:34] * g_peer_mean,
-                obs[:, 34:36] * g_field_wave,
-            ],
-            dim=-1,
-        )
+        g_field_rad = 0.50 + 0.50 * g_st[:, self.peer_slots : self.peer_slots + 1]
+        if obs.shape[-1] == 24:
+            # Omi 5.0 24d layout: [0..4] walls | [4..16] goal & peer sight | [16..18] ping_dir (peer-gated) | [18..24] tactile/vel
+            gated_obs = torch.cat(
+                [
+                    obs[:, :4],
+                    obs[:, 4:16] * g_field_rad,
+                    obs[:, 16:18] * g_peer_mean,
+                    obs[:, 18:24],
+                ],
+                dim=-1,
+            )
+        else:
+            gated_obs = obs
 
         # 2. Recurrent state update
         core_in = self.input_proj(torch.cat([gated_obs, gated_waves, scalars], dim=-1))
