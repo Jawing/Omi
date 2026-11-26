@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "omi-ai"
-version = "3.1.0"
-description = "Omi 3.1 — Coupled 2D isotropic wave PDE, wave-reflecting & shadow-casting stones, conserved harmonic cores, eddies, line-of-sight occlusion behind stones & bodies, adaptive procedural depth, presence-bound time, and recurrent multi-agent self-play."
+version = "4.0.0"
+description = "Omi — Minimal conserved MARL room and surprise-gated reflective partner (2D & MuJoCo, stone & body sight shadows, shifting dynamics, and reward-hacking probes)."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

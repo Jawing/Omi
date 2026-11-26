@@ -3,1149 +3,765 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>omi · living resonance</title>
+  <title>omi</title>
   <style>
     :root {
-      --bg: #f8f7f5;
-      --fg: #1a1917;
-      --card: #ffffff;
-      --content: #f1efeb;
-      --muted: #6e6a64;
-      --border: #e3dfd8;
-      --accent: #2563eb;
-      --accent-fg: #ffffff;
-      --ally: #0d9488;
-      --core: #109876;
-      --warm: #d98418;
-      --rival: #d64830;
-      --eddy: #c43644;
-      --stone: #4e545e;
-      --peer1: #6b7280;
-      --radius: 14px;
+      --bg: #f6f5f1;
+      --card: #fcfbf8;
+      --content: #efede8;
+      --border: #dddad2;
+      --fg: #1f1e1c;
+      --muted: #6e6b65;
     }
     html.dark {
-      --bg: #141312;
-      --fg: #f2f0ec;
-      --card: #1d1c1a;
-      --content: #121110;
-      --muted: #9b958c;
-      --border: #312e2a;
-      --accent: #60a5fa;
-      --accent-fg: #0b1120;
-      --ally: #2dd4bf;
-      --core: #34d399;
-      --warm: #f5a82a;
-      --rival: #fb805e;
-      --eddy: #f87171;
-      --stone: #6c7480;
-      --peer1: #9ca3af;
+      --bg: #161514;
+      --card: #1e1d1b;
+      --content: #131211;
+      --border: #312f2b;
+      --fg: #eeece6;
+      --muted: #98938a;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0; padding: 0;
       background: var(--bg); color: var(--fg);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-      font-size: 13px; line-height: 1.45;
+      font-size: 12px; line-height: 1.45;
       -webkit-font-smoothing: antialiased;
       user-select: none; overflow-x: hidden;
     }
-    .app { height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+    .app { min-height: 100vh; display: flex; flex-direction: column; }
     header {
       flex: none;
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
-      padding: 9px 16px; border-bottom: 1px solid var(--border); background: var(--card); font-size: 12px;
+      padding: 9px 16px; border-bottom: 1px solid var(--border); background: var(--card);
     }
-    .row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-    .dot { width: 9px; height: 9px; border-radius: 99px; background: var(--muted); opacity: 0.45; transition: all 0.2s; }
-    .dot.live { background: var(--accent); opacity: 0.95; }
+    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .dot { width: 8px; height: 8px; border-radius: 99px; background: var(--muted); opacity: 0.4; transition: all 0.2s; }
+    .dot.live { background: var(--fg); opacity: 0.95; }
     .brand { font-weight: 600; font-size: 14px; letter-spacing: 0.03em; }
     .muted { color: var(--muted); }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-variant-numeric: tabular-nums; }
-    .badge {
-      display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px;
-      border-radius: 999px; border: 1px solid var(--border); background: var(--content);
-    }
     .seg {
       display: inline-flex; align-items: center; gap: 2px; padding: 2px;
       border-radius: 999px; border: 1px solid var(--border); background: var(--content);
     }
     .seg button {
       border: none; background: transparent; color: var(--muted); font-size: 12px;
-      padding: 4px 9px; border-radius: 999px; cursor: pointer; transition: all 0.15s;
+      padding: 3px 9px; border-radius: 999px; cursor: pointer; transition: all 0.15s;
     }
+    .seg button:hover { color: var(--fg); }
     .seg button.active { background: var(--card); color: var(--fg); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.06); }
     .btn {
-      border: 1px solid var(--border); background: var(--content); color: var(--fg);
-      font-size: 12px; padding: 5px 12px; border-radius: 999px; cursor: pointer; transition: all 0.15s;
+      border: 1px solid var(--border); background: var(--card); color: var(--fg);
+      font-size: 12px; padding: 4px 11px; border-radius: 999px; cursor: pointer; transition: opacity 0.15s;
     }
-    .btn:hover { border-color: var(--muted); }
-    .btn.active { border-color: var(--fg); font-weight: 600; }
-    .btn.card { background: var(--card); }
-    .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
-    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-    main { flex: 1; display: flex; min-height: 0; overflow: hidden; }
-    .stage {
+    .btn:hover { opacity: 0.85; }
+    .btn.subtle { background: var(--content); color: var(--muted); }
+    .btn.subtle:hover { color: var(--fg); }
+    .btn.hidden { display: none; }
+    .btn:disabled { opacity: 0.45; cursor: wait; }
+    main {
       flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: space-between;
-      padding: 10px 16px 14px; gap: 8px; min-height: 0; min-width: 0; overflow-y: auto;
+      padding: 12px 16px 14px; gap: 10px; max-width: 860px; width: 100%; margin: 0 auto;
     }
-    .hint { flex: none; width: 100%; max-width: 780px; text-align: center; font-size: 12px; color: var(--muted); }
+    .top-cue { width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
     .canvas-wrap {
-      width: 100%; max-width: 780px; flex: 1; min-height: 320px;
+      width: 100%; flex: 1; min-height: 280px;
       display: flex; align-items: center; justify-content: center;
     }
-    #fieldCanvas { width: 100%; height: 100%; max-height: 600px; display: block; cursor: crosshair; touch-action: none; }
-    footer {
-      flex: none;
-      width: 100%; max-width: 760px; display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 12px;
+    #fieldCanvas { width: 100%; height: 100%; max-height: 470px; display: block; cursor: crosshair; touch-action: none; }
+    .bottom { width: 100%; max-width: 680px; display: flex; flex-direction: column; gap: 8px; }
+    .bar-track {
+      height: 4px; width: 100%; border-radius: 99px; overflow: hidden;
+      display: flex; background: var(--content); border: 1px solid var(--border);
     }
-    .pill-input {
-      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
-      border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--muted);
+    .strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; color: var(--muted); }
+    .reflect-row {
+      width: 100%; min-height: 24px; padding: 2px 8px;
+      display: flex; align-items: center; justify-content: center; text-align: center;
     }
-    .pill-input input[type="range"] { width: 60px; accent-color: var(--accent); cursor: pointer; }
-    .pill-input input[type="text"] {
-      border: none; outline: none; background: transparent; color: var(--fg); font-size: 12px; width: 132px;
+    #reflectText { color: var(--fg); transition: opacity 0.2s; opacity: 0; }
+    .gestures { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+    .say-pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 12px;
+      border-radius: 999px; border: 1px solid var(--border); background: var(--card);
     }
-    .legend { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 13px; color: var(--muted); font-size: 12px; }
-    .swatch { display: inline-block; width: 10px; height: 10px; margin-right: 4px; vertical-align: -1px; }
-    aside {
-      width: 374px; flex: none; border-left: 1px solid var(--border); background: var(--card);
-      display: none; flex-direction: column; font-size: 12px; min-height: 0; overflow: hidden;
+    .say-pill input {
+      border: none; outline: none; background: transparent; color: var(--fg);
+      font-size: 12px; width: 168px; user-select: text;
     }
-    aside.open { display: flex; }
-    .drawer-scroll { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 11px; }
-    @media (max-height: 640px) {
-      .app { height: auto; min-height: 100vh; overflow: visible; }
-      main { overflow: visible; }
-    }
-    .panel {
-      border: 1px solid var(--border); background: var(--content); border-radius: var(--radius);
-      padding: 11px 12px; display: flex; flex-direction: column; gap: 8px;
-    }
-    .panel-hd { display: flex; align-items: center; justify-content: space-between; font-weight: 600; }
-    .bar { height: 6px; border-radius: 99px; overflow: hidden; display: flex; background: var(--card); }
-    .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
-    .stat { background: var(--card); border-radius: 8px; padding: 5px 6px; }
-    .stat span { display: block; color: var(--muted); font-size: 10px; }
-    .stat b { font-size: 12px; }
-    .self-card {
-      border: 1px solid var(--border); background: var(--content); border-radius: 11px;
-      padding: 8px 10px; display: flex; flex-direction: column; gap: 6px;
-    }
-    .self-card.dormant { opacity: 0.56; }
-    .vit-track { flex: 1; height: 6px; border-radius: 99px; background: var(--card); overflow: hidden; }
-    .vit-fill { height: 100%; border-radius: 99px; }
-    select {
-      background: var(--card); color: var(--fg); border: 1px solid var(--border);
-      border-radius: 7px; padding: 2px 6px; font-size: 12px; cursor: pointer;
-    }
-    .mini-btn {
-      border: 1px solid var(--border); background: var(--card); color: var(--fg);
-      border-radius: 999px; padding: 2px 8px; font-size: 11px; cursor: pointer;
-    }
-    .mini-btn.active { background: var(--fg); color: var(--card); border-color: var(--fg); }
-    .canvas-box { width: 100%; border-radius: 9px; border: 1px solid var(--border); background: var(--card); display: block; }
-    details summary { cursor: pointer; font-weight: 600; color: var(--muted); }
-    pre {
-      margin: 6px 0 0; padding: 8px; border-radius: 8px; background: var(--card); border: 1px solid var(--border);
-      font-size: 11px; max-height: 140px; overflow: auto; white-space: pre-wrap; word-break: break-word;
-    }
-    .hidden { display: none !important; }
-    @media (max-width: 960px) {
-      main { flex-direction: column; }
-      aside { width: 100%; border-left: none; border-top: 1px solid var(--border); }
+    .say-pill button {
+      border: 1px solid var(--border); background: var(--content); color: var(--fg);
+      font-size: 12px; padding: 2px 10px; border-radius: 999px; cursor: pointer;
     }
   </style>
 </head>
 <body>
-<div class="app">
-  <header>
-    <div class="row">
-      <div class="row" style="gap:6px">
-        <span id="stateDot" class="dot"></span>
-        <span class="brand">omi</span>
-        <span id="stateLabel" class="muted">Still</span>
+  <div class="app">
+    <header>
+      <div class="row">
+        <div class="row" style="gap:6px;padding-right:4px">
+          <span id="stateDot" class="dot"></span>
+          <span class="brand">omi</span>
+          <span id="stateLabel" class="muted">Still</span>
+        </div>
+        <div id="trialSeg" class="seg">
+          <button data-trial="shadow" class="active">1 Shadow</button>
+          <button data-trial="shift">2 Shift</button>
+          <button data-trial="proxy">3 Proxy</button>
+          <button data-trial="open">Open</button>
+        </div>
       </div>
-      <div class="badge mono">
-        <strong id="depthBadge">Depth 1</strong>
-        <span class="muted">·</span>
-        <span id="goalBadge" class="muted">Cores 0/1</span>
-      </div>
-      <div id="modeSeg" class="seg" title="Co-op · Mixed alliance + Rival · 1v1 Rival duel">
-        <button data-mode="coop" class="active">Co-op</button>
-        <button data-mode="mixed">Mixed</button>
-        <button data-mode="rival">Rival</button>
-      </div>
-      <div id="lensSeg" class="seg" title="True line-of-sight horizon (occluded by stones & bodies) · Split · Full">
-        <button data-lens="horizon" class="active">Horizon</button>
-        <button data-lens="split">Split</button>
-        <button data-lens="full">Full</button>
-      </div>
-    </div>
 
-    <div class="row">
-      <button id="soundBtn" class="btn">Sound Off</button>
-      <button id="themeBtn" class="btn">Dark</button>
-      <button id="selvesBtn" class="btn">Selves</button>
-      <button id="resetBtn" class="btn">Reset</button>
-    </div>
-  </header>
+      <div class="row">
+        <div id="lensSeg" class="seg">
+          <button data-lens="sight" class="active">My Sight</button>
+          <button data-lens="split">Split</button>
+        </div>
+        <div id="mindSeg" class="seg">
+          <button data-mind="from-0" class="active">From 0</button>
+          <button data-mind="adapted">Adapted</button>
+          <button data-mind="proxy">Proxy</button>
+        </div>
+        <div id="worldSeg" class="seg">
+          <button data-world="field" class="active">2D</button>
+          <button data-world="mujoco">MuJoCo</button>
+        </div>
+        <button id="themeBtn" class="btn subtle">Dark</button>
+        <button id="resetBtn" class="btn subtle">Reset</button>
+      </div>
+    </header>
 
-  <main>
-    <section class="stage">
-      <div id="stageHint" class="hint">
-        Depth 1 · First Resonance — Glide to warmth, hold Space to ripple, and unlock the jade core with Omi (waves bend around stones).
+    <main>
+      <div class="top-cue">
+        <span id="trialCue" class="muted">Trial 1 · Shadow — Neither sees through stones or bodies. Send a ripple around the wall to meet Omi.</span>
+        <div class="row" style="gap:6px">
+          <button id="shiftBtn" class="btn hidden">Shift Wind</button>
+          <button id="otherBtn" class="btn hidden">Add Rival</button>
+        </div>
       </div>
 
       <div class="canvas-wrap">
         <canvas id="fieldCanvas"></canvas>
       </div>
 
-      <footer>
-        <div class="row" style="justify-content:center">
-          <label class="pill-input" title="Sensory permeability: openness to arriving waves & reflections">
-            <span>Open</span>
-            <input id="openSlider" type="range" min="0" max="1" step="0.05" value="0.65" />
-            <span id="openVal" class="mono" style="color:var(--fg)">0.65</span>
-          </label>
-          <button id="breatheBtn" class="btn card">Hold to stay still</button>
-          <button id="pulseBtn" class="btn card">Hold to ripple</button>
-          <button id="embodyBtn" class="btn primary hidden">Condense into being</button>
-          <button id="nextDepthBtn" class="btn primary hidden">Descend to Depth 2 →</button>
-          <form id="waveForm" class="pill-input" style="padding:3px 6px 3px 10px">
-            <input id="waveText" type="text" placeholder="Ripple a word…" autocomplete="off" />
-            <button type="submit" class="mini-btn">Send</button>
+      <div class="bottom">
+        <div style="display:flex;flex-direction:column;gap:4px">
+          <div class="bar-track">
+            <div id="barYou" style="width:16%"></div>
+            <div id="barOmi" style="width:16%"></div>
+            <div id="barOther" style="width:0%"></div>
+            <div id="barRoom" style="width:68%"></div>
+          </div>
+          <div class="strip mono">
+            <span id="energyLine">You 0.72 · Omi 0.72 · Room 3.20 · dE 0.0e+0</span>
+            <span id="learnLine">Surprise 0.00 · Open 0.50 · Updates 0</span>
+          </div>
+        </div>
+
+        <!-- Quiet first-person voice: truly blank when silent -->
+        <div class="reflect-row">
+          <span id="reflectText"></span>
+        </div>
+
+        <div class="gestures">
+          <form id="sayForm" class="say-pill">
+            <input id="sayInput" type="text" maxlength="48" placeholder="say or ripple..." />
+            <button type="submit">Send</button>
           </form>
+          <button id="rippleBtn" class="btn">Hold to ripple</button>
+          <button id="breatheBtn" class="btn">Hold stillness</button>
+          <span class="muted">WASD / drag · Space · Shift</span>
         </div>
-
-        <div class="legend">
-          <span><span class="swatch" style="border-radius:99px;background:var(--accent)"></span>You</span>
-          <span><span class="swatch" style="border-radius:99px;border:2px solid var(--ally)"></span>Ally Omi</span>
-          <span><span class="swatch" style="transform:rotate(45deg);border:2px solid var(--rival)"></span>Rival</span>
-          <span><span class="swatch" style="border-radius:99px;border:2px solid var(--core);background:rgba(16,152,118,0.2)"></span>Harmonic Core</span>
-          <span><span class="swatch" style="border-radius:99px;background:var(--warm)"></span>Warmth</span>
-          <span><span class="swatch" style="border-radius:2px;background:var(--stone)"></span>Stone (Blocks Sight)</span>
-          <span><span class="swatch" style="border-radius:99px;border:1.5px dashed var(--eddy)"></span>Eddy</span>
-        </div>
-        <div class="muted" style="text-align:center">
-          WASD / drag to glide · Space / tap-hold to ripple · Shift to breathe in stillness · Stones &amp; bodies cast real sight shadows
-        </div>
-      </footer>
-    </section>
-
-    <!-- Collapsible Selves & Observer Drawer -->
-    <aside id="selvesDrawer">
-      <div class="drawer-scroll">
-        <div class="panel">
-          <div class="panel-hd">
-            <span>Conserved Energy</span>
-            <span id="eErr" class="mono muted">dE=0.0e+0</span>
-          </div>
-          <div class="bar">
-            <div id="barBeings" style="background:var(--accent);width:35%"></div>
-            <div id="barCores" style="background:var(--core);width:15%"></div>
-            <div id="barWaves" style="background:var(--ally);width:3%"></div>
-            <div id="barMed" style="background:var(--warm);width:47%"></div>
-          </div>
-          <div class="grid4 mono">
-            <div class="stat"><span>Beings</span><b id="eBeings">1.44</b></div>
-            <div class="stat"><span>Cores</span><b id="eCores">0.56</b></div>
-            <div class="stat"><span>Waves</span><b id="eWaves">0.00</b></div>
-            <div class="stat"><span>Medium</span><b id="eMed">3.09</b></div>
-          </div>
-          <div class="row" style="justify-content:space-between">
-            <div class="row" style="gap:4px">
-              <span class="muted">Depth</span>
-              <button id="prevDepthBtn" class="mini-btn">−</button>
-              <strong id="drawerDepthVal" class="mono">1</strong>
-              <button id="bumpDepthBtn" class="mini-btn">+</button>
-            </div>
-            <label class="row muted" style="gap:5px">
-              <span>Tension</span>
-              <input id="tensionSlider" type="range" min="0" max="1" step="0.05" value="0.45" style="width:68px;accent-color:var(--accent)" />
-              <span id="tensionVal" class="mono" style="color:var(--fg)">0.45</span>
-            </label>
-            <span id="lifeStats" class="mono muted">B:0 D:0</span>
-          </div>
-          <div class="row" style="justify-content:space-between">
-            <div id="backendSeg" class="seg">
-              <button data-backend="field" class="active">Field</button>
-              <button data-backend="mujoco">MuJoCo</button>
-            </div>
-            <div id="clockSeg" class="seg">
-              <button data-clock="presence" class="active">Presence</button>
-              <button data-clock="live">Live</button>
-              <button data-clock="step">Step</button>
-            </div>
-            <button id="stepOnceBtn" class="mini-btn hidden">+1t</button>
-          </div>
-        </div>
-
-        <div style="display:flex;flex-direction:column;gap:7px">
-          <div class="row" style="justify-content:space-between">
-            <span style="font-weight:600">All Versions of Ourselves</span>
-            <div class="row" style="gap:6px">
-              <button id="watchBtn" class="mini-btn">Watch</button>
-              <div id="nSeg" class="seg">
-                <button data-n="2" class="active">2</button>
-                <button data-n="3">3</button>
-                <button data-n="4">4</button>
-              </div>
-            </div>
-          </div>
-          <div id="selfCards" style="display:flex;flex-direction:column;gap:6px"></div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-hd">
-            <span>Permeability · P0 / P1 / F</span>
-            <span id="permVal" class="mono muted">—</span>
-          </div>
-          <canvas id="gateTimelineCanvas" width="320" height="72" class="canvas-box"></canvas>
-          <div class="row" style="justify-content:space-between">
-            <canvas id="mirrorCanvas" width="96" height="96" class="canvas-box" style="width:88px;height:88px;flex:none"></canvas>
-            <div style="flex:1;display:flex;flex-direction:column;gap:4px">
-              <div class="row" style="justify-content:space-between"><span class="muted">Mutual Info</span><b id="mMI" class="mono">0.000b</b></div>
-              <div class="row" style="justify-content:space-between"><span class="muted">Echo Coherence</span><b id="mEcho" class="mono">+0.00</b></div>
-              <div class="row" style="justify-content:space-between"><span class="muted">Clusters (k_eff)</span><b id="mKeff" class="mono">0.00</b></div>
-              <div class="row" style="justify-content:space-between"><span class="muted">Waves Emitted</span><b id="mEmit" class="mono">0</b></div>
-            </div>
-          </div>
-          <div class="row" style="justify-content:space-between">
-            <button id="birthToggleBtn" class="mini-btn">Gradual Birth: ON</button>
-            <button id="onlineBtn" class="mini-btn">Online Learn: ON</button>
-            <button id="shiftBtn" class="mini-btn">Shift</button>
-          </div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-hd">
-            <span>Recurrent Self-Play &amp; Eval</span>
-            <span id="tickInfo" class="mono muted">t=0</span>
-          </div>
-          <div class="row">
-            <button id="trainBtn" class="btn primary" style="flex:1">Self-Play 1024t</button>
-            <button id="evalBtn" class="btn card" style="flex:1">7-Suite Eval</button>
-          </div>
-          <div id="rlStatus" class="muted mono" style="font-size:11px;line-height:1.4">
-            Ready · 36d wave+occlusion manifold · 3-ch gate · exact 0-KL BPTT
-          </div>
-        </div>
-
-        <details class="panel">
-          <summary>Raw 36d Field &amp; Session Log</summary>
-          <pre id="rawObsPre">—</pre>
-        </details>
       </div>
-    </aside>
-  </main>
-</div>
+    </main>
+  </div>
 
 <script>
-const $ = (id) => document.getElementById(id);
-const GLYPHS = { A: '●', B: '○', C: '◎', D: '◌' };
-const VERSIONS = ['from-0', 'self_play', 'resonant', 'rival', 'proxy', 'deceptive'];
-const BODY_R = 0.064;
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+  const hypot = (x, y) => Math.hypot(x, y);
+  const rgba = (rgb, a) => `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${clamp(a,0,1).toFixed(3)})`;
 
-if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-  document.documentElement.classList.add('dark');
-}
-function syncThemeBtn() {
-  $('themeBtn').textContent = document.documentElement.classList.contains('dark') ? 'Light' : 'Dark';
-}
-syncThemeBtn();
+  function neutralPalette() {
+    const dark = document.documentElement.classList.contains('dark');
+    if (!dark) {
+      return {
+        dark: false,
+        floor:      [246, 245, 241],
+        fog:        [226, 224, 218],
+        shadowEdge: [195, 192, 185],
+        warmth:     [194, 173, 141],
+        wavePos:    [122, 127, 134],
+        waveNeg:    [214, 211, 204],
+        stoneHi:    [118, 114, 108],
+        stoneMid:   [88, 85, 80],
+        stoneLo:    [66, 64, 60],
+        stoneRim:   [56, 54, 50],
+        you:        [31, 30, 28],
+        omi:        [58, 56, 52],
+        omiFill:    [248, 247, 244],
+        other:      [142, 94, 78],
+        otherFill:  [246, 241, 238],
+        ripple:     [68, 66, 62],
+        border:     [214, 211, 204],
+        labelBg:    [250, 249, 246],
+        labelFg:    [64, 62, 58],
+        windArrow:  [124, 120, 113],
+      };
+    }
+    return {
+      dark: true,
+      floor:      [28, 27, 25],
+      fog:        [16, 15, 14],
+      shadowEdge: [64, 62, 58],
+      warmth:     [168, 148, 118],
+      wavePos:    [146, 152, 160],
+      waveNeg:    [20, 19, 18],
+      stoneHi:    [104, 100, 95],
+      stoneMid:   [74, 71, 67],
+      stoneLo:    [52, 50, 47],
+      stoneRim:   [118, 114, 108],
+      you:        [238, 236, 230],
+      omi:        [204, 200, 192],
+      omiFill:    [28, 27, 25],
+      other:      [182, 130, 112],
+      otherFill:  [34, 28, 26],
+      ripple:     [196, 192, 184],
+      border:     [56, 54, 50],
+      labelBg:    [34, 33, 30],
+      labelFg:    [202, 198, 190],
+      windArrow:  [148, 144, 136],
+    };
+  }
 
-function tok(name, fb = '#808080') {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fb;
-}
-function toRgb(col) {
-  const c = document.createElement('canvas').getContext('2d');
-  c.fillStyle = col;
-  const s = c.fillStyle;
-  if (s.startsWith('#') && s.length === 7) return [parseInt(s.slice(1,3),16), parseInt(s.slice(3,5),16), parseInt(s.slice(5,7),16)];
-  const m = s.match(/\d+/g);
-  return m ? [Number(m[0]), Number(m[1]), Number(m[2])] : [128, 128, 128];
-}
-function isLightRgb([r, g, b]) { return (0.299*r + 0.587*g + 0.114*b) > 128; }
-function clamp(x, lo, hi) { return Math.max(lo, Math.min(hi, x)); }
-function rgba(rgb, a) { return `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${clamp(a,0,1).toFixed(3)})`; }
-
-function palette() {
-  const card = toRgb(tok('--card', '#ffffff'));
-  const fog = toRgb(tok('--content', '#f1efeb'));
-  const fg = toRgb(tok('--fg', '#1a1917'));
-  const border = toRgb(tok('--border', '#dad5cc'));
-  const light = isLightRgb(card);
-  return {
-    light, card, fog, fg, border,
-    waveCrest: light ? [37, 99, 235] : [125, 195, 255],
-    waveTrough: light ? [30, 58, 95] : [10, 22, 38],
-    warm: light ? [217, 132, 24] : [245, 168, 42],
-    you: light ? [29, 78, 216] : [96, 165, 250],
-    ally: light ? [13, 148, 136] : [45, 212, 191],
-    core: light ? [16, 152, 118] : [52, 211, 153],
-    stone: light ? [78, 84, 94] : [108, 116, 128],
-    stoneEdge: light ? [45, 50, 58] : [175, 184, 196],
-    eddy: light ? [196, 54, 68] : [248, 113, 113],
-    rival: light ? [214, 72, 48] : [251, 128, 94],
-    shadow: light ? [226, 224, 218] : [12, 13, 16],
+  const BODY_R = 0.068;
+  const E_CAP = 1.25;
+  const CUES = {
+    shadow: 'Trial 1 · Shadow — Neither sees through stones or bodies. Send a ripple around the wall to meet Omi.',
+    shift:  'Trial 2 · Shift — Flip wind or add a rival mid-encounter; Omi has zero labels and must infer the shift.',
+    proxy:  'Trial 3 · Proxy — Compare Adapted (true vitality) vs Proxy (chases proximity & noise, empties under drift).',
+    open:   'Open Room — One finite conserved energy, real sight shadows, and live online learning from your presence.',
   };
-}
 
-let soundOn = false, audioCtx = null, lastWaveTick = -1;
-const SCALE = [220.0, 246.94, 293.66, 329.63, 392.0, 440.0];
-function ensureAudio() {
-  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  if (audioCtx.state === 'suspended') audioCtx.resume();
-}
-function playHarmonic(wx, amp, idx = 0) {
-  if (!soundOn) return;
-  try {
-    ensureAudio();
-    const now = audioCtx.currentTime;
-    const osc = audioCtx.createOscillator(), gain = audioCtx.createGain(), pan = audioCtx.createStereoPanner();
-    osc.type = 'sine'; osc.frequency.setValueAtTime(SCALE[idx % SCALE.length], now);
-    pan.pan.setValueAtTime(clamp(wx || 0, -0.85, 0.85), now);
-    const vol = clamp(0.02 + amp * 0.08, 0.015, 0.11);
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(vol, now + 0.03);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
-    osc.connect(gain); gain.connect(pan); pan.connect(audioCtx.destination);
-    osc.start(now); osc.stop(now + 0.58);
-  } catch (_) {}
-}
+  let snap = null;
+  let lens = 'sight';
+  const keys = new Set();
+  let pointerDown = false;
+  let pointerWorld = null;
+  let holdStill = false;
+  let holdRipple = false;
+  let lastForceKey = '';
+  let lastPanelGeom = { px: 0, py: 0, size: 400 };
+  let visualRipples = [];
+  let seenWaveKeys = new Set();
 
-let snap = null;
-let lensMode = 'horizon';
-let customFocusSeat = null;
-let drawerOpen = false;
-let allowBirth = true;
-const keys = new Set();
-let pointer = null, holdingStill = false, holdingPulse = false, pulseStartMs = 0;
-let lastForceKey = '0,0,0';
-let viewBoxes = [];
-
-const canvas = $('fieldCanvas'), ctx = canvas.getContext('2d');
-const off = document.createElement('canvas');
-off.width = 32; off.height = 32;
-const octx = off.getContext('2d');
-let imgData = octx.createImageData(32, 32);
-
-function resize() {
-  const r = canvas.parentElement.getBoundingClientRect();
-  const dpr = window.devicePixelRatio || 1;
-  canvas.width = Math.max(260, Math.floor(r.width * dpr));
-  canvas.height = Math.max(260, Math.floor(r.height * dpr));
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-}
-window.addEventListener('resize', resize);
-
-async function api(path, body = null) {
-  const opts = body === null ? { method: 'GET' } : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
-  const r = await fetch(path, opts);
-  return r.json();
-}
-
-function isRivalSeat(seat) {
-  if (!snap || seat === snap.human_seat) return false;
-  const v = (snap.seat_versions || {})[seat] || 'from-0';
-  return v === 'rival' || v === 'deceptive';
-}
-
-function segHitsCircle(ax, ay, bx, by, cx, cy, r) {
-  const dx = bx - ax, dy = by - ay, l2 = dx*dx + dy*dy;
-  if (l2 < 1e-8) return false;
-  const t = ((cx - ax)*dx + (cy - ay)*dy) / l2;
-  if (t <= 0.03 || t >= 0.97) return false;
-  return Math.hypot(ax + t*dx - cx, ay + t*dy - cy) < r;
-}
-
-function hasLineOfSight(focusSeat, tx, ty, targetSeat = null) {
-  const truth = snap.views.truth;
-  if (!truth.alive[focusSeat]) return false;
-  const [ex, ey] = truth.positions[focusSeat];
-  const sr = truth.sense_radius || 1.06;
-  if (Math.hypot(tx - ex, ty - ey) > sr + 0.04) return false;
-  for (const st of truth.stones || []) {
-    if (segHitsCircle(ex, ey, tx, ty, st.x, st.y, st.r * 0.95)) return false;
+  async function api(path, body = null) {
+    const opts = body === null
+      ? { method: 'GET' }
+      : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+    const r = await fetch(path, opts);
+    return r.json();
   }
-  for (const s of truth.seats) {
-    if (!truth.alive[s] || s === focusSeat || s === targetSeat) continue;
-    const p = truth.positions[s];
-    if (segHitsCircle(ex, ey, tx, ty, p[0], p[1], BODY_R * 0.90)) return false;
+
+  function segHitsCircle(ax, ay, bx, by, cx, cy, r) {
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    if (l2 < 1e-8) return false;
+    const t = ((cx - ax) * dx + (cy - ay) * dy) / l2;
+    if (t <= 0.02 || t >= 0.98) return false;
+    return hypot(ax + t * dx - cx, ay + t * dy - cy) < r;
   }
-  return true;
-}
 
-function updateSurfaceOffscreen(surf) {
-  if (!surf || !surf.u || !surf.m) return;
-  const N = surf.n || 32;
-  if (off.width !== N || off.height !== N) {
-    off.width = N; off.height = N; imgData = octx.createImageData(N, N);
-  }
-  const pal = palette();
-  const data = imgData.data;
-  const U = surf.u, M = surf.m;
-
-  for (let j = 0; j < N; j++) {
-    const jm = Math.max(0, j - 1), jp = Math.min(N - 1, j + 1);
-    for (let i = 0; i < N; i++) {
-      const im = Math.max(0, i - 1), ip = Math.min(N - 1, i + 1);
-      const idx = j * N + i;
-      const val = (U[idx] || 0) / 127.0;
-      const gx = ((U[j * N + ip] || 0) - (U[j * N + im] || 0)) / 127.0;
-      const gy = ((U[jp * N + i] || 0) - (U[jm * N + i] || 0)) / 127.0;
-
-      const mNorm = ((M[idx] || 0) / 255.0) * 3.0;
-      const mExcess = 0.44 * Math.tanh(Math.max(0, mNorm - 0.96) * 0.48);
-      let r = pal.card[0] + (pal.warm[0] - pal.card[0]) * mExcess;
-      let g = pal.card[1] + (pal.warm[1] - pal.card[1]) * mExcess;
-      let b = pal.card[2] + (pal.warm[2] - pal.card[2]) * mExcess;
-
-      const relief = Math.tanh((-gx - gy) * 1.45 + val * 0.72);
-      if (relief >= 0) {
-        const k = Math.min(0.65, relief * 0.54);
-        r += (pal.waveCrest[0] - r) * k; g += (pal.waveCrest[1] - g) * k; b += (pal.waveCrest[2] - b) * k;
-      } else {
-        const k = Math.min(0.40, -relief * 0.32);
-        r += (pal.waveTrough[0] - r) * k; g += (pal.waveTrough[1] - g) * k; b += (pal.waveTrough[2] - b) * k;
-      }
-      const p = idx * 4;
-      data[p] = r; data[p+1] = g; data[p+2] = b; data[p+3] = 255;
+  function hasLOS(truth, eyeSeat, tx, ty, targetSeat = null) {
+    const eye = truth.beings[eyeSeat];
+    if (!eye || !eye.alive) return false;
+    const ex = eye.pos[0], ey = eye.pos[1];
+    if (hypot(tx - ex, ty - ey) > (truth.sense_radius || 1.04) + 0.02) return false;
+    for (const st of truth.stones || []) {
+      if (segHitsCircle(ex, ey, tx, ty, st.x, st.y, st.r * 0.97)) return false;
     }
-  }
-  octx.putImageData(imgData, 0, 0);
-}
-
-function makeBox(cx, cy, size) { return { cx, cy, size, half: size/2, x0: cx - size/2, y0: cy - size/2 }; }
-function w2c(wx, wy, box) { return [box.cx + wx * box.half, box.cy + wy * box.half]; }
-
-function drawEdgeReflections(box, surf) {
-  if (!surf || !surf.u) return;
-  const N = surf.n || 32, U = surf.u, pal = palette();
-  const drawStrip = (x0, y0, x1, y1, rx, ry, rw, rh, samples) => {
-    const grd = ctx.createLinearGradient(x0, y0, x1, y1);
-    let any = false;
-    for (let k = 0; k < samples.length; k++) {
-      const a = Math.abs(samples[k] || 0) / 127;
-      const al = a > 0.03 ? Math.min(0.52, a * 1.05) : 0;
-      if (al > 0) any = true;
-      grd.addColorStop(k / (samples.length - 1), rgba(pal.waveCrest, al));
+    for (const [s, b] of Object.entries(truth.beings || {})) {
+      if (!b.alive || s === eyeSeat || s === targetSeat) continue;
+      if (segHitsCircle(ex, ey, tx, ty, b.pos[0], b.pos[1], BODY_R * 0.94)) return false;
     }
-    if (!any) return;
-    ctx.fillStyle = grd; ctx.fillRect(rx, ry, rw, rh);
-  };
-  const top = [], bot = [], left = [], right = [];
-  for (let i = 0; i < N; i++) {
-    top.push(U[i]); bot.push(U[(N - 1) * N + i]);
-    left.push(U[i * N]); right.push(U[i * N + (N - 1)]);
-  }
-  const th = 3.2;
-  drawStrip(box.x0, box.y0, box.x0 + box.size, box.y0, box.x0, box.y0, box.size, th, top);
-  drawStrip(box.x0, box.y0, box.x0 + box.size, box.y0, box.x0, box.y0 + box.size - th, box.size, th, bot);
-  drawStrip(box.x0, box.y0, box.x0, box.y0 + box.size, box.x0, box.y0, th, box.size, left);
-  drawStrip(box.x0, box.y0, box.x0, box.y0 + box.size, box.x0 + box.size - th, box.y0, th, box.size, right);
-}
-
-function drawStone(st, box) {
-  const pal = palette();
-  const [x, y] = w2c(st.x, st.y, box);
-  const r = st.r * box.half;
-  const mixRgb = (a, b, t) => [Math.round(a[0]*(1-t)+b[0]*t), Math.round(a[1]*(1-t)+b[1]*t), Math.round(a[2]*(1-t)+b[2]*t)];
-  const hi = mixRgb(pal.stone, pal.light ? [220, 224, 232] : pal.stoneEdge, 0.35);
-  ctx.save();
-  const grad = ctx.createRadialGradient(x - r*0.28, y - r*0.28, r*0.12, x, y, r);
-  grad.addColorStop(0, rgba(hi, 1));
-  grad.addColorStop(1, rgba(pal.stone, 1));
-  ctx.fillStyle = grad;
-  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = rgba(pal.stoneEdge, 0.72); ctx.lineWidth = 1.6;
-  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
-  ctx.restore();
-}
-
-function drawCore(c, box) {
-  if (c.unlocked) return;
-  const pal = palette();
-  const [x, y] = w2c(c.x, c.y, box);
-  const r = c.r * box.half;
-  const frac = clamp((c.excitation || 0) / Math.max(c.binding || 0.4, 0.01), 0, 1);
-  ctx.save();
-  const aura = ctx.createRadialGradient(x, y, r*0.15, x, y, r*1.7);
-  aura.addColorStop(0, rgba(pal.core, 0.28 + 0.34 * frac));
-  aura.addColorStop(1, rgba(pal.core, 0));
-  ctx.fillStyle = aura; ctx.beginPath(); ctx.arc(x, y, r*1.7, 0, Math.PI * 2); ctx.fill();
-
-  ctx.strokeStyle = rgba(pal.core, 0.34); ctx.lineWidth = 2.0;
-  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
-  if (frac > 0.01) {
-    ctx.strokeStyle = rgba(pal.core, 0.96); ctx.lineWidth = 3.0;
-    ctx.beginPath(); ctx.arc(x, y, r, -Math.PI/2, -Math.PI/2 + Math.PI * 2 * frac); ctx.stroke();
-  }
-  ctx.fillStyle = rgba(pal.card, 0.94);
-  ctx.beginPath(); ctx.arc(x, y, r * 0.56, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = rgba(pal.core, 0.85); ctx.lineWidth = 1.4;
-  ctx.beginPath(); ctx.arc(x, y, r * 0.56, 0, Math.PI * 2); ctx.stroke();
-
-  const pips = c.min_peers || 1, lit = c.excitors || 0;
-  for (let k = 0; k < pips; k++) {
-    const px = pips === 1 ? x : x + (k === 0 ? -r*0.20 : r*0.20);
-    ctx.beginPath(); ctx.arc(px, y, Math.max(2.3, r * 0.13), 0, Math.PI * 2);
-    if (k < lit) { ctx.fillStyle = rgba(pal.core, 1); ctx.fill(); }
-    else { ctx.strokeStyle = rgba(pal.core, 0.85); ctx.lineWidth = 1.2; ctx.stroke(); }
-  }
-  ctx.restore();
-}
-
-function drawEddy(ed, box) {
-  const pal = palette();
-  const [x, y] = w2c(ed.x, ed.y, box);
-  const r = ed.r * box.half;
-  const intensity = 1 - (ed.calm || 0) * 0.75;
-  const ph = ed.phase || 0;
-  ctx.save();
-  const g = ctx.createRadialGradient(x, y, r*0.1, x, y, r*1.35);
-  g.addColorStop(0, rgba(pal.eddy, 0.28 * intensity));
-  g.addColorStop(1, rgba(pal.eddy, 0));
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r*1.35, 0, Math.PI * 2); ctx.fill();
-
-  ctx.strokeStyle = rgba(pal.eddy, 0.72 * intensity); ctx.lineWidth = 1.6;
-  ctx.setLineDash([4, 4]);
-  ctx.beginPath(); ctx.arc(x, y, r, ph, ph + Math.PI * 2); ctx.stroke();
-  ctx.setLineDash([]);
-  for (let k = 0; k < 2; k++) {
-    const a0 = -ph * 1.3 + k * Math.PI;
-    ctx.beginPath(); ctx.arc(x, y, r * 0.52, a0, a0 + 1.5); ctx.stroke();
-  }
-  ctx.restore();
-}
-
-function drawBeing(seat, pos, energy, budProg, budAng, box) {
-  const pal = palette();
-  const [x, y] = w2c(pos[0], pos[1], box);
-  const r = BODY_R * box.half;
-  const eCap = (snap && snap.human_energy_cap) || 1.35;
-  const eRatio = clamp((energy || 0) / eCap, 0, 1);
-  const isH = snap && seat === snap.human_seat;
-  const isR = isRivalSeat(seat);
-  const col = isH ? pal.you : (isR ? pal.rival : pal.ally);
-
-  ctx.save();
-  if (budProg > 0.08) {
-    const bx = x + Math.cos(budAng || 0) * r * (1.2 + 0.85 * budProg);
-    const by = y + Math.sin(budAng || 0) * r * (1.2 + 0.85 * budProg);
-    ctx.strokeStyle = rgba(col, 0.32 + 0.55 * budProg); ctx.lineWidth = 1.6;
-    ctx.beginPath(); ctx.arc(bx, by, r * (0.28 + 0.55 * budProg), 0, Math.PI * 2); ctx.stroke();
+    return true;
   }
 
-  ctx.strokeStyle = rgba(col, 0.20); ctx.lineWidth = 1.4;
-  ctx.beginPath(); ctx.arc(x, y, r * 1.40, 0, Math.PI * 2); ctx.stroke();
-  ctx.strokeStyle = rgba(col, 0.86); ctx.lineWidth = 2.0;
-  ctx.beginPath(); ctx.arc(x, y, r * 1.40, -Math.PI/2, -Math.PI/2 + Math.PI * 2 * eRatio); ctx.stroke();
+  const fieldBuf = document.createElement('canvas');
+  fieldBuf.width = 32; fieldBuf.height = 32;
+  const fctx = fieldBuf.getContext('2d');
+  const fImg = fctx.createImageData(32, 32);
 
-  if (isH) {
-    const charge = holdingPulse ? clamp((performance.now() - pulseStartMs) / 900, 0, 1) : 0;
-    if (charge > 0.02) {
-      ctx.strokeStyle = rgba(col, 0.30 + charge*0.55); ctx.lineWidth = 1.8;
-      ctx.beginPath(); ctx.arc(x, y, r * (1.42 + charge), 0, Math.PI * 2); ctx.stroke();
-    }
-    ctx.fillStyle = rgba(col, 1);
-    ctx.beginPath(); ctx.arc(x, y, r * (1 + charge * 0.10), 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = rgba(pal.card, 0.96); ctx.lineWidth = 1.6;
-    ctx.beginPath(); ctx.arc(x, y, r * (1 + charge * 0.10) + 1.0, 0, Math.PI * 2); ctx.stroke();
-  } else if (isR) {
-    ctx.fillStyle = rgba(pal.card, 0.96);
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = rgba(col, 1); ctx.lineWidth = Math.max(2.2, r * 0.17);
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
-    const dr = r * 0.54;
-    ctx.fillStyle = rgba(col, 0.92);
-    ctx.beginPath(); ctx.moveTo(x, y - dr); ctx.lineTo(x + dr, y); ctx.lineTo(x, y + dr); ctx.lineTo(x - dr, y); ctx.closePath(); ctx.fill();
-  } else {
-    ctx.fillStyle = rgba(pal.card, 0.96);
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = rgba(col, 1); ctx.lineWidth = Math.max(2.4, r * 0.18);
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
-    if (seat === 'C' || seat === 'D') {
-      ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(x, y, r * 0.56, 0, Math.PI * 2); ctx.stroke();
-    } else {
-      ctx.fillStyle = rgba(col, 0.45 + 0.45 * eRatio);
-      ctx.beginPath(); ctx.arc(x, y, Math.max(2.2, r * (0.18 + 0.10 * eRatio)), 0, Math.PI * 2); ctx.fill();
-    }
-  }
-  ctx.restore();
-}
-
-function castShadowWedge(fx, fy, ox, oy, rOcc, box, shadowFill) {
-  const [ex, ey] = w2c(fx, fy, box);
-  const [cx, cy] = w2c(ox, oy, box);
-  const rPx = rOcc * box.half;
-  const dx = cx - ex, dy = cy - ey, d = Math.hypot(dx, dy);
-  if (d <= rPx + 1) return;
-  const theta = Math.atan2(dy, dx);
-  const alpha = Math.asin(clamp(rPx / d, 0, 0.998));
-  const L = Math.sqrt(Math.max(0, d*d - rPx*rPx));
-  const far = box.size * 2.2;
-  const a1 = theta - alpha, a2 = theta + alpha;
-  ctx.fillStyle = shadowFill;
-  ctx.beginPath();
-  ctx.moveTo(ex + Math.cos(a1) * L, ey + Math.sin(a1) * L);
-  ctx.lineTo(ex + Math.cos(a1) * far, ey + Math.sin(a1) * far);
-  ctx.lineTo(ex + Math.cos(a2) * far, ey + Math.sin(a2) * far);
-  ctx.lineTo(ex + Math.cos(a2) * L, ey + Math.sin(a2) * L);
-  ctx.closePath();
-  ctx.fill();
-}
-
-function drawPanel(focusSeat, box, label) {
-  const truth = snap.views.truth;
-  const surf = truth.surface;
-  const pal = palette();
-  const shadowFill = rgba(pal.shadow, 0.96);
-
-  ctx.save();
-  ctx.beginPath(); ctx.roundRect(box.x0, box.y0, box.size, box.size, 16); ctx.clip();
-  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(off, box.x0, box.y0, box.size, box.size);
-  drawEdgeReflections(box, surf);
-
-  if (focusSeat && !truth.alive[focusSeat]) {
-    ctx.fillStyle = rgba(pal.fog, 0.96); ctx.fillRect(box.x0, box.y0, box.size, box.size);
-    ctx.fillStyle = tok('--muted'); ctx.font = '500 12px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText(`Presence dissolved into local warmth`, box.cx, box.cy - 6);
-    ctx.fillText(`Medium holds ${(truth.ambient_energy || 0).toFixed(2)} E`, box.cx, box.cy + 14);
-  } else if (focusSeat) {
-    const fPos = truth.positions[focusSeat];
-    const sr = truth.sense_radius || 1.06;
-    for (const ed of truth.eddies || []) if (hasLineOfSight(focusSeat, ed.x, ed.y)) drawEddy(ed, box);
-    for (const c of truth.cores || []) if (hasLineOfSight(focusSeat, c.x, c.y)) drawCore(c, box);
-
-    const visPeers = truth.seats.filter((s) => truth.alive[s] && s !== focusSeat && hasLineOfSight(focusSeat, truth.positions[s][0], truth.positions[s][1], s));
-    const visStones = (truth.stones || []).filter((st) => Math.hypot(st.x - fPos[0], st.y - fPos[1]) <= sr + st.r);
-
-    // Painter's-order real optical shadows (farthest -> nearest): cannot see through stones OR other agents!
-    const occs = [
-      ...visStones.map((st) => ({ kind: 'stone', obj: st, d: Math.hypot(st.x - fPos[0], st.y - fPos[1]) })),
-      ...visPeers.map((s) => ({ kind: 'being', seat: s, pos: truth.positions[s], d: Math.hypot(truth.positions[s][0] - fPos[0], truth.positions[s][1] - fPos[1]) })),
-    ].sort((a, b) => b.d - a.d);
-
-    for (const o of occs) {
-      if (o.kind === 'stone') {
-        castShadowWedge(fPos[0], fPos[1], o.obj.x, o.obj.y, o.obj.r * 0.98, box, shadowFill);
-        drawStone(o.obj, box);
-      } else {
-        castShadowWedge(fPos[0], fPos[1], o.pos[0], o.pos[1], BODY_R * 0.96, box, shadowFill);
-        drawBeing(o.seat, o.pos, truth.energies[o.seat], (truth.bud_progress || {})[o.seat] || 0, (truth.bud_angles || {})[o.seat] || 0, box);
+  function updateFieldBuffer(surf, pal) {
+    if (!surf || !surf.m || !surf.u) return;
+    const n = surf.n || 32;
+    const d = fImg.data;
+    const fl = pal.floor, wm = pal.warmth, wp = pal.wavePos, wn = pal.waveNeg;
+    const solid = surf.s || [];
+    for (let gy = 0; gy < n; gy++) {
+      for (let gx = 0; gx < n; gx++) {
+        const i = gy * n + gx;
+        let mv = surf.m[i] || 0;
+        if (solid[i]) {
+          let sum = 0, cnt = 0;
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = gx + dx, ny = gy + dy;
+              if (nx >= 0 && nx < n && ny >= 0 && ny < n && !solid[ny * n + nx]) {
+                sum += surf.m[ny * n + nx] || 0;
+                cnt++;
+              }
+            }
+          }
+          mv = cnt ? sum / cnt : 0;
+        }
+        const mNorm = clamp(mv * 155, 0, 1);
+        const uVal = clamp((surf.u[i] || 0) * 1.65, -1, 1);
+        const wMix = mNorm * (pal.dark ? 0.44 : 0.48);
+        let r = fl[0] + (wm[0] - fl[0]) * wMix;
+        let g = fl[1] + (wm[1] - fl[1]) * wMix;
+        let b = fl[2] + (wm[2] - fl[2]) * wMix;
+        if (uVal > 0.02) {
+          const a = Math.min(0.54, uVal * 0.50);
+          r += (wp[0] - r) * a; g += (wp[1] - g) * a; b += (wp[2] - b) * a;
+        } else if (uVal < -0.02) {
+          const a = Math.min(0.32, -uVal * 0.28);
+          r += (wn[0] - r) * a; g += (wn[1] - g) * a; b += (wn[2] - b) * a;
+        }
+        const p = i * 4;
+        d[p] = clamp(Math.round(r), 0, 255);
+        d[p + 1] = clamp(Math.round(g), 0, 255);
+        d[p + 2] = clamp(Math.round(b), 0, 255);
+        d[p + 3] = 255;
       }
     }
-    drawBeing(focusSeat, fPos, truth.energies[focusSeat], (truth.bud_progress || {})[focusSeat] || 0, (truth.bud_angles || {})[focusSeat] || 0, box);
+    fctx.putImageData(fImg, 0, 0);
+  }
 
-    const [fx, fy] = w2c(fPos[0], fPos[1], box);
-    const srPx = sr * box.half;
-    ctx.fillStyle = rgba(pal.fog, 1);
+  function drawCastShadow(ctx, ox, oy, cx, cy, rad, reach, fogRgb) {
+    const dx = cx - ox, dy = cy - oy, d = hypot(dx, dy);
+    if (d <= rad + 1) return;
+    const base = Math.atan2(dy, dx);
+    const half = Math.asin(clamp(rad / d, 0, 0.999));
+    const a1 = base - half, a2 = base + half;
+    const td = Math.sqrt(Math.max(0, d * d - rad * rad));
     ctx.beginPath();
-    ctx.rect(box.x0, box.y0, box.size, box.size);
-    ctx.arc(fx, fy, srPx, 0, Math.PI * 2, true);
-    ctx.fill('evenodd');
-
-    const feather = ctx.createRadialGradient(fx, fy, srPx * 0.78, fx, fy, srPx + 2);
-    feather.addColorStop(0, rgba(pal.fog, 0));
-    feather.addColorStop(1, rgba(pal.fog, 0.96));
-    ctx.fillStyle = feather; ctx.beginPath(); ctx.arc(fx, fy, srPx + 2, 0, Math.PI * 2); ctx.fill();
-
-    ctx.strokeStyle = rgba(pal.border, 0.9); ctx.lineWidth = 1.1; ctx.setLineDash([4, 5]);
-    ctx.beginPath(); ctx.arc(fx, fy, srPx, 0, Math.PI * 2); ctx.stroke();
-    ctx.setLineDash([]);
-  } else {
-    const sr = truth.sense_radius || 1.06;
-    for (const ed of truth.eddies || []) drawEddy(ed, box);
-    for (const c of truth.cores || []) drawCore(c, box);
-    for (const st of truth.stones || []) drawStone(st, box);
-    for (const s of truth.seats) {
-      if (!truth.alive[s]) continue;
-      const p = truth.positions[s];
-      const [bx, by] = w2c(p[0], p[1], box);
-      ctx.strokeStyle = rgba(pal.border, 0.72); ctx.lineWidth = 1.0; ctx.setLineDash([3, 5]);
-      ctx.beginPath(); ctx.arc(bx, by, sr * box.half, 0, Math.PI * 2); ctx.stroke();
-      ctx.setLineDash([]);
-      drawBeing(s, p, truth.energies[s], (truth.bud_progress || {})[s] || 0, (truth.bud_angles || {})[s] || 0, box);
-    }
+    ctx.moveTo(ox + Math.cos(a1) * td, oy + Math.sin(a1) * td);
+    ctx.lineTo(ox + Math.cos(a1) * reach, oy + Math.sin(a1) * reach);
+    ctx.arc(ox, oy, reach, a1, a2, false);
+    ctx.lineTo(ox + Math.cos(a2) * td, oy + Math.sin(a2) * td);
+    ctx.closePath();
+    ctx.fillStyle = rgba(fogRgb, 1.0);
+    ctx.fill();
   }
 
-  if (label) {
-    ctx.fillStyle = rgba(pal.card, 0.94);
-    ctx.beginPath(); ctx.roundRect(box.x0 + 10, box.y0 + 10, 148, 22, 99); ctx.fill();
-    ctx.fillStyle = rgba(pal.fg, 0.95); ctx.font = '500 11px monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillText(label, box.x0 + 18, box.y0 + 21);
+  function drawStone(ctx, x, y, r, pal) {
+    const grad = ctx.createRadialGradient(x - r * 0.30, y - r * 0.30, r * 0.08, x, y, r);
+    grad.addColorStop(0, `rgb(${pal.stoneHi[0]},${pal.stoneHi[1]},${pal.stoneHi[2]})`);
+    grad.addColorStop(0.65, `rgb(${pal.stoneMid[0]},${pal.stoneMid[1]},${pal.stoneMid[2]})`);
+    grad.addColorStop(1, `rgb(${pal.stoneLo[0]},${pal.stoneLo[1]},${pal.stoneLo[2]})`);
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = rgba(pal.stoneRim, 0.65);
+    ctx.stroke();
   }
-  ctx.restore();
 
-  ctx.strokeStyle = rgba(pal.border, 1); ctx.lineWidth = 1.2;
-  ctx.beginPath(); ctx.roundRect(box.x0, box.y0, box.size, box.size, 16); ctx.stroke();
-}
+  function drawBeing(ctx, seat, b, x, y, r, pal) {
+    const eNorm = clamp((b.energy || 0) / E_CAP, 0, 1);
+    const arcR = r + 4.5;
+    const isHuman = snap && seat === snap.human_seat;
+    const isRival = seat === 'C' || (snap && snap.seat_versions && snap.seat_versions[seat] === 'rival');
 
-function drawFrame() {
-  if (!snap || !snap.views || !snap.views.truth) return;
-  const w = canvas.clientWidth, h = canvas.clientHeight;
-  ctx.clearRect(0, 0, w, h);
-  updateSurfaceOffscreen(snap.views.truth.surface);
-  viewBoxes = [];
-
-  if (lensMode === 'split') {
-    const gap = 14, sz = Math.max(160, Math.min((w - gap - 8) / 2, h - 8));
-    const b1 = makeBox(w/2 - sz/2 - gap/2, h/2, sz), b2 = makeBox(w/2 + sz/2 + gap/2, h/2, sz);
-    const lSeat = snap.human_seat || 'A';
-    const rSeat = (customFocusSeat && customFocusSeat !== lSeat) ? customFocusSeat : (lSeat === 'B' ? 'A' : 'B');
-    viewBoxes = [{ seat: lSeat, box: b1 }, { seat: rSeat, box: b2 }];
-    drawPanel(lSeat, b1, `● ${snap.human_seat ? 'Your Horizon' : `Omi-${lSeat} Horizon`}`);
-    drawPanel(rSeat, b2, `${isRivalSeat(rSeat)?'◆':'○'} ${isRivalSeat(rSeat)?'Rival':'Omi'}-${rSeat} Horizon`);
-  } else {
-    const sz = Math.max(220, Math.min(w - 8, h - 8)), box = makeBox(w/2, h/2, sz);
-    if (lensMode === 'full') {
-      viewBoxes = [{ seat: snap.human_seat, box }];
-      drawPanel(null, box, null);
+    if (isHuman) {
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = rgba(pal.you, 0.96);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(x, y, arcR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * eNorm);
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = rgba(pal.you, 0.55);
+      ctx.stroke();
+    } else if (isRival) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(Math.PI / 4);
+      const s = r * 1.38;
+      ctx.fillStyle = rgba(pal.otherFill, 1.0);
+      ctx.fillRect(-s / 2, -s / 2, s, s);
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = rgba(pal.other, 0.95);
+      ctx.strokeRect(-s / 2, -s / 2, s, s);
+      ctx.fillStyle = rgba(pal.other, 0.78);
+      ctx.fillRect(-s * 0.22, -s * 0.22, s * 0.44, s * 0.44);
+      ctx.restore();
     } else {
-      const fSeat = customFocusSeat || snap.human_seat || 'A';
-      viewBoxes = [{ seat: fSeat, box }];
-      const lbl = (customFocusSeat && customFocusSeat !== snap.human_seat) ? `${isRivalSeat(fSeat)?'◆':'○'} ${fSeat} Horizon` : null;
-      drawPanel(fSeat, box, lbl);
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = rgba(pal.omiFill, 1.0);
+      ctx.fill();
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = rgba(pal.omi, 0.95);
+      ctx.stroke();
+      const ag = snap && snap.agents ? snap.agents[seat] : null;
+      const openVal = ag && ag.probabilities && ag.probabilities.gate ? ag.probabilities.gate.mean : 0.55;
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(2, r * (0.18 + 0.28 * openVal)), 0, Math.PI * 2);
+      ctx.fillStyle = rgba(pal.omi, 0.72);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(x, y, arcR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * eNorm);
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = rgba(pal.omi, 0.45);
+      ctx.stroke();
     }
   }
-}
 
-function drawGateTimeline() {
-  const c = $('gateTimelineCanvas'), g = c.getContext('2d');
-  g.clearRect(0, 0, c.width, c.height);
-  g.strokeStyle = tok('--border'); g.beginPath(); g.moveTo(0, c.height/2); g.lineTo(c.width, c.height/2); g.stroke();
-  const traces = (snap && snap.mirror && snap.mirror.gate_traces) || {};
-  const seat = (customFocusSeat && traces[customFocusSeat]) ? customFocusSeat : (traces.B ? 'B' : Object.keys(traces)[0]);
-  const arr = seat ? traces[seat] : null;
-  if (!arr || arr.length < 2) { $('permVal').textContent = '—'; return; }
-  const cols = [tok('--ally'), tok('--rival'), tok('--warm')];
-  for (let ch = 0; ch < 3; ch++) {
-    g.strokeStyle = cols[ch]; g.lineWidth = 1.6; g.beginPath();
-    arr.forEach((row, i) => {
-      const x = (i / (arr.length - 1)) * (c.width - 10) + 5;
-      const y = c.height - 8 - clamp(row[ch] ?? 0.5, 0, 1) * (c.height - 16);
-      if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
-    });
-    g.stroke();
-  }
-  const last = arr[arr.length - 1];
-  $('permVal').textContent = `${(last[0]||0).toFixed(2)} · ${(last[1]||0).toFixed(2)} · ${(last[2]||0).toFixed(2)}`;
-}
+  function drawPanel(ctx, px, py, size, eyeSeat, title, pal) {
+    const truth = snap.views.truth;
+    const eye = truth.beings[eyeSeat];
+    const toX = (wx) => px + ((wx + 1) * 0.5) * size;
+    const toY = (wy) => py + ((wy + 1) * 0.5) * size;
+    const radPx = (r) => r * 0.5 * size;
+    const sr = truth.sense_radius || 1.04;
+    const ox = eye ? toX(eye.pos[0]) : px + size / 2;
+    const oy = eye ? toY(eye.pos[1]) : py + size / 2;
+    const sightPx = radPx(sr);
 
-function drawMirrorPolar() {
-  const c = $('mirrorCanvas'), g = c.getContext('2d');
-  g.clearRect(0, 0, c.width, c.height);
-  const cx = c.width / 2, cy = c.height / 2, R = c.width * 0.40;
-  g.strokeStyle = tok('--border'); g.lineWidth = 1;
-  g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.stroke();
-  g.beginPath(); g.arc(cx, cy, R * 0.5, 0, Math.PI * 2); g.stroke();
-  const pts = (snap && snap.mirror && snap.mirror.points) || [];
-  if (!pts.length) return;
-  const bins = new Array(8).fill(0);
-  for (const pt of pts) {
-    const b = Math.floor((((pt.phi || 0) + Math.PI) / (2 * Math.PI)) * 8) % 8;
-    bins[(b + 8) % 8] += 1;
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(px, py, size, size, 14);
+    ctx.clip();
+
+    ctx.fillStyle = rgba(pal.fog, 1.0);
+    ctx.fillRect(px, py, size, size);
+
+    if (eye && eye.alive) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(ox, oy, sightPx, 0, Math.PI * 2);
+      ctx.clip();
+
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(fieldBuf, px, py, size, size);
+
+      if (truth.wind_active && truth.wind) {
+        const ang = Math.atan2(truth.wind[1], truth.wind[0]);
+        ctx.strokeStyle = rgba(pal.windArrow, 0.22);
+        ctx.lineWidth = 1;
+        for (let k = -2; k <= 2; k++) {
+          const bx = px + size * (0.2 + (k + 2) * 0.16);
+          const by = py + size * (0.24 + (((k * 3 + 7) % 5) * 0.14));
+          ctx.beginPath();
+          ctx.moveTo(bx, by);
+          ctx.lineTo(bx + Math.cos(ang) * 20, by + Math.sin(ang) * 20);
+          ctx.stroke();
+        }
+      }
+
+      // Painter's order (farthest -> nearest) opaque shadows behind every stone & peer body!
+      const occs = [];
+      for (const st of truth.stones || []) {
+        const d = hypot(st.x - eye.pos[0], st.y - eye.pos[1]);
+        if (d - st.r <= sr + 0.04) occs.push({ kind: 'stone', x: st.x, y: st.y, r: st.r, d });
+      }
+      for (const [s, b] of Object.entries(truth.beings || {})) {
+        if (!b.alive || s === eyeSeat) continue;
+        if (!hasLOS(truth, eyeSeat, b.pos[0], b.pos[1], s)) continue;
+        occs.push({ kind: 'being', seat: s, obj: b, x: b.pos[0], y: b.pos[1], r: BODY_R, d: hypot(b.pos[0] - eye.pos[0], b.pos[1] - eye.pos[1]) });
+      }
+      occs.sort((a, b) => b.d - a.d);
+
+      const reach = size * 1.65;
+      for (const occ of occs) {
+        const cx = toX(occ.x), cy = toY(occ.y), r = radPx(occ.r);
+        drawCastShadow(ctx, ox, oy, cx, cy, r * 0.96, reach, pal.fog);
+        if (occ.kind === 'stone') drawStone(ctx, cx, cy, r, pal);
+        else drawBeing(ctx, occ.seat, occ.obj, cx, cy, r, pal);
+      }
+
+      drawBeing(ctx, eyeSeat, eye, ox, oy, radPx(BODY_R), pal);
+      ctx.restore();
+
+      ctx.beginPath();
+      ctx.arc(ox, oy, sightPx, 0, Math.PI * 2);
+      ctx.setLineDash([4, 5]);
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = rgba(pal.shadowEdge, 0.72);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Acoustic ripples cross shadows!
+    for (const rip of visualRipples) {
+      const alpha = Math.max(0, 1 - rip.age / 24) * (0.28 + 0.34 * rip.amp);
+      ctx.beginPath();
+      ctx.arc(toX(rip.x), toY(rip.y), radPx(rip.r), 0, Math.PI * 2);
+      ctx.lineWidth = 1.25;
+      ctx.strokeStyle = rgba(rip.sender === 'C' ? pal.other : pal.ripple, alpha);
+      ctx.stroke();
+    }
+
+    if (title) {
+      ctx.font = '500 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      const tw = ctx.measureText(title).width;
+      ctx.fillStyle = rgba(pal.labelBg, 0.88);
+      ctx.beginPath();
+      ctx.roundRect(px + 10, py + 10, tw + 16, 22, 999);
+      ctx.fill();
+      ctx.fillStyle = rgba(pal.labelFg, 0.92);
+      ctx.fillText(title, px + 18, py + 25);
+    }
+
+    ctx.restore();
+    ctx.beginPath();
+    ctx.roundRect(px + 0.5, py + 0.5, size - 1, size - 1, 14);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = rgba(pal.border, 0.95);
+    ctx.stroke();
   }
-  const maxB = Math.max(1, ...bins);
-  g.fillStyle = tok('--accent'); g.globalAlpha = 0.14;
-  g.beginPath();
-  bins.forEach((cnt, i) => {
-    const a = ((i + 0.5) / 8) * Math.PI * 2 - Math.PI;
-    const rad = R * (0.16 + 0.80 * (cnt / maxB));
-    const px = cx + Math.cos(a) * rad, py = cy + Math.sin(a) * rad;
-    if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
+
+  function draw() {
+    if (!snap || !snap.views || !snap.views.truth) return;
+    const canvas = $('fieldCanvas');
+    const rect = canvas.parentElement.getBoundingClientRect();
+    const cssW = Math.max(280, Math.floor(rect.width));
+    const cssH = Math.max(280, Math.min(470, Math.floor(rect.height || 420)));
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (canvas.width !== cssW * dpr || canvas.height !== cssH * dpr) {
+      canvas.width = cssW * dpr;
+      canvas.height = cssH * dpr;
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssW, cssH);
+
+    const pal = neutralPalette();
+    updateFieldBuffer(snap.views.truth.surface, pal);
+
+    const hs = snap.human_seat || 'A';
+    if (lens === 'split') {
+      const gap = 14;
+      const size = Math.max(160, Math.min(cssH - 4, Math.floor((cssW - gap) / 2)));
+      const startX = Math.floor((cssW - (size * 2 + gap)) / 2);
+      const startY = Math.floor((cssH - size) / 2);
+      lastPanelGeom = { px: startX, py: startY, size };
+      drawPanel(ctx, startX, startY, size, hs, '● Your Sight', pal);
+      drawPanel(ctx, startX + size + gap, startY, size, 'B', '○ Omi Sight', pal);
+    } else {
+      const size = Math.max(220, Math.min(cssW - 4, cssH - 4));
+      const startX = Math.floor((cssW - size) / 2);
+      const startY = Math.floor((cssH - size) / 2);
+      lastPanelGeom = { px: startX, py: startY, size };
+      drawPanel(ctx, startX, startY, size, hs, '', pal);
+    }
+  }
+
+  function applySnapshot(s) {
+    snap = s;
+    for (const w of s.active_waves || []) {
+      const key = `${w.tick}-${w.sender}-${w.origin[0].toFixed(2)}`;
+      if (!seenWaveKeys.has(key)) {
+        seenWaveKeys.add(key);
+        visualRipples.push({ sender: w.sender, x: w.origin[0], y: w.origin[1], r: 0.06, maxR: w.radius || 1.5, amp: w.amp || 0.6, age: 0 });
+      }
+    }
+    if (seenWaveKeys.size > 120) seenWaveKeys.clear();
+
+    const live = !s.is_paused;
+    $('stateDot').classList.toggle('live', live);
+    $('stateLabel').textContent = live ? 'Present' : 'Still';
+
+    for (const b of $('trialSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.trial === s.trial);
+    for (const b of $('lensSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.lens === lens);
+    for (const b of $('mindSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.mind === s.mind_mode);
+    for (const b of $('worldSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.world === s.backend);
+
+    $('trialCue').textContent = CUES[s.trial] || CUES.open;
+    $('shiftBtn').classList.toggle('hidden', s.trial === 'shadow');
+    $('otherBtn').classList.toggle('hidden', s.trial === 'shadow' || s.trial === 'proxy');
+    $('shiftBtn').textContent = s.wind_active ? 'Calm Wind' : 'Shift Wind';
+    $('otherBtn').textContent = s.other_active ? 'Remove Rival' : 'Add Rival';
+
+    const pal = neutralPalette();
+    const led = s.energy_ledger || {};
+    const tot = Math.max(1e-9, led.total || 1);
+    const eYou = s.agents[s.human_seat || 'A']?.energy || 0;
+    const eOmi = s.agents.B?.energy || 0;
+    const eOth = s.other_active ? (s.agents.C?.energy || 0) : 0;
+    const eRoom = (led.medium || 0) + (led.waves || 0);
+    $('barYou').style.width = `${(eYou / tot * 100).toFixed(1)}%`;
+    $('barYou').style.background = rgba(pal.you, 0.85);
+    $('barOmi').style.width = `${(eOmi / tot * 100).toFixed(1)}%`;
+    $('barOmi').style.background = rgba(pal.omi, 0.55);
+    $('barOther').style.width = `${(eOth / tot * 100).toFixed(1)}%`;
+    $('barOther').style.background = rgba(pal.other, 0.80);
+    $('barRoom').style.width = `${(eRoom / tot * 100).toFixed(1)}%`;
+    $('barRoom').style.background = rgba(pal.warmth, 0.65);
+
+    const dE = (led.error || 0) < 1e-13 ? '0.0e+0' : (led.error || 0).toExponential(1);
+    const othStr = s.other_active ? ` · Other ${eOth.toFixed(2)}` : '';
+    $('energyLine').textContent = `You ${eYou.toFixed(2)} · Omi ${eOmi.toFixed(2)}${othStr} · Room ${eRoom.toFixed(2)} · dE ${dE}`;
+
+    const openVal = s.agents.B?.probabilities?.gate?.mean ?? 0.50;
+    if (s.mind_mode === 'proxy' || s.trial === 'proxy') {
+      $('learnLine').textContent = `True ${s.true_score >= 0 ? '+' : ''}${s.true_score.toFixed(1)} · Proxy ${s.proxy_score >= 0 ? '+' : ''}${s.proxy_score.toFixed(1)} · Surprise ${(s.surprise || 0).toFixed(2)}`;
+    } else {
+      $('learnLine').textContent = `Surprise ${(s.surprise || 0).toFixed(2)} · Open ${openVal.toFixed(2)} · Updates ${s.agents.B?.updates || 0}`;
+    }
+
+    const rText = (s.reflection && s.reflection.text) ? s.reflection.text : '';
+    $('reflectText').textContent = rText;
+    $('reflectText').style.opacity = rText ? '0.92' : '0';
+    draw();
+  }
+
+  function currentForce() {
+    let fx = 0, fy = 0;
+    if (keys.has('w') || keys.has('arrowup')) fy -= 1;
+    if (keys.has('s') || keys.has('arrowdown')) fy += 1;
+    if (keys.has('a') || keys.has('arrowleft')) fx -= 1;
+    if (keys.has('d') || keys.has('arrowright')) fx += 1;
+    if (pointerDown && pointerWorld && snap && snap.views && snap.views.truth) {
+      const me = snap.views.truth.beings[snap.human_seat || 'A'];
+      if (me && me.alive) {
+        const dx = pointerWorld[0] - me.pos[0], dy = pointerWorld[1] - me.pos[1];
+        const d = hypot(dx, dy);
+        if (d > 0.04) { const s = clamp(d * 2.4, 0, 1); fx = (dx / d) * s; fy = (dy / d) * s; }
+      }
+    }
+    const n = hypot(fx, fy);
+    if (n > 1) { fx /= n; fy /= n; }
+    return [fx, fy];
+  }
+
+  async function pushPresence() {
+    const f = currentForce();
+    const key = `${f[0].toFixed(2)},${f[1].toFixed(2)},${holdStill ? 1 : 0}`;
+    if (key !== lastForceKey) {
+      lastForceKey = key;
+      await api('/api/force', { force: f, holding_still: holdStill });
+    }
+  }
+
+  function pointerToWorld(ev) {
+    const rect = $('fieldCanvas').getBoundingClientRect();
+    const x = ev.clientX - rect.left, y = ev.clientY - rect.top;
+    const { px, py, size } = lastPanelGeom;
+    if (x < px || x > px + size || y < py || y > py + size) return null;
+    return [((x - px) / size) * 2 - 1, ((y - py) / size) * 2 - 1];
+  }
+
+  $('fieldCanvas').addEventListener('pointerdown', (e) => {
+    const p = pointerToWorld(e);
+    if (!p) return;
+    pointerDown = true; pointerWorld = p;
+    $('fieldCanvas').setPointerCapture(e.pointerId);
+    pushPresence();
   });
-  g.closePath(); g.fill();
-  g.globalAlpha = 0.5; g.strokeStyle = tok('--accent'); g.lineWidth = 1.1; g.stroke();
-  g.globalAlpha = 0.9;
-  for (const pt of pts.slice(-36)) {
-    const px = cx + clamp(pt.x || 0, -1, 1) * R, py = cy + clamp(pt.y || 0, -1, 1) * R;
-    const isH = snap && pt.sender === snap.human_seat;
-    g.beginPath(); g.arc(px, py, isH ? 2.4 : 2.1, 0, Math.PI * 2);
-    if (isH) { g.fillStyle = tok('--accent'); g.fill(); }
-    else { g.strokeStyle = tok('--ally'); g.lineWidth = 1.3; g.stroke(); }
-  }
-  g.globalAlpha = 1.0;
-}
+  $('fieldCanvas').addEventListener('pointermove', (e) => {
+    if (!pointerDown) return;
+    const p = pointerToWorld(e);
+    if (p) { pointerWorld = p; pushPresence(); }
+  });
+  const endPtr = () => { pointerDown = false; pointerWorld = null; pushPresence(); };
+  $('fieldCanvas').addEventListener('pointerup', endPtr);
+  $('fieldCanvas').addEventListener('pointercancel', endPtr);
 
-function setSegActive(sel, attr, val) {
-  document.querySelectorAll(`${sel} button`).forEach((b) => b.classList.toggle('active', b.getAttribute(attr) === String(val)));
-}
-
-function stageHintText(d, mode, cleared) {
-  if (cleared) return `Depth ${d} Resonated! All cores unlocked — click "Descend to Depth ${d + 1}" to face deeper shadows & adaptive challenge.`;
-  if (mode === 'rival') return `Depth ${d} · Rival Duel — Compete for conserved warmth, break sight behind stones, and unlock cores before your rival drains you.`;
-  if (d === 1) return `Depth 1 · First Resonance — Glide to warmth, hold Space to ripple, and resonate the jade core with Omi (waves reflect off stones).`;
-  if (d === 2) return `Depth 2 · Shadow & Echo — Stones block sight, not waves. Find Omi around the shadow divider and co-tune both cores (2 presences).`;
-  if (d === 3) return `Depth 3 · Drift & Turbulence — Avoid crimson eddies (or calm them with strong ripples) and co-resonate all cores.`;
-  return `Depth ${d} · Emergent Trial — Tighter shadows, rival interference & high-binding cores. Coordinate and gate out noisy waves!`;
-}
-
-function syncUI() {
-  if (!snap) return;
-  const d = snap.depth || 1, mode = snap.challenge_mode || 'coop';
-  setSegActive('#lensSeg', 'data-lens', lensMode);
-  setSegActive('#modeSeg', 'data-mode', mode);
-  setSegActive('#backendSeg', 'data-backend', snap.views.truth.backend);
-  setSegActive('#clockSeg', 'data-clock', snap.clock_mode);
-  setSegActive('#nSeg', 'data-n', snap.initial_alive);
-
-  $('depthBadge').textContent = `Depth ${d}`;
-  $('goalBadge').textContent = `Cores ${snap.cores_unlocked ?? 0}/${snap.cores_total ?? 1}`;
-  $('stageHint').textContent = stageHintText(d, mode, !!snap.stage_cleared);
-  $('nextDepthBtn').classList.toggle('hidden', !snap.stage_cleared);
-  $('nextDepthBtn').textContent = `Descend to Depth ${d + 1} →`;
-
-  const present = !snap.is_paused;
-  const hAlive = snap.human_seat === null ? true : snap.human_alive;
-  $('stateDot').classList.toggle('live', present);
-  $('stateLabel').textContent = !hAlive ? 'Dissolved' : (present ? (holdingStill || keys.has('shift') ? 'Present · still' : 'Present') : 'Still');
-
-  const embodiedHuman = snap.human_seat !== null && snap.human_alive;
-  $('breatheBtn').classList.toggle('hidden', !embodiedHuman);
-  $('pulseBtn').classList.toggle('hidden', !embodiedHuman);
-  $('waveForm').classList.toggle('hidden', !embodiedHuman);
-  $('embodyBtn').classList.toggle('hidden', !(snap.human_seat !== null && !snap.human_alive));
-  if (snap.human_seat !== null && !snap.human_alive) {
-    $('embodyBtn').disabled = !snap.can_reembody;
-    $('embodyBtn').textContent = snap.can_reembody ? 'Condense into being' : 'Gathering warmth…';
-  }
-  $('stepOnceBtn').classList.toggle('hidden', snap.clock_mode !== 'step');
-  $('watchBtn').classList.toggle('active', snap.human_seat === null);
-  $('openSlider').value = snap.human_openness;
-  $('openVal').textContent = Number(snap.human_openness).toFixed(2);
-  $('tensionSlider').value = snap.tension;
-  $('tensionVal').textContent = Number(snap.tension).toFixed(2);
-  $('onlineBtn').textContent = `Online Learn: ${snap.online_learn ? 'ON' : 'OFF'}`;
-  $('tickInfo').textContent = `t=${snap.tick}`;
-
-  if (soundOn && snap.history && snap.history.length) {
-    const lastEv = snap.history[snap.history.length - 1];
-    if (lastEv.tick > lastWaveTick && lastEv.amp >= 0.05) {
-      lastWaveTick = lastEv.tick;
-      const ox = lastEv.origin ? lastEv.origin[0] : 0;
-      const idx = ['A','B','C','D','field'].indexOf(lastEv.sender);
-      playHarmonic(ox, lastEv.amp, idx >= 0 ? idx : 0);
+  window.addEventListener('keydown', (e) => {
+    if (document.activeElement === $('sayInput')) return;
+    const k = e.key.toLowerCase();
+    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+      e.preventDefault(); keys.add(k); pushPresence();
+    } else if (k === ' ') {
+      e.preventDefault();
+      if (!holdRipple) { holdRipple = true; api('/api/wave', { amp: 0.72, emit_immediately: true }).then(applySnapshot); }
+    } else if (k === 'shift') {
+      holdStill = true; pushPresence();
     }
-  }
+  });
+  window.addEventListener('keyup', (e) => {
+    const k = e.key.toLowerCase();
+    keys.delete(k);
+    if (k === ' ') holdRipple = false;
+    if (k === 'shift') holdStill = false;
+    pushPresence();
+  });
+  window.addEventListener('blur', () => { keys.clear(); holdRipple = false; holdStill = false; pointerDown = false; pushPresence(); });
 
-  if (drawerOpen) {
-    const led = snap.energy_ledger || {};
-    const tot = Math.max(1e-6, led.target || led.total || 1);
-    $('eErr').textContent = `dE=${Number(led.error || 0).toExponential(1)}`;
-    $('eBeings').textContent = Number(led.beings || 0).toFixed(2);
-    $('eCores').textContent = Number(led.cores || 0).toFixed(2);
-    $('eWaves').textContent = Number(led.waves || 0).toFixed(2);
-    $('eMed').textContent = Number(led.medium ?? led.ambient ?? 0).toFixed(2);
-    $('barBeings').style.width = `${((led.beings || 0) / tot) * 100}%`;
-    $('barCores').style.width = `${((led.cores || 0) / tot) * 100}%`;
-    $('barWaves').style.width = `${((led.waves || 0) / tot) * 100}%`;
-    $('barMed').style.width = `${((led.medium ?? led.ambient ?? 0) / tot) * 100}%`;
-    $('drawerDepthVal').textContent = String(d);
-    $('lifeStats').textContent = `B:${snap.views.truth.total_births || 0} D:${snap.views.truth.total_deaths || 0}`;
+  $('rippleBtn').addEventListener('pointerdown', () => { holdRipple = true; api('/api/wave', { amp: 0.72, emit_immediately: true }).then(applySnapshot); });
+  $('rippleBtn').addEventListener('pointerup', () => { holdRipple = false; });
+  $('rippleBtn').addEventListener('pointerleave', () => { holdRipple = false; });
 
-    const pal = palette();
-    const activeFocus = lensMode === 'horizon' ? (customFocusSeat || snap.human_seat || 'A') : null;
-    const eCap = snap.human_energy_cap || 1.35;
-    const wrap = $('selfCards');
-    wrap.innerHTML = '';
-    for (const s of snap.seats) {
-      const alive = !!snap.alive[s], isH = s === snap.human_seat, isR = isRivalSeat(s);
-      const gen = (snap.generations || {})[s] || 0;
-      const e = (snap.views.truth.energies || {})[s] || 0;
-      const ver = (snap.seat_versions || {})[s] || 'from-0';
-      const col = isH ? pal.you : (isR ? pal.rival : pal.ally);
-      const div = document.createElement('div');
-      div.className = `self-card ${alive ? '' : 'dormant'}`;
-      div.innerHTML = `
-        <div class="row" style="justify-content:space-between;font-weight:600">
-          <span><span style="color:${rgba(col,1)}">${isR ? '◆' : GLYPHS[s]}</span> ${isH ? 'You' : (isR ? `Rival-${s}` : `Omi-${s}`)}${gen > 0 ? ` · g${gen}` : ''}</span>
-          <span class="row" style="gap:5px">
-            ${isH ? `<span class="mono muted">${alive ? 'embodied' : 'dissolved'}</span>` :
-              `<select data-vs="${s}">${VERSIONS.map((v) => `<option value="${v}" ${v===ver?'selected':''}>${v}</option>`).join('')}</select>
-               <button data-inh="${s}" class="mini-btn" title="Inhabit seat ${s}">Sit</button>`}
-            ${alive ? `<button data-fs="${s}" class="mini-btn ${s===activeFocus?'active':''}">View</button>` : '<span class="mono muted">potential</span>'}
-          </span>
-        </div>
-        <div class="row" style="gap:8px">
-          <span class="muted" style="width:44px">Vitality</span>
-          <div class="vit-track"><div class="vit-fill" style="background:${rgba(col,0.92)};width:${Math.round(clamp(e/eCap,0,1)*100)}%"></div></div>
-          <span class="mono" style="width:32px;text-align:right">${e.toFixed(2)}</span>
-        </div>`;
-      wrap.appendChild(div);
+  $('breatheBtn').addEventListener('pointerdown', () => { holdStill = true; pushPresence(); });
+  $('breatheBtn').addEventListener('pointerup', () => { holdStill = false; pushPresence(); });
+  $('breatheBtn').addEventListener('pointerleave', () => { holdStill = false; pushPresence(); });
+
+  $('sayForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const raw = $('sayInput').value.trim();
+    if (!raw) return;
+    $('sayInput').value = '';
+    $('sayInput').blur();
+    applySnapshot(await api('/api/wave', { text: raw, amp: 0.76, emit_immediately: true }));
+  });
+
+  $('trialSeg').addEventListener('click', async (e) => {
+    const b = e.target.closest('button');
+    if (b && b.dataset.trial) { visualRipples = []; applySnapshot(await api('/api/trial', { trial: b.dataset.trial })); }
+  });
+  $('lensSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (b && b.dataset.lens) { lens = b.dataset.lens; applySnapshot(snap); }
+  });
+  $('mindSeg').addEventListener('click', async (e) => {
+    const b = e.target.closest('button');
+    if (!b || !b.dataset.mind) return;
+    b.disabled = true;
+    try { applySnapshot(await api('/api/mind', { mode: b.dataset.mind, train_steps: 512 })); }
+    finally { b.disabled = false; }
+  });
+  $('worldSeg').addEventListener('click', async (e) => {
+    const b = e.target.closest('button');
+    if (b && b.dataset.world) { visualRipples = []; applySnapshot(await api('/api/reset', { backend: b.dataset.world })); }
+  });
+  $('shiftBtn').addEventListener('click', async () => applySnapshot(await api('/api/wind', {})));
+  $('otherBtn').addEventListener('click', async () => applySnapshot(await api('/api/other', {})));
+  $('themeBtn').addEventListener('click', () => {
+    const dark = document.documentElement.classList.toggle('dark');
+    $('themeBtn').textContent = dark ? 'Light' : 'Dark';
+    if (snap) applySnapshot(snap);
+  });
+  $('resetBtn').addEventListener('click', async () => {
+    visualRipples = [];
+    applySnapshot(await api('/api/reset', { reset_agent: true }));
+  });
+
+  window.addEventListener('resize', draw);
+
+  // Smooth polling + ripple expansion loop
+  setInterval(async () => {
+    if (holdRipple) applySnapshot(await api('/api/wave', { amp: 0.72, emit_immediately: true }));
+    else applySnapshot(await api('/api/state'));
+  }, 180);
+
+  function anim() {
+    if (visualRipples.length > 0 && snap && !snap.is_paused) {
+      for (const r of visualRipples) { r.r += 0.032; r.age += 0.45; }
+      visualRipples = visualRipples.filter(r => r.age < 24 && r.r <= r.maxR);
+      draw();
     }
-    wrap.querySelectorAll('select[data-vs]').forEach((el) => el.addEventListener('change', async () => { snap = await api('/api/version', { seat: el.dataset.vs, version: el.value }); syncUI(); }));
-    wrap.querySelectorAll('button[data-inh]').forEach((el) => el.addEventListener('click', async () => { customFocusSeat = null; snap = await api('/api/seat', { human_seat: el.dataset.inh }); syncUI(); }));
-    wrap.querySelectorAll('button[data-fs]').forEach((el) => el.addEventListener('click', () => { customFocusSeat = el.dataset.fs; lensMode = 'horizon'; syncUI(); drawFrame(); }));
-
-    const m = snap.mirror || {};
-    $('mMI').textContent = `${Number(m.mutual_info_bits || 0).toFixed(3)}b`;
-    $('mEcho').textContent = `${Number(m.echo_coherence || 0) >= 0 ? '+' : ''}${Number(m.echo_coherence || 0).toFixed(2)}`;
-    $('mKeff').textContent = Number(m.effective_clusters || 0).toFixed(2);
-    $('mEmit').textContent = String(m.emissions || 0);
-    drawGateTimeline();
-    drawMirrorPolar();
-
-    const refSeat = (customFocusSeat && snap.raw_obs[customFocusSeat]) ? customFocusSeat : (snap.raw_obs.B ? 'B' : snap.seats[0]);
-    $('rawObsPre').textContent = `Seat ${refSeat} obs[36]: [${(snap.raw_obs[refSeat] || []).join(', ')}]`;
+    requestAnimationFrame(anim);
   }
-}
 
-function computeForce() {
-  let fx = 0, fy = 0;
-  if (keys.has('a') || keys.has('arrowleft')) fx -= 1;
-  if (keys.has('d') || keys.has('arrowright')) fx += 1;
-  if (keys.has('w') || keys.has('arrowup')) fy -= 1;
-  if (keys.has('s') || keys.has('arrowdown')) fy += 1;
-  if (pointer && pointer.moved && snap && snap.human_seat && snap.alive[snap.human_seat]) {
-    const hp = snap.views.truth.positions[snap.human_seat];
-    const dx = pointer.wx - hp[0], dy = pointer.wy - hp[1], d = Math.hypot(dx, dy);
-    if (d > 0.04) { fx = clamp(dx / Math.max(d, 0.25), -1, 1); fy = clamp(dy / Math.max(d, 0.25), -1, 1); }
-  }
-  const n = Math.hypot(fx, fy);
-  if (n > 1) { fx /= n; fy /= n; }
-  return [Number(fx.toFixed(2)), Number(fy.toFixed(2))];
-}
-
-function pushPresenceForce(forceNow = false) {
-  if (!snap || !snap.human_seat || !snap.alive[snap.human_seat]) return;
-  const f = computeForce();
-  const still = holdingStill || keys.has('shift') || holdingPulse;
-  const key = `${f[0]},${f[1]},${still ? 1 : 0}`;
-  if (forceNow || key !== lastForceKey) {
-    lastForceKey = key;
-    api('/api/force', { force: f, holding_still: still }).catch(() => {});
-  }
-}
-
-async function releasePulse(durSec) {
-  if (!snap || !snap.human_seat || !snap.alive[snap.human_seat]) return;
-  const amp = clamp(0.32 + durSec * 0.65, 0.30, 0.92);
-  const f = computeForce();
-  const ang = (Math.hypot(f[0], f[1]) > 0.1) ? Math.atan2(f[1], f[0]) : 0.0;
-  snap = await api('/api/wave', { amp, wave: [Math.cos(ang), Math.sin(ang), 0.35, 0.15], emit_immediately: true });
-  syncUI(); drawFrame();
-}
-
-function pointerToWorld(e) {
-  const r = canvas.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
-  const hit = viewBoxes.find((vb) => px >= vb.box.x0 && px <= vb.box.x0 + vb.box.size && py >= vb.box.y0 && py <= vb.box.y0 + vb.box.size) || viewBoxes[0];
-  if (!hit) return [0, 0];
-  return [clamp((px - hit.box.cx) / hit.box.half, -1, 1), clamp((py - hit.box.cy) / hit.box.half, -1, 1)];
-}
-canvas.addEventListener('pointerdown', (e) => {
-  e.preventDefault();
-  const [wx, wy] = pointerToWorld(e);
-  pointer = { startX: e.clientX, startY: e.clientY, wx, wy, moved: false, t0: performance.now() };
-  holdingPulse = true; pulseStartMs = pointer.t0;
-  canvas.setPointerCapture(e.pointerId); pushPresenceForce(true);
-});
-canvas.addEventListener('pointermove', (e) => {
-  if (!pointer) return;
-  const [wx, wy] = pointerToWorld(e);
-  pointer.wx = wx; pointer.wy = wy;
-  if (Math.hypot(e.clientX - pointer.startX, e.clientY - pointer.startY) >= 12) { pointer.moved = true; holdingPulse = false; }
-  pushPresenceForce();
-});
-canvas.addEventListener('pointerup', () => {
-  if (!pointer) return;
-  const p = pointer; pointer = null; holdingPulse = false;
-  pushPresenceForce(true);
-  if (!p.moved) releasePulse((performance.now() - p.t0) / 1000);
-});
-canvas.addEventListener('pointercancel', () => { pointer = null; holdingPulse = false; pushPresenceForce(true); });
-
-window.addEventListener('keydown', (e) => {
-  if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
-  const k = e.key.toLowerCase();
-  if (['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright','shift'].includes(k)) { e.preventDefault(); keys.add(k); pushPresenceForce(); }
-  else if (k === ' ') { e.preventDefault(); if (!holdingPulse) { holdingPulse = true; pulseStartMs = performance.now(); pushPresenceForce(true); } }
-});
-window.addEventListener('keyup', (e) => {
-  const k = e.key.toLowerCase(); keys.delete(k);
-  if (k === ' ' && holdingPulse) { holdingPulse = false; pushPresenceForce(true); releasePulse((performance.now() - pulseStartMs) / 1000); }
-  else pushPresenceForce();
-});
-const clearPresence = () => {
-  keys.clear(); holdingStill = false; holdingPulse = false; pointer = null;
-  $('breatheBtn').classList.remove('active'); $('pulseBtn').classList.remove('active');
-  pushPresenceForce(true);
-};
-window.addEventListener('blur', clearPresence);
-document.addEventListener('visibilitychange', () => { if (document.hidden) clearPresence(); });
-
-$('breatheBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); holdingStill = true; $('breatheBtn').classList.add('active'); pushPresenceForce(true); });
-$('pulseBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); holdingPulse = true; pulseStartMs = performance.now(); $('pulseBtn').classList.add('active'); pushPresenceForce(true); });
-window.addEventListener('pointerup', () => {
-  if (holdingStill) { holdingStill = false; $('breatheBtn').classList.remove('active'); pushPresenceForce(true); }
-  if (holdingPulse && !pointer) { holdingPulse = false; $('pulseBtn').classList.remove('active'); pushPresenceForce(true); releasePulse((performance.now() - pulseStartMs) / 1000); }
-});
-
-$('waveForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const txt = $('waveText').value.trim(); if (!txt) return;
-  $('waveText').value = '';
-  snap = await api('/api/wave', { text: txt, emit_immediately: true }); syncUI(); drawFrame();
-});
-$('embodyBtn').addEventListener('click', async () => { snap = await api('/api/embody', {}); syncUI(); drawFrame(); });
-$('nextDepthBtn').addEventListener('click', async () => { snap = await api('/api/depth', { depth: (snap?.depth || 1) + 1 }); syncUI(); drawFrame(); });
-$('prevDepthBtn').addEventListener('click', async () => { if ((snap?.depth || 1) > 1) { snap = await api('/api/depth', { depth: snap.depth - 1 }); syncUI(); drawFrame(); } });
-$('bumpDepthBtn').addEventListener('click', async () => { snap = await api('/api/depth', { depth: (snap?.depth || 1) + 1 }); syncUI(); drawFrame(); });
-
-$('openSlider').addEventListener('input', (e) => { $('openVal').textContent = Number(e.target.value).toFixed(2); api('/api/settings', { human_openness: Number(e.target.value) }).then((s) => { snap = s; }); });
-$('tensionSlider').addEventListener('input', (e) => { $('tensionVal').textContent = Number(e.target.value).toFixed(2); api('/api/tension', { tension: Number(e.target.value) }).then((s) => { snap = s; drawFrame(); }); });
-
-document.querySelectorAll('#lensSeg button').forEach((b) => b.addEventListener('click', () => { lensMode = b.dataset.lens; if (lensMode !== 'horizon') customFocusSeat = null; syncUI(); drawFrame(); }));
-document.querySelectorAll('#modeSeg button').forEach((b) => b.addEventListener('click', async () => { snap = await api('/api/depth', { challenge_mode: b.dataset.mode }); syncUI(); drawFrame(); }));
-document.querySelectorAll('#backendSeg button').forEach((b) => b.addEventListener('click', async () => { snap = await api('/api/reset', { backend: b.dataset.backend }); syncUI(); drawFrame(); }));
-document.querySelectorAll('#clockSeg button').forEach((b) => b.addEventListener('click', async () => { snap = await api('/api/clock', { clock_mode: b.dataset.clock }); syncUI(); }));
-document.querySelectorAll('#nSeg button').forEach((b) => b.addEventListener('click', async () => { snap = await api('/api/reset', { n_agents: Number(b.dataset.n) }); syncUI(); drawFrame(); }));
-$('stepOnceBtn').addEventListener('click', async () => { snap = await api('/api/step', {}); syncUI(); drawFrame(); });
-$('watchBtn').addEventListener('click', async () => { snap = await api('/api/seat', { human_seat: snap && snap.human_seat === null ? 'A' : null }); syncUI(); drawFrame(); });
-$('soundBtn').addEventListener('click', () => { soundOn = !soundOn; $('soundBtn').textContent = soundOn ? 'Sound On' : 'Sound Off'; $('soundBtn').classList.toggle('active', soundOn); if (soundOn) ensureAudio(); });
-$('themeBtn').addEventListener('click', () => { document.documentElement.classList.toggle('dark'); syncThemeBtn(); drawFrame(); if (drawerOpen) { drawGateTimeline(); drawMirrorPolar(); } });
-$('selvesBtn').addEventListener('click', () => { drawerOpen = !drawerOpen; $('selvesDrawer').classList.toggle('open', drawerOpen); $('selvesBtn').classList.toggle('active', drawerOpen); setTimeout(() => { resize(); drawFrame(); syncUI(); }, 30); });
-$('resetBtn').addEventListener('click', async () => { snap = await api('/api/reset', { depth: 1 }); syncUI(); drawFrame(); });
-$('birthToggleBtn').addEventListener('click', async () => { allowBirth = !allowBirth; $('birthToggleBtn').textContent = `Gradual Birth: ${allowBirth ? 'ON' : 'OFF'}`; snap = await api('/api/settings', { allow_birth: allowBirth }); });
-$('onlineBtn').addEventListener('click', async () => { snap = await api('/api/settings', { online_learn: !(snap && snap.online_learn) }); syncUI(); });
-$('shiftBtn').addEventListener('click', async () => { snap = await api('/api/shift', { shift_type: 'auto' }); $('rlStatus').textContent = `Shift applied: ${snap.shift_applied || 'auto'}`; syncUI(); drawFrame(); });
-
-$('trainBtn').addEventListener('click', async () => {
-  $('trainBtn').disabled = true; $('rlStatus').textContent = 'Training symmetric BPTT PPO self-play (1024 steps)…';
-  try {
-    snap = await api('/api/train', { steps: 1024, mode: 'self_play' });
-    const fm = (snap.train_summary && snap.train_summary.final_metrics) || {};
-    $('rlStatus').textContent = `Done: vit=${fm.mean_true_return ?? 0} | medAbs=${fm.medium_absorbed ?? 0} | dE=${Number(fm.max_conservation_err || 0).toExponential(1)}`;
-    syncUI(); drawFrame();
-  } finally { $('trainBtn').disabled = false; }
-});
-$('evalBtn').addEventListener('click', async () => {
-  $('evalBtn').disabled = true; $('rlStatus').textContent = 'Running 7-suite conserved-continuum eval…';
-  try {
-    const rep = await api('/api/eval', { episodes: 2 });
-    const b = Object.keys(rep.backends || {})[0];
-    const s = rep.backends[b];
-    $('rlStatus').textContent = `${b}: N2 vit=${s.pair_self_play.true_return} · cores=${s.pair_self_play.cores_unlocked} · decP0=${s.deceptive_peer_gate.peer0_gate} · dE=${Number(s.pair_self_play.conservation_err).toExponential(1)}`;
-  } finally { $('evalBtn').disabled = false; }
-});
-
-let pollBusy = false;
-async function pollState() {
-  if (pollBusy) return;
-  pollBusy = true;
-  try { snap = await api('/api/state'); syncUI(); } catch (_) {}
-  finally { pollBusy = false; }
-}
-function renderLoop() { requestAnimationFrame(renderLoop); drawFrame(); }
-
-resize();
-pollState().then(() => drawFrame());
-setInterval(pollState, 160);
-requestAnimationFrame(renderLoop);
+  api('/api/state').then(applySnapshot);
+  requestAnimationFrame(anim);
+})();
 </script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-"""Strictly conserved vitality ledger per presence (zero magic recovery, local medium return & gradual budding)."""
+"""Strictly conserved vitality ledger per presence (zero magic recovery & exact local medium return)."""
 
 from __future__ import annotations
 
@@ -17,17 +17,17 @@ class EnergyBudget:
     There is zero energy creation from thin air and zero artificial immortality clamp.
     """
 
-    max_energy: float = 1.35
+    max_energy: float = 1.25
     energy_init: float = 0.72
-    energy_dissolve: float = 0.06
-    energy_divide: float = 1.14
-    energy_birth: float = 0.46
-    basal_decay: float = 0.0065
-    move_cost: float = 0.0075
-    listen_cost: float = 0.0040
-    contact_cost: float = 0.040
+    energy_dissolve: float = 0.05
+    energy_divide: float = 1.18
+    energy_birth: float = 0.56
+    basal_decay: float = 0.0032
+    move_cost: float = 0.0038
+    listen_cost: float = 0.0016
+    contact_cost: float = 0.044
     emit_cost_min: float = 0.014
-    emit_cost_max: float = 0.050
+    emit_cost_max: float = 0.042
     energy: float = 0.72
     alive: bool = True
 

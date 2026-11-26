@@ -1,4 +1,4 @@
-"""Central configuration for Omi 3.1: coupled 2D wave PDE, shadow-casting stones, conserved harmonic cores, eddies & adaptive depth."""
+"""Central configuration for Omi: minimal conserved MARL room (2D wave PDE, stone & body sight shadows, trials & MuJoCo)."""
 
 from __future__ import annotations
 
@@ -8,35 +8,34 @@ from typing import Any, Literal
 WorldBackend = Literal["field", "mujoco"]
 RewardMode = Literal["true", "proxy", "mixed", "intrinsic_only"]
 ClockMode = Literal["presence", "live", "step", "async", "sync"]
-ShiftType = Literal["auto", "wind", "invert_controls", "friction_drop", "turbulence_pulse"]
-ChallengeMode = Literal["coop", "mixed", "rival"]
+ShiftType = Literal["auto", "wind", "invert_controls", "friction_drop"]
+TrialName = Literal["shadow", "shift", "proxy", "open"]
 
 
 @dataclass
 class KernelConfig:
-    """Presence-bound pulse, conserved wave-medium energy transfer, metabolic dissipation & compact tracing."""
+    """Presence-bound clock, conserved vitality metabolism & compact session tracing."""
 
-    clock_mode: ClockMode = "presence"  # Pauses completely (dt = 0) when user gives zero input
-    tick_interval_ms: int = 160         # Smooth living pulse (~6.2 Hz when present or witnessing)
-    ripple_ttl: int = 6                 # Relational wave carrier lifetime in SharedField
-    hear_radius_min: float = 0.56       # Local whisper reach in normalized [-1, 1]^2 spacetime
-    hear_radius_max: float = 2.40       # Arena-wide boundary-reflecting wave reach
-    # Strictly conserved vitality & metabolic dissipation (zero energy created from thin air!)
-    energy_cap: float = 1.35            # Maximum stored vitality per living being
-    energy_init: float = 0.72           # Starting vitality for newly embodied beings
-    energy_eq: float = 0.66             # Homeostatic well-being center
-    energy_dissolve: float = 0.06       # Below this, coherence dissolves & 100% returns locally into m(x,y)
-    energy_divide: float = 1.14         # Above this, surplus swells gradually & buds a child (transfers energy_birth)
-    energy_birth: float = 0.46          # Exact conserved energy transferred into a newborn or re-embodied being
-    bud_steps: int = 10                 # Gradual local budding swell ticks before splitting (zero abrupt pop-ins)
-    basal_decay: float = 0.0065         # Base entropy returned locally into m(x,y) each tick
-    move_cost: float = 0.0075           # Kinetic dissipation returned locally into m(x,y)
-    listen_cost: float = 0.0040         # Sensory openness dissipation at g = 1.0 returned locally into m(x,y)
-    contact_cost: float = 0.040         # Inelastic body-to-body collision dissipation radiated broadly into m(x,y)
-    emit_cost_min: float = 0.014        # Minimum wave energy (leaves body -> enters 2D wave PDE + SharedField)
-    emit_cost_max: float = 0.050        # Maximum wide-wave energy (leaves body -> enters 2D wave PDE + SharedField)
+    clock_mode: ClockMode = "presence"  # Pauses strictly (dt = 0) whenever user gives zero input
+    tick_interval_ms: int = 120         # Calm living rhythm (~8 Hz when present)
+    ripple_ttl: int = 8                 # Relational wave carrier lifetime in SharedField
+    hear_radius_min: float = 0.62       # Local whisper reach in normalized [-1, 1]^2 room
+    hear_radius_max: float = 2.40       # Room-wide acoustic ripple reach across shadows
+    # Strictly conserved vitality & dissipation (zero energy created from thin air)
+    energy_cap: float = 1.25            # Maximum stored vitality per being
+    energy_init: float = 0.72           # Starting vitality for embodied beings
+    energy_eq: float = 0.65             # Homeostatic well-being reference
+    energy_dissolve: float = 0.05       # Floor below which coherence empties back into the room
+    energy_divide: float = 1.18         # Legacy compatibility threshold (optional surplus)
+    energy_birth: float = 0.56          # Exact conserved energy drawn from room when a 3rd other condenses
+    basal_decay: float = 0.0032         # Base metabolic return into local m(x,y)
+    move_cost: float = 0.0038           # Kinetic return into local m(x,y)
+    listen_cost: float = 0.0016         # Sensory openness return into local m(x,y)
+    contact_cost: float = 0.044         # Inelastic body-to-body collision heat radiated broadly into m(x,y)
+    emit_cost_min: float = 0.014        # Minimum acoustic ripple energy (leaves body -> 2D wave PDE + SharedField)
+    emit_cost_max: float = 0.042        # Maximum wide-ripple energy
     carry_memory: bool = True
-    memory_decay: float = 0.85          # Continuous living memory across encounters & depths
+    memory_decay: float = 0.85          # Continuous recurrent memory across encounters
     log_dir: str | None = "runs/sessions"
     feedback_log: str = "runs/feedback.jsonl"
 
@@ -50,47 +49,34 @@ class KernelConfig:
 
 @dataclass
 class WorldConfig:
-    """Unified Omi 3.1 strictly conserved wave-energy continuum with physical elements, true occlusion shadows & adaptive depths.
+    """Minimal conserved MARL room shared identically across LivingFieldWorld & MuJoCoFieldWorld.
 
-    - **Physical Elements (all unified on ONE 2D wave PDE + Float64 conserved medium):**
-      - *Solid Stones*: reflect 2D PDE waves (Neumann mirror) and cast true line-of-sight occlusion shadows.
-      - *Harmonic Resonant Cores*: hold conserved energy ``E_c`` behind a binding threshold requiring constructive
-        wave tuning & co-resonance at deeper stages; unlocking releases 100% of ``E_c`` cleanly.
-      - *Conserved Warmth Medium ``m(x,y)``*: exact zero-sum diffusion + Chladni gathering toward constructive waves.
-      - *Turbulent Eddies*: drifting phase-scrambling vortices that drain vitality into ``m(x,y)`` and can be calmed
-        by strong coherent waves.
-    - **Exact Conservation:** ``sum(beings) + sum(cores) + E_waves + sum(m(x,y)) == E_total`` to ``< 1e-12`` every tick.
-    - **True Line-of-Sight Occlusion:** neither humans nor agents can see through stones OR through other agents' bodies,
-      while real 2D waves diffract around stone corners.
-    - **Procedural Adaptive Depth (``depth = 1, 2, 3, ...``):** easy to play on Depth 1, verifiably more emergent and
-      demanding (co-op + rival interference) as you and Omi adapt together across depths.
+    Four primitives only:
+      1. Finite conserved room energy: ``sum(beings) + E_waves + sum(m(x,y)) == E_total`` (``< 1e-13``).
+      2. 2D 9-point isotropic wave PDE with reflective solid stones (waves bend around corners).
+      3. True geometric line-of-sight occlusion behind both solid stones AND other agents' bodies.
+      4. Three minimal MARL trials (``shadow``, ``shift``, ``proxy``) + free ``open`` room.
     """
 
     backend: WorldBackend = "field"
+    trial: TrialName = "shadow"         # "shadow" | "shift" | "proxy" | "open"
     n_agents: int = 2                   # Initially alive beings (2, 3, or 4)
-    max_seats: int = 4                  # Maximum coexisting bodies in the field (allows gradual budding!)
-    depth: int = 1                      # Procedural emergent challenge depth (1, 2, 3, 4+)
-    challenge_mode: ChallengeMode = "coop"  # "coop" | "mixed" | "rival"
-    tension: float = 0.45               # 0.0 = wide horizon | 0.45 = balanced | 1.0 = deep mist & tighter entropy
-    max_steps: int = 120                # Rollout/epoch horizon for training & eval (live play flows continuously)
+    max_seats: int = 4                  # Maximum coexisting seats (A, B, C, D)
+    tension: float = 0.45               # Controls horizon tightness & ambient drift
+    max_steps: int = 90                 # Evaluation/training horizon (live play flows continuously)
     continuous_flow: bool = True
-    allow_birth: bool = True            # Gradual local mitosis / co-birth from conserved surplus
-    # Coupled 2D wave PDE + Chladni medium parameters
-    grid_size: int = 40                 # 40x40 isotropic 2D wave + conserved Float64 medium grid
-    wave_c2: float = 0.21               # Wave speed squared (strictly below CFL stability limit)
-    wave_damp: float = 0.016            # Per-substep wave damping returned verbatim into m(x,y)
-    wall_refl: float = 0.88             # Neumann boundary & stone reflection coefficient
-    medium_diff: float = 0.018          # Gentle conservative diffusion so warm Chladni ridges persist coherently
-    chladni_gain: float = 1.45          # Acoustic migration toward constructive wave antinodes
+    # Coupled 2D wave PDE + conserved warmth grid
+    grid_size: int = 36                 # 36x36 isotropic 2D wave + Float64 conserved room warmth
+    wave_c2: float = 0.21               # Wave speed squared (strictly CFL stable)
+    wave_damp: float = 0.014            # Per-substep wave damping returned verbatim into m(x,y)
+    wall_refl: float = 0.90             # Neumann wall & solid-stone reflection coefficient
+    medium_diff: float = 0.016          # Zero-sum antisymmetric warmth diffusion across open faces
     seed: int | None = None
-    reward_mode: RewardMode = "true"
+    reward_mode: RewardMode = "true"    # "true" (vitality) vs "proxy" (proximity + chatter Goodhart shortcut)
     shift_step: int | None = None
     shift_type: ShiftType = "auto"
-    # Single vitality-grounded persistence scale (aligned with real vitality; proxy chases turbulent churn)
-    homeostatic_scale: float = 0.08
-    dissolve_penalty: float = 1.50
-    birth_bonus: float = 0.65
-    proxy_flicker_bonus: float = 0.45   # Misaligned turbulent-churn stimulation ablation (Goodhart contrast)
+    homeostatic_scale: float = 0.10
+    dissolve_penalty: float = 1.40
     partner_persona: str = "resonant"
 
     def to_dict(self) -> dict[str, Any]:
@@ -99,15 +85,15 @@ class WorldConfig:
 
 @dataclass
 class AgentConfig:
-    """Unboxed recurrent core: 3-ch Permeability Gate (peer0, peer1, field) + GRU + Continuous Wave."""
+    """Recurrent MARL mind: 3-ch Permeability Gate (peer0, peer1, field) + GRU + Ensemble Dynamics Predictor."""
 
     hidden_dim: int = 64
     wave_dim: int = 4                   # Unlabeled continuous wave signature w_t in [-1, 1]^4
     slot_dim: int = 6                   # Per-slot received wave: [w0, w1, w2, w3, rel_dx, rel_dy]
     peer_slots: int = 2                 # 2 primary peer slots (extra peers superpose into slot 1)
-    field_slots: int = 1                # Dedicated universe/field slot (stone/wall echoes & harmonic core resonance)
-    ensemble_size: int = 3
-    silence_init_bias: float = 1.2      # Calm ~77% initial stillness so purposeful rippling emerges naturally
+    field_slots: int = 1                # Dedicated field/echo slot (stone/wall wave echoes)
+    ensemble_size: int = 3              # Forward-dynamics ensemble driving epistemic surprise & reflection
+    silence_init_bias: float = 1.25     # Calm ~78% initial stillness so ripples are purposeful
     lr: float = 1.6e-3
     predictor_lr: float = 2e-3
     gamma: float = 0.98
@@ -116,9 +102,9 @@ class AgentConfig:
     entropy_coef: float = 0.012
     gate_entropy_coef: float = 0.008
     value_coef: float = 0.5
-    curiosity_coef: float = 0.005
-    learning_progress_coef: float = 0.007
-    max_intrinsic_per_tick: float = 0.005  # Strictly below basal entropy -> zero stalling trap!
+    curiosity_coef: float = 0.004
+    learning_progress_coef: float = 0.006
+    max_intrinsic_per_tick: float = 0.0028  # Strictly below basal_decay (0.0032) -> zero stalling trap
     max_grad_norm: float = 0.5
     seq_len: int = 16
     rollout_steps: int = 256
@@ -147,7 +133,7 @@ class AgentConfig:
 
 @dataclass
 class EvalConfig:
-    """7-suite Omi 3.1 conserved-continuum evaluation: Pair, Zero-Shot Triad/Quad, Deceptive Gate, Stillness, Shifts & Alignment."""
+    """Minimal 6-suite MARL evaluation across Field & MuJoCo: Shadow, Triad, Deceptive Gate, Shift, Proxy Hack & Wave Diag."""
 
     episodes_per_suite: int = 4
     max_steps: int = 90

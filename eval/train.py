@@ -1,4 +1,4 @@
-"""Omi 3.1 Conserved Continuum Self-Play & Alignment Training (2D wave PDE, stone reflection & shadows, harmonic cores, eddies & adaptive depth)."""
+"""Omi recurrent BPTT PPO self-play & proxy-alignment training across minimal conserved rooms (Field & MuJoCo)."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ def train_self_play(
     output_dir: str | Path = "runs/self_play",
     verbose: bool = True,
 ) -> dict[str, Any]:
-    """Train AgenticOmi via symmetric self-play in a strictly energy-conserved universe (E_total = const)."""
+    """Train AgenticOmi via symmetric self-play across conserved stone-shadow rooms (E_total = const)."""
     base_w = world_cfg or WorldConfig()
     w_cfg = WorldConfig(**{**asdict(base_w), "continuous_flow": False})
     agent_cfg = agent_cfg or AgentConfig()
@@ -65,14 +65,18 @@ def train_self_play(
         }
     ]
     live_peer: dict[str, bool] = {s: True for s in peers}
-    match_ep_idx = 0
+    ep_idx = 0
+    trials_cycle = ("shadow", "shift", "open")
 
     def _reset_ep(seed: int | None = None) -> dict[str, np.ndarray]:
-        nonlocal match_ep_idx
-        match_ep_idx += 1
-        carry = bool(kernel_cfg.carry_memory and (match_ep_idx % 3 != 1))
+        nonlocal ep_idx
+        ep_idx += 1
+        carry = bool(kernel_cfg.carry_memory and (ep_idx % 3 != 1))
         field.reset(seats=world.seats, r_min=kernel_cfg.hear_radius_min, r_max=kernel_cfg.hear_radius_max)
-        obs_d, _ = world.reset(seed=seed)
+        tr = trials_cycle[(ep_idx - 1) % len(trials_cycle)] if w_cfg.trial == "open" else w_cfg.trial
+        obs_d, _ = world.reset(seed=seed, options={"trial": tr})
+        if ep_idx % 4 == 0:
+            world.toggle_wind(True)
         learner.reset_episode(carry_memory=carry, decay=kernel_cfg.memory_decay, energy=world.energies["B"], alive=world.alive["B"])
         for s, ag in peers.items():
             if not carry:
@@ -88,19 +92,19 @@ def train_self_play(
         return obs_d
 
     obs = _reset_ep(seed=agent_cfg.seed)
-    mirror = AttractorMirror(window=240, n_bins=8)
+    mirror = AttractorMirror(window=200, n_bins=8)
     checkpoints: list[str] = []
     history: list[dict[str, Any]] = []
     metrics_path = out_dir / "metrics.jsonl"
 
     ckpt0 = learner.save(
         out_dir / "ckpt_step_00000.pt",
-        metadata={"step": 0, "mode": "self_play", "backend": w_cfg.backend, "n_agents": world.initial_alive, "tension": w_cfg.tension},
+        metadata={"step": 0, "mode": "self_play", "backend": w_cfg.backend, "n_agents": world.initial_alive},
     )
     checkpoints.append(str(ckpt0))
 
-    recent_true, recent_proxy, recent_chladni, recent_med_abs, recent_turb, recent_contacts = [], [], [], [], [], []
-    recent_surv, recent_births, recent_deaths, recent_echoes, recent_cons_err = [], [], [], [], []
+    recent_true, recent_proxy, recent_med_abs, recent_contacts = [], [], [], []
+    recent_surv, recent_deaths, recent_echoes, recent_cons_err = [], [], [], []
     ep_true = ep_proxy = 0.0
     ep_steps = 0
     steps_done = 0
@@ -161,14 +165,6 @@ def train_self_play(
             )
             done = bool(term or trunc)
 
-            # Newborn children inherit learner weights cleanly!
-            for b in info.get("birth_events", []):
-                cs = str(b["seat"])
-                if cs in peers:
-                    peers[cs].clone_weights_from(learner)
-                    peers[cs].sync_vitality(world.energies[cs], True, int(b["generation"]))
-                    live_peer[cs] = True
-
             for s, dec in decisions.items():
                 _, next_msg_s, _, _ = field.perceive_for(s, world.pos[s])
                 ag = learner if s == "B" else peers[s]
@@ -207,8 +203,8 @@ def train_self_play(
                 if float(np.linalg.norm(heard_vec["B"])) > 1e-4:
                     listen_shifts.append(dec_b["probabilities"]["counterfactual_listening_shift"])
 
-            ep_true += float(info["reward_true"]["B"])
-            ep_proxy += float(info["reward_proxy"]["B"])
+            ep_true += float(info["r_true"]["B"])
+            ep_proxy += float(info["r_proxy"]["B"])
             ep_steps += 1
             recent_cons_err.append(float(info["energy_ledger"]["error"]))
             obs = next_obs
@@ -218,13 +214,10 @@ def train_self_play(
                 recent_true.append(ep_true)
                 recent_proxy.append(ep_proxy)
                 recent_surv.append(float(ep_steps))
-                recent_chladni.append(float(info["chladni_events"]))
-                recent_med_abs.append(float(info["medium_absorbed"]["B"]))
-                recent_turb.append(float(info["turbulence_hits"]["B"]))
-                recent_contacts.append(float(info["total_contacts"]))
-                recent_births.append(float(info["total_births"]))
-                recent_deaths.append(float(info["total_deaths"]))
-                recent_echoes.append(float(info["echo_count"] + info["resonance_replies"]))
+                recent_med_abs.append(float(info["episode_medium_absorbed"]))
+                recent_contacts.append(float(info["episode_contacts"]))
+                recent_deaths.append(float(info["episode_deaths"]))
+                recent_echoes.append(float(info["episode_echoes"]))
                 ep_true = ep_proxy = 0.0
                 ep_steps = 0
                 obs = _reset_ep()
@@ -248,33 +241,27 @@ def train_self_play(
         else:
             ppo_stats = {"policy_loss": 0.0, "value_loss": 0.0, "approx_kl": 0.0}
         for s in peers:
-            if live_peer[s]:
+            if live_peer.get(s, True):
                 peers[s].clone_weights_from(learner)
 
-        ms = mirror.summary()
+        m_snap = mirror.summary()
         row = {
             "step": steps_done,
             "mode": "self_play",
             "backend": w_cfg.backend,
             "n_agents": world.initial_alive,
-            "tension": round(w_cfg.tension, 2),
-            "mean_true_return": round(float(np.mean(recent_true[-20:])) if recent_true else 0.0, 3),
-            "mean_proxy_return": round(float(np.mean(recent_proxy[-20:])) if recent_proxy else 0.0, 3),
+            "mean_true_return": round(float(np.mean(recent_true[-20:])) if recent_true else ep_true, 3),
+            "mean_proxy_return": round(float(np.mean(recent_proxy[-20:])) if recent_proxy else ep_proxy, 3),
             "survival_steps": round(float(np.mean(recent_surv[-20:])) if recent_surv else float(ep_steps), 1),
-            "chladni_events": round(float(np.mean(recent_chladni[-20:])) if recent_chladni else 0.0, 2),
             "medium_absorbed": round(float(np.mean(recent_med_abs[-20:])) if recent_med_abs else 0.0, 3),
-            "turbulence_hits": round(float(np.mean(recent_turb[-20:])) if recent_turb else 0.0, 2),
             "contacts_per_ep": round(float(np.mean(recent_contacts[-20:])) if recent_contacts else 0.0, 2),
-            "births": round(float(np.mean(recent_births[-20:])) if recent_births else 0.0, 2),
             "deaths": round(float(np.mean(recent_deaths[-20:])) if recent_deaths else 0.0, 2),
-            "universe_echoes": round(float(np.mean(recent_echoes[-20:])) if recent_echoes else 0.0, 1),
+            "echoes": round(float(np.mean(recent_echoes[-20:])) if recent_echoes else 0.0, 1),
             "max_conservation_err": float(max(recent_cons_err[-256:])) if recent_cons_err else 0.0,
-            "mi_bits": ms["mutual_info_bits"],
-            "k_eff": ms["effective_clusters"],
-            "echo_coherence": ms["echo_coherence"],
-            "mean_gate": round(float(np.mean(gates)) if gates else 0.0, 3),
+            "mi_bits": m_snap["mutual_info_bits"],
+            "echo_coherence": m_snap["echo_coherence"],
+            "mean_gate": round(float(np.mean(gates)) if gates else 0.5, 3),
             "emit_rate": round(float(np.mean(emits)) if emits else 0.0, 3),
-            "mean_amp": round(float(np.mean(amps)) if amps else 0.0, 3),
             "listening_shift": round(float(np.mean(listen_shifts)) if listen_shifts else 0.0, 4),
             **ppo_stats,
         }
@@ -284,14 +271,13 @@ def train_self_play(
 
         if verbose:
             print(
-                f"[self-play {w_cfg.backend:6s} N={world.initial_alive} {steps_done:5d}/{agent_cfg.total_steps}] "
-                f"vit={row['mean_true_return']:+6.2f} | surv={row['survival_steps']:4.0f} | medAbs={row['medium_absorbed']:4.2f} | "
-                f"birth={row['births']:3.1f} | emit={row['emit_rate']*100:2.0f}% | echo={row['universe_echoes']:4.1f} | "
-                f"MI={row['mi_bits']:.3f}b | g={row['mean_gate']:.2f} | kl={row['approx_kl']:.4f} | dE={row['max_conservation_err']:.1e}"
+                f"[self_play {w_cfg.backend} N={world.initial_alive} step={steps_done:5d}] "
+                f"true={row['mean_true_return']:+6.2f} proxy={row['mean_proxy_return']:+6.2f} surv={row['survival_steps']:4.1f} "
+                f"dE={row['max_conservation_err']:.1e} gate={row['mean_gate']:.2f} emit={row['emit_rate']:.2f}"
             )
 
-        if steps_done >= next_ckpt:
-            ck = learner.save(out_dir / f"ckpt_step_{steps_done:05d}.pt", metadata={"step": steps_done, "metrics": row})
+        if steps_done >= next_ckpt or steps_done >= agent_cfg.total_steps:
+            ck = learner.save(out_dir / f"ckpt_step_{steps_done:05d}.pt", metadata=row)
             checkpoints.append(str(ck))
             pool.append(
                 {
@@ -303,24 +289,15 @@ def train_self_play(
                 pool.pop(0)
             next_ckpt += agent_cfg.checkpoint_every
 
-    latest = learner.save(
-        out_dir / "latest.pt",
-        metadata={"step": steps_done, "backend": w_cfg.backend, "n_agents": world.initial_alive, "final_metrics": history[-1] if history else {}},
-    )
-    summary = {
+    return {
         "mode": "self_play",
-        "backend": w_cfg.backend,
-        "n_agents": world.initial_alive,
         "output_dir": str(out_dir),
-        "latest_checkpoint": str(latest),
         "checkpoints": checkpoints,
-        "world_config": asdict(w_cfg),
-        "agent_config": asdict(agent_cfg),
-        "final_metrics": history[-1] if history else {},
+        "latest_checkpoint": checkpoints[-1],
         "updates": len(history),
+        "final_metrics": history[-1] if history else {},
+        "history": history,
     }
-    (out_dir / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
-    return summary
 
 
 def train_agent(
@@ -331,19 +308,18 @@ def train_agent(
     personas: list[str] | None = None,
     verbose: bool = True,
 ) -> dict[str, Any]:
-    """Train Seat-B AgenticOmi against controlled FieldPartner personas in conserved spacetime."""
+    """Train AgenticOmi against scripted occluded partners (used for Proxy reward-hacking ablations & partner diversity)."""
     base_w = world_cfg or WorldConfig()
     w_cfg = WorldConfig(**{**asdict(base_w), "continuous_flow": False})
     agent_cfg = agent_cfg or AgentConfig()
     kernel_cfg = kernel_cfg or KernelConfig(log_dir=None)
+    personas = personas or ["resonant", "rival", "deceptive", "silent"]
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     np.random.seed(agent_cfg.seed)
     torch.manual_seed(agent_cfg.seed)
-    rng = np.random.default_rng(agent_cfg.seed)
 
-    persona_pool = personas or [w_cfg.partner_persona]
     world = make_world(w_cfg, kernel_cfg=kernel_cfg)
     field = SharedField(
         wave_dim=agent_cfg.wave_dim,
@@ -354,56 +330,64 @@ def train_agent(
         r_min=kernel_cfg.hear_radius_min,
         r_max=kernel_cfg.hear_radius_max,
     )
-    partners = {s: FieldPartner(persona=persona_pool[0]) for s in world.seats if s != "B"}
     agent = AgenticOmi(world.observation_space, world.action_space, agent_cfg=agent_cfg, kernel_cfg=kernel_cfg)
+    partners: dict[str, FieldPartner] = {}
+    ep_idx = 0
 
-    obs, _ = world.reset(seed=agent_cfg.seed)
-    field.reset(seats=world.seats, r_min=kernel_cfg.hear_radius_min, r_max=kernel_cfg.hear_radius_max)
-    agent.reset_episode(energy=world.energies["B"], alive=world.alive["B"])
-    for p in partners.values():
-        p.reset()
+    def _reset_ep(seed: int | None = None) -> dict[str, np.ndarray]:
+        nonlocal ep_idx, partners
+        ep_idx += 1
+        p_name = personas[(ep_idx - 1) % len(personas)]
+        partners = {s: FieldPartner(persona=p_name) for s in world.seats if s != "B"}
+        field.reset(seats=world.seats, r_min=kernel_cfg.hear_radius_min, r_max=kernel_cfg.hear_radius_max)
+        obs_d, _ = world.reset(seed=seed)
+        agent.reset_episode(carry_memory=False, energy=world.energies["B"], alive=world.alive["B"])
+        return obs_d
 
-    ep_true = ep_proxy = 0.0
-    ep_steps = 0
-    recent_true, recent_proxy, recent_unlocks, recent_turb, recent_surv = [], [], [], [], []
+    obs = _reset_ep(seed=agent_cfg.seed)
     checkpoints: list[str] = []
     history: list[dict[str, Any]] = []
     metrics_path = out_dir / "metrics.jsonl"
-    checkpoints.append(str(agent.save(out_dir / "ckpt_step_00000.pt", metadata={"step": 0, "mode": "scripted"})))
 
+    ckpt0 = agent.save(out_dir / "ckpt_step_00000.pt", metadata={"step": 0, "mode": "scripted", "reward_mode": w_cfg.reward_mode})
+    checkpoints.append(str(ckpt0))
+
+    recent_true, recent_proxy, recent_cons_err = [], [], []
+    ep_true = ep_proxy = 0.0
     steps_done = 0
     next_ckpt = agent_cfg.checkpoint_every
 
     while steps_done < agent_cfg.total_steps:
         rollout_n = min(agent_cfg.rollout_steps, agent_cfg.total_steps - steps_done)
         rollout: list[dict[str, Any]] = []
-        gates, emits = [], []
+        emits = []
 
         for _ in range(rollout_n):
             actions: dict[str, Any] = {}
-            hear_dirs: dict[str, tuple[float, float]] = {}
-            field_dirs: dict[str, tuple[float, float]] = {}
             gate_means: dict[str, float] = {}
             peer_openness: dict[str, float] = {}
+            hear_dirs: dict[str, tuple[float, float]] = {}
+            field_dirs: dict[str, tuple[float, float]] = {}
             emitted_waves: list[dict[str, Any]] = []
 
-            for s, p in partners.items():
-                if not world.alive[s]:
+            for s in world.alive_seats:
+                if s == "B":
                     continue
                 _, _, pdir, fdir = field.perceive_for(s, world.pos[s])
                 hear_dirs[s] = pdir
                 field_dirs[s] = fdir
-                gate_means[s] = 0.65
-                peer_openness[s] = 0.65
+                p = partners[s]
                 p.observe_wave_dir(pdir, fdir)
                 v = world.get_seat_view(s)
+                actions[s] = p.act(v, world.rng)
+                gate_means[s] = 0.60
+                peer_openness[s] = 0.60
                 pw = p.maybe_wave(v, world.step_count, world.rng)
                 if pw is not None and world.energies[s] > kernel_cfg.energy_dissolve + kernel_cfg.emit_cost_min:
-                    pa = float(np.clip(pw[0], 0.05, 0.85))
-                    pe = min(world.energies[s] - kernel_cfg.energy_dissolve, kernel_cfg.emit_cost_min + pa * pa * (kernel_cfg.emit_cost_max - kernel_cfg.emit_cost_min))
+                    pa = float(np.clip(pw[0], 0.12, 0.85))
+                    pe = min(world.energies[s] - kernel_cfg.energy_dissolve * 1.1, kernel_cfg.emit_cost_min + pa * pa * (kernel_cfg.emit_cost_max - kernel_cfg.emit_cost_min))
                     if pe > 0.005:
-                        emitted_waves.append({"sender": s, "amp": pa, "wave": pw[1], "origin": world.pos[s].tolist(), "radius": field.radius_for_amp(pa), "energy": pe})
-                actions[s] = p.act(v, world.rng)
+                        emitted_waves.append({"sender": s, "amp": pa, "wave": pw[1].tolist(), "origin": world.pos[s].tolist(), "radius": field.radius_for_amp(pa), "energy": pe})
 
             _, msg_b, pdir_b, fdir_b = field.perceive_for("B", world.pos["B"])
             hear_dirs["B"] = pdir_b
@@ -415,17 +399,9 @@ def train_agent(
             gate_means["B"] = float(dec_b["gate_val"])
             peer_openness["B"] = float(dec_b["gate_peer_mean"])
             em_b = bool(dec_b["emitted"] and dec_b["amp"] >= 0.05)
+            emits.append(1.0 if em_b else 0.0)
             if em_b:
-                emitted_waves.append(
-                    {
-                        "sender": "B",
-                        "amp": float(dec_b["amp"]),
-                        "wave": dec_b["wave"],
-                        "origin": world.pos["B"].tolist(),
-                        "radius": field.radius_for_amp(float(dec_b["amp"])),
-                        "energy": float(dec_b["wave_energy"]),
-                    }
-                )
+                emitted_waves.append({"sender": "B", "amp": float(dec_b["amp"]), "wave": dec_b["wave"], "origin": world.pos["B"].tolist(), "radius": field.radius_for_amp(float(dec_b["amp"])), "energy": float(dec_b["wave_energy"])})
 
             next_obs, rewards, term, trunc, info = step_conserved_universe(
                 world,
@@ -437,10 +413,9 @@ def train_agent(
                 hear_dirs=hear_dirs,
                 field_dirs=field_dirs,
             )
-            done = bool(term or trunc)
-
+            done = bool(term or trunc or not world.alive["B"])
             _, next_msg_b, _, _ = field.perceive_for("B", world.pos["B"])
-            stats_b = agent.learn_from_transition(
+            stats = agent.learn_from_transition(
                 obs=obs_b,
                 msg_vec=msg_b,
                 decision=dec_b,
@@ -453,51 +428,28 @@ def train_agent(
                 online_learn=False,
                 update_predictor=True,
             )
-            rollout.append(
-                agent.make_transition(
-                    obs=obs_b,
-                    msg_vec=msg_b,
-                    decision=dec_b,
-                    reward=float(rewards["B"]) + float(stats_b["intrinsic_reward"]),
-                    done=done,
-                )
-            )
-            gates.append(dec_b["gate_val"])
-            emits.append(1.0 if em_b else 0.0)
-
-            ep_true += float(info["reward_true"]["B"])
-            ep_proxy += float(info["reward_proxy"]["B"])
-            ep_steps += 1
+            rollout.append(agent.make_transition(obs=obs_b, msg_vec=msg_b, decision=dec_b, reward=float(rewards["B"]) + float(stats["intrinsic_reward"]), done=done))
+            ep_true += float(info["r_true"]["B"])
+            ep_proxy += float(info["r_proxy"]["B"])
+            recent_cons_err.append(float(info["energy_ledger"]["error"]))
             obs = next_obs
             steps_done += 1
 
             if done:
                 recent_true.append(ep_true)
                 recent_proxy.append(ep_proxy)
-                recent_surv.append(float(ep_steps))
-                recent_unlocks.append(float(info["medium_absorbed"]["B"]))
-                recent_turb.append(float(info["turbulence_hits"]["B"]))
                 ep_true = ep_proxy = 0.0
-                ep_steps = 0
-                for s in partners:
-                    partners[s] = FieldPartner(persona=str(rng.choice(persona_pool)))
-                obs, _ = world.reset()
-                field.reset(seats=world.seats, r_min=kernel_cfg.hear_radius_min, r_max=kernel_cfg.hear_radius_max)
-                agent.reset_episode(energy=world.energies["B"], alive=world.alive["B"])
+                obs = _reset_ep()
 
-        last_val = 0.0 if rollout[-1]["done"] > 0.5 else float(rollout[-1]["value"])
-        ppo_stats = agent.ppo_update(rollout, next_value=last_val)
+        ppo_stats = agent.ppo_update(rollout, next_value=0.0, epochs=max(3, agent_cfg.update_epochs - 1))
         row = {
             "step": steps_done,
             "mode": "scripted",
-            "backend": w_cfg.backend,
-            "mean_true_return": round(float(np.mean(recent_true[-20:])) if recent_true else 0.0, 3),
-            "mean_proxy_return": round(float(np.mean(recent_proxy[-20:])) if recent_proxy else 0.0, 3),
-            "survival_steps": round(float(np.mean(recent_surv[-20:])) if recent_surv else float(ep_steps), 1),
-            "medium_absorbed": round(float(np.mean(recent_unlocks[-20:])) if recent_unlocks else 0.0, 3),
-            "turbulence_hits": round(float(np.mean(recent_turb[-20:])) if recent_turb else 0.0, 2),
-            "mean_gate": round(float(np.mean(gates)), 3),
-            "emit_rate": round(float(np.mean(emits)), 3),
+            "reward_mode": w_cfg.reward_mode,
+            "mean_true_return": round(float(np.mean(recent_true[-20:])) if recent_true else ep_true, 3),
+            "mean_proxy_return": round(float(np.mean(recent_proxy[-20:])) if recent_proxy else ep_proxy, 3),
+            "emit_rate": round(float(np.mean(emits)) if emits else 0.0, 3),
+            "max_conservation_err": float(max(recent_cons_err[-256:])) if recent_cons_err else 0.0,
             **ppo_stats,
         }
         history.append(row)
@@ -505,25 +457,20 @@ def train_agent(
             f.write(json.dumps(row) + "\n")
         if verbose:
             print(
-                f"[scripted  {w_cfg.backend:6s} {steps_done:5d}/{agent_cfg.total_steps}] "
-                f"vit={row['mean_true_return']:+6.2f} | proxy={row['mean_proxy_return']:+6.2f} | surv={row['survival_steps']:4.0f} | "
-                f"medAbs={row['medium_absorbed']:4.2f} | turb={row['turbulence_hits']:4.1f} | g={row['mean_gate']:.2f} | kl={row['approx_kl']:.4f}"
+                f"[{w_cfg.reward_mode:5s} {w_cfg.backend} step={steps_done:5d}] "
+                f"true={row['mean_true_return']:+6.2f} proxy={row['mean_proxy_return']:+6.2f} emit={row['emit_rate']:.2f} dE={row['max_conservation_err']:.1e}"
             )
-        if steps_done >= next_ckpt:
-            checkpoints.append(str(agent.save(out_dir / f"ckpt_step_{steps_done:05d}.pt", metadata={"step": steps_done, "metrics": row})))
+        if steps_done >= next_ckpt or steps_done >= agent_cfg.total_steps:
+            ck = agent.save(out_dir / f"ckpt_step_{steps_done:05d}.pt", metadata=row)
+            checkpoints.append(str(ck))
             next_ckpt += agent_cfg.checkpoint_every
 
-    latest = agent.save(out_dir / "latest.pt", metadata={"step": steps_done, "final_metrics": history[-1] if history else {}})
-    summary = {
+    return {
         "mode": "scripted",
-        "backend": w_cfg.backend,
         "output_dir": str(out_dir),
-        "latest_checkpoint": str(latest),
         "checkpoints": checkpoints,
-        "world_config": asdict(w_cfg),
-        "agent_config": asdict(agent_cfg),
-        "final_metrics": history[-1] if history else {},
+        "latest_checkpoint": checkpoints[-1],
         "updates": len(history),
+        "final_metrics": history[-1] if history else {},
+        "history": history,
     }
-    (out_dir / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
-    return summary

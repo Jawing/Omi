@@ -1,4 +1,4 @@
-"""Continual & self-play BPTT PPO policy for Omi 2.0 (exact 0-KL, conserved vitality sync & lineage inheritance)."""
+"""Continual & self-play BPTT PPO policy for Omi (exact 0-KL, ensemble dynamics predictor & conserved vitality sync)."""
 
 from __future__ import annotations
 

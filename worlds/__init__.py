@@ -1,4 +1,4 @@
-"""Unified Omi 3.0 conserved wave-energy worlds (LivingFieldWorld & MuJoCoFieldWorld), conserved step helper & Gym wrapper."""
+"""Omi minimal conserved MARL worlds (LivingFieldWorld & MuJoCoFieldWorld), conserved step helper & Gym wrapper."""
 
 from __future__ import annotations
 
@@ -34,10 +34,10 @@ def step_conserved_universe(
     hear_dirs: dict[str, tuple[float, float]] | None = None,
     field_dirs: dict[str, tuple[float, float]] | None = None,
 ) -> tuple[dict[str, np.ndarray], dict[str, float], bool, bool, dict[str, Any]]:
-    """Execute one strictly energy-conserved spacetime beat across ``world`` and ``field``.
+    """Execute one strictly energy-conserved beat across ``world`` and ``field``.
 
     Guarantees ``abs(world.total_energy(field.total_wave_energy()) - world.total_energy_target) < 1e-11``
-    after every tick across motion, 2D wave PDE, Chladni medium flux, echoes, dissolution & gradual budding.
+    after every tick across motion, 2D wave PDE, stone reflection, warmth diffusion & acoustic ripples.
     """
     # 1. Attentive living beings absorb small conserved resonance fraction from active peer waves
     transfers: dict[str, float] = {}
@@ -47,7 +47,7 @@ def step_conserved_universe(
         if gained > 0.0:
             transfers[s] = gained
 
-    # 2. Step world physics, coupled 2D wave PDE, Chladni medium flux, continuous absorption, dissolution & budding
+    # 2. Step world physics, 2D wave PDE, stone reflections, warmth diffusion & metabolism
     obs, rewards, term, trunc, info = world.step(
         actions,
         emitted_waves=emitted_waves,

@@ -1,4 +1,4 @@
-"""Flask API for Omi 3.1: 2D wave PDE, stone reflection & sight shadows, harmonic cores, eddies, adaptive depth & presence-bound time."""
+"""Flask API for Omi: minimal conserved MARL room (Field & MuJoCo), trials, mind modes & ReflectiveVoice."""
 
 from __future__ import annotations
 
@@ -107,6 +107,25 @@ def create_app(
             )
         )
 
+    @app.post("/api/trial")
+    def post_trial() -> Any:
+        b = request.get_json(silent=True) or {}
+        return jsonify(room.set_trial(str(b.get("trial", "shadow")), reset_mind=bool(b.get("reset_mind", False))))
+
+    @app.post("/api/mind")
+    def post_mind() -> Any:
+        b = request.get_json(silent=True) or {}
+        steps = max(256, min(int(b.get("train_steps", 512)), 4096))
+        return jsonify(room.set_mind_mode(str(b.get("mode", "from-0")), train_steps=steps))
+
+    @app.post("/api/wind")
+    def post_wind() -> Any:
+        return jsonify(room.toggle_wind())
+
+    @app.post("/api/other")
+    def post_other() -> Any:
+        return jsonify(room.toggle_other())
+
     @app.post("/api/seat")
     def post_seat() -> Any:
         b = request.get_json(silent=True) or {}
@@ -132,8 +151,6 @@ def create_app(
             room.human_openness = max(0.0, min(1.0, float(b["human_openness"])))
         if "carry_memory" in b:
             room.kernel_cfg.carry_memory = bool(b["carry_memory"])
-        if "allow_birth" in b:
-            room.world.config.allow_birth = bool(b["allow_birth"])
         return jsonify(room.snapshot())
 
     @app.post("/api/clock")
@@ -141,7 +158,7 @@ def create_app(
         b = request.get_json(silent=True) or {}
         mode = str(b.get("clock_mode", room.clock_mode))
         if "tick_interval_ms" in b:
-            room.kernel_cfg.tick_interval_ms = max(90, min(2000, int(b["tick_interval_ms"])))
+            room.kernel_cfg.tick_interval_ms = max(80, min(2000, int(b["tick_interval_ms"])))
         wp = b.get("witness_playing")
         return jsonify(room.set_clock_mode(mode, witness_playing=(None if wp is None else bool(wp))))
 
@@ -150,21 +167,13 @@ def create_app(
         b = request.get_json(silent=True) or {}
         return jsonify(room.trigger_shift(str(b.get("shift_type", "auto"))))
 
-    @app.post("/api/depth")
-    def post_depth() -> Any:
-        b = request.get_json(silent=True) or {}
-        d = b.get("depth")
-        m = b.get("challenge_mode")
-        return jsonify(room.set_depth_or_mode(depth=(None if d is None else int(d)), challenge_mode=m))
-
     @app.post("/api/reset")
     def post_reset() -> Any:
         b = request.get_json(silent=True) or {}
         kw: dict[str, Any] = {
             "backend": b.get("backend"),
+            "trial": b.get("trial"),
             "n_agents": b.get("n_agents"),
-            "depth": b.get("depth"),
-            "challenge_mode": b.get("challenge_mode"),
             "tension": b.get("tension"),
             "reward_mode": b.get("reward_mode"),
             "seed": b.get("seed"),
@@ -177,7 +186,7 @@ def create_app(
     @app.post("/api/train")
     def post_train() -> Any:
         b = request.get_json(silent=True) or {}
-        steps = max(256, min(int(b.get("steps", 2048)), 8192))
+        steps = max(256, min(int(b.get("steps", 1024)), 8192))
         mode = str(b.get("mode", "self_play"))
         return jsonify(room.quick_train(steps=steps, mode=mode, reward_mode=b.get("reward_mode")))
 
