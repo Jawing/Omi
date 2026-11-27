@@ -1,4 +1,4 @@
-"""Minimal terminal room for Omi 8.0 (pure physics, Homeostatic RL & non-verbal reciprocal presence)."""
+"""Minimal terminal room for Omi 10.0 (transformable stones, Homeostatic RL & Causal Influence D_KL)."""
 
 from __future__ import annotations
 
@@ -16,8 +16,9 @@ def _fmt_agent(seat: str, ag: dict[str, Any]) -> str:
     if not p or "move" not in p:
         return f"Omi-{seat} ({ver}): E={en:.0f}{br}"
     pg, gp = p["ping"], p.get("gate_peer", 0.5)
+    kl = p.get("causal_kl", 0.0)
     t_s = f"tone({pg['tone'][0]:+.1f},{pg['tone'][1]:+.1f})" if pg.get("emitted") else "still"
-    return f"Omi-{seat} ({ver}) E={en:.0f}{br} · {t_s} · g={gp:.2f}"
+    return f"Omi-{seat} ({ver}) E={en:.0f}{br} · {t_s} · g={gp:.2f} · KL={kl:.3f}"
 
 
 def _render(snap: dict[str, Any]) -> None:
@@ -29,7 +30,7 @@ def _render(snap: dict[str, Any]) -> None:
 
 
 def run_cli_room(room: LiveRoom) -> int:
-    print("omi 8.0 — w/a/s/d/x | call / echo / guard | depth <n> | new | world <grid|mujoco> | mind <from-0|pool> | q")
+    print("omi 10.0 — w/a/s/d/x | shape <w|a|s|d> | pulse <0.2..1.0> | new | world <grid|mujoco> | mind <from-0|trained> | glass | q")
     _render(room.snapshot())
     fkeys = {"x": [0.0, 0.0], "w": [0.0, -0.85], "s": [0.0, 0.85], "a": [-0.85, 0.0], "d": [0.85, 0.0]}
 
@@ -52,8 +53,15 @@ def run_cli_room(room: LiveRoom) -> int:
             if low == "reset":
                 _render(room.reset(reset_agent=True))
                 continue
-            if low in ("call", "echo", "guard"):
-                _render(room.emit_human_ping(preset=low, emit_immediately=True))
+            if low.startswith("shape "):
+                dkey = low.split(maxsplit=1)[1].strip()
+                if dkey in fkeys and dkey != "x":
+                    _render(room.shape_human_tile(fkeys[dkey]))
+                continue
+            if low.startswith("pulse"):
+                parts = low.split(maxsplit=1)
+                inten = float(parts[1]) if len(parts) > 1 else 0.70
+                _render(room.emit_human_ping(intensity=inten, emit_immediately=True))
                 continue
             if low.startswith("depth "):
                 try:
@@ -67,8 +75,9 @@ def run_cli_room(room: LiveRoom) -> int:
             if low.startswith("mind "):
                 _render(room.set_mind_mode(low.split(maxsplit=1)[1].strip()))
                 continue
-            if low == "mirror":
-                print(json.dumps(room.snapshot()["expression"], indent=2))
+            if low in ("glass", "mirror"):
+                sn = room.snapshot()
+                print(json.dumps({"physics": sn["physics"], "delta_breakdown": sn["delta_breakdown"]}, indent=2))
                 continue
 
             parts = raw.split(maxsplit=1)

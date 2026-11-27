@@ -8,7 +8,8 @@
     :root {
       /* Soft Periwinkle OKLCH Light (60/30/10 · APCA Lc ~84) */
       --bg: #EEF0FA;
-      --surface: rgba(247, 248, 253, 0.86);
+      --surface: rgba(247, 248, 253, 0.90);
+      --surface-solid: #F7F8FD;
       --border: #D4DAF0;
       --fg: #2C3149;
       --muted: #6C7494;
@@ -22,7 +23,8 @@
     html.dark {
       /* Twilight Periwinkle OKLCH Dark (60/30/10 · APCA Lc ~85) */
       --bg: #1B1E2E;
-      --surface: rgba(35, 39, 59, 0.86);
+      --surface: rgba(35, 39, 59, 0.90);
+      --surface-solid: #23273B;
       --border: #323854;
       --fg: #E4E8FA;
       --muted: #98A2C6;
@@ -48,6 +50,7 @@
       border-bottom: 1px solid var(--border);
       background: var(--surface);
       backdrop-filter: blur(10px);
+      z-index: 20;
     }
     .group { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
     .brand { display: flex; align-items: center; gap: 7px; margin-right: 4px; }
@@ -69,47 +72,72 @@
     .seg button.active { background: var(--accent); color: var(--accent-fg); }
     .icon-btn {
       border: 1px solid var(--border); background: var(--surface); color: var(--muted);
-      font: inherit; font-size: 12px; font-weight: 500;
+      font: inherit; font-size: 12.5px; font-weight: 500;
       width: 28px; height: 28px; border-radius: 999px; cursor: pointer;
       display: inline-flex; align-items: center; justify-content: center;
       transition: border-color 0.16s, color 0.16s, background 0.16s;
     }
     .icon-btn:hover { color: var(--fg); border-color: var(--accent); }
     .icon-btn.active { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+
+    .workspace {
+      flex: 1; display: flex; min-height: 0; position: relative;
+    }
     main {
       flex: 1; display: flex; flex-direction: column; align-items: center;
-      justify-content: center; padding: 14px 16px 18px; gap: 14px;
-      max-width: 940px; width: 100%; margin: 0 auto;
+      justify-content: center; padding: 14px 16px; min-width: 0;
     }
     .stage-box {
-      width: 100%; flex: 1; min-height: 360px;
+      width: 100%; height: 100%; max-width: 960px; min-height: 400px;
       display: flex; align-items: center; justify-content: center;
     }
     canvas#roomCanvas {
-      width: 100%; height: 100%; max-height: 520px;
-      display: block; cursor: pointer; touch-action: none;
+      width: 100%; height: 100%; max-height: 600px;
+      display: block; cursor: pointer; touch-action: none; user-select: none;
     }
-    .breath-dock {
-      display: flex; align-items: center; justify-content: center; gap: 14px;
-      padding: 6px 16px; border-radius: 999px;
-      border: 1px solid var(--border); background: var(--surface);
-      backdrop-filter: blur(8px);
+
+    /* Interactive Glass-Box Inspector Drawer (closed by default, toggled via ≡ or I) */
+    aside.glass-drawer {
+      width: 320px; max-width: 92vw;
+      border-left: 1px solid var(--border);
+      background: var(--surface-solid);
+      padding: 14px 16px 18px;
+      overflow-y: auto;
+      display: flex; flex-direction: column; gap: 14px;
+      font-size: 12px;
     }
-    canvas.wave-mini { width: 72px; height: 22px; display: block; }
-    .pulse-btn {
-      position: relative; width: 34px; height: 34px; border-radius: 50%;
-      border: 1.5px solid var(--border); background: var(--seg-bg);
-      cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
-      transition: border-color 0.15s, transform 0.12s;
-      user-select: none; -webkit-user-select: none; touch-action: none;
+    aside.glass-drawer.hidden { display: none; }
+    .gb-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding-bottom: 8px; border-bottom: 1px solid var(--border);
     }
-    .pulse-btn:hover { border-color: var(--gold); }
-    .pulse-btn.charging { border-color: var(--gold); transform: scale(1.06); }
-    .pulse-core {
-      width: 10px; height: 10px; border-radius: 50%; background: var(--gold);
-      transition: transform 0.06s linear;
+    .gb-title { font-weight: 600; font-size: 12.5px; letter-spacing: 0.03em; color: var(--fg); }
+    .gb-sec { display: flex; flex-direction: column; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+    .gb-sec:last-child { border-bottom: 0; padding-bottom: 0; }
+    .gb-label { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+    .gb-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .gb-val { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; color: var(--fg); }
+    .gb-muted { color: var(--muted); }
+    .gb-bar { height: 5px; border-radius: 999px; background: var(--seg-bg); overflow: hidden; margin-top: 2px; }
+    .gb-bar > span { display: block; height: 100%; background: var(--accent); border-radius: 999px; transition: width 0.16s ease; }
+    .gb-ledger {
+      width: 100%; border-collapse: collapse; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px; font-variant-numeric: tabular-nums;
     }
-    .hidden { display: none !important; }
+    .gb-ledger th, .gb-ledger td { padding: 3px 3px; text-align: right; border-bottom: 1px solid var(--border); }
+    .gb-ledger th:first-child, .gb-ledger td:first-child { text-align: left; }
+    .gb-ledger th { color: var(--muted); font-weight: 500; }
+    .gb-slider-row { display: flex; flex-direction: column; gap: 3px; }
+    .gb-slider-row input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; margin: 0; }
+    .gb-cue { font-size: 11px; line-height: 1.45; color: var(--muted); }
+    .pill {
+      display: inline-flex; align-items: center; padding: 1.5px 7px; border-radius: 999px;
+      background: var(--seg-bg); color: var(--fg); font-size: 11px; font-weight: 500;
+    }
+    @media (max-width: 820px) {
+      .workspace { flex-direction: column; }
+      aside.glass-drawer { width: 100%; max-width: 100%; border-left: 0; border-top: 1px solid var(--border); }
+    }
   </style>
 </head>
 <body>
@@ -131,11 +159,6 @@
           <button data-bodies="3">3</button>
         </div>
 
-        <div id="spaceSeg" class="seg" title="Open or Partitioned Doors">
-          <button data-space="open">Open</button>
-          <button data-space="doors">Doors</button>
-        </div>
-
         <button id="newRoomBtn" class="icon-btn" title="New space">↻</button>
       </div>
 
@@ -150,29 +173,91 @@
           <button data-lens="split">2</button>
         </div>
 
-        <div id="mindSeg" class="seg" title="From 0 or Pool">
+        <div id="mindSeg" class="seg" title="Untrained from-0 vs real Trained neural net">
           <button data-mind="from-0">0</button>
-          <button data-mind="pool">Pool</button>
+          <button data-mind="trained">Trained</button>
         </div>
 
         <button id="soundBtn" class="icon-btn" title="Soft sound (mute/unmute)">♪</button>
         <button id="themeBtn" class="icon-btn" title="Light / Dark">◐</button>
+        <button id="glassBtn" class="icon-btn" title="Glass-Box Inspector (I)">≡</button>
       </div>
     </header>
 
-    <main>
-      <div class="stage-box">
-        <canvas id="roomCanvas"></canvas>
-      </div>
+    <div class="workspace">
+      <main>
+        <div class="stage-box">
+          <canvas id="roomCanvas"></canvas>
+        </div>
+      </main>
 
-      <div class="breath-dock">
-        <canvas id="waveA" class="wave-mini" width="144" height="44"></canvas>
-        <button id="pulseBtn" class="pulse-btn" title="Hold Space or press-and-hold to breathe an acoustic pulse">
-          <span id="pulseCore" class="pulse-core"></span>
-        </button>
-        <canvas id="waveB" class="wave-mini" width="144" height="44"></canvas>
-      </div>
-    </main>
+      <aside id="glassDrawer" class="glass-drawer hidden" aria-label="Glass-Box Inspector">
+        <div class="gb-head">
+          <span class="gb-title">Glass-Box Inspector</span>
+          <span id="gbSeedPill" class="pill">#0 · t=0</span>
+        </div>
+
+        <div class="gb-sec">
+          <div class="gb-label">Real Neural Mind (Omi B)</div>
+          <div class="gb-row"><span class="gb-muted">Mind source</span><span id="gbMindSrc" class="gb-val">—</span></div>
+          <div class="gb-row"><span class="gb-muted">Trust Gate g_peer</span><span id="gbGateVal" class="gb-val">0.50</span></div>
+          <div class="gb-bar"><span id="gbGateBar" style="width:50%"></span></div>
+          <div class="gb-row"><span class="gb-muted">JEPA Surprise</span><span id="gbSurprise" class="gb-val">0.000</span></div>
+          <div class="gb-row"><span class="gb-muted">Causal Influence D_KL</span><span id="gbCausalKl" class="gb-val">0.000</span></div>
+          <div class="gb-row"><span class="gb-muted">Shape / Pulse P</span><span id="gbProbs" class="gb-val">—</span></div>
+          <div class="gb-row"><span class="gb-muted">Value V(s)</span><span id="gbValue" class="gb-val">0.00</span></div>
+        </div>
+
+        <div class="gb-sec">
+          <div class="gb-label">Exact Per-Tick ΔE Ledger</div>
+          <table class="gb-ledger">
+            <thead>
+              <tr><th>Seat</th><th>E</th><th>Clk</th><th>Stn</th><th>Pls</th><th>Well</th><th>Int</th></tr>
+            </thead>
+            <tbody id="gbLedgerBody"></tbody>
+          </table>
+          <div class="gb-row" style="margin-top:4px">
+            <span class="gb-muted">Stones (slid / solid / carved)</span>
+            <span id="gbStoneStats" class="gb-val">0 (0/0/0)</span>
+          </div>
+          <div class="gb-row">
+            <span class="gb-muted">Blooms · Clashes · Shares</span>
+            <span id="gbSocialStats" class="gb-val">0 · 0 · 0</span>
+          </div>
+        </div>
+
+        <div class="gb-sec">
+          <div class="gb-label">Live World Physics (Zero Hidden Rewards)</div>
+          <div class="gb-slider-row">
+            <div class="gb-row"><span class="gb-muted">Clock Drain / tick</span><span id="valStepDrain" class="gb-val">1.0</span></div>
+            <input id="slStepDrain" type="range" min="0.2" max="3.0" step="0.1" value="1.0" />
+          </div>
+          <div class="gb-slider-row">
+            <div class="gb-row"><span class="gb-muted">Solidify Stone Cost</span><span id="valSolidify" class="gb-val">6.0</span></div>
+            <input id="slSolidify" type="range" min="1" max="18" step="0.5" value="6.0" />
+          </div>
+          <div class="gb-slider-row">
+            <div class="gb-row"><span class="gb-muted">Carve Stone Cost</span><span id="valCarve" class="gb-val">4.0</span></div>
+            <input id="slCarve" type="range" min="1" max="14" step="0.5" value="4.0" />
+          </div>
+          <div class="gb-slider-row">
+            <div class="gb-row"><span class="gb-muted">Stone Weather Ticks</span><span id="valWeather" class="gb-val">48</span></div>
+            <input id="slWeather" type="range" min="8" max="120" step="2" value="48" />
+          </div>
+          <div class="gb-slider-row">
+            <div class="gb-row"><span class="gb-muted">Push Siphon Damage</span><span id="valSiphon" class="gb-val">12.0</span></div>
+            <input id="slSiphon" type="range" min="2" max="28" step="1" value="12" />
+          </div>
+          <div id="gbConsts" class="gb-cue" style="margin-top:4px"></div>
+        </div>
+
+        <div class="gb-cue">
+          Click adjacent tile or <b>WASD</b> to move / slide loose stone.<br/>
+          <b>Hold adjacent tile</b> (or <b>Shift+WASD</b>) to Solidify / Carve stone.<br/>
+          <b>Hold your body</b> (or <b>Space</b>) to breathe an acoustic pulse. Press <b>I</b> to toggle Glass-Box.
+        </div>
+      </aside>
+    </div>
   </div>
 
 <script>
@@ -185,6 +270,7 @@
   let lens = 'sight';
   let isDark = false;
   let soundOn = false;
+  let glassOpen = false;
   let busyMind = false;
   let audioCtx = null;
   let lastHeardWaveTs = 0;
@@ -193,11 +279,18 @@
   let lastForceSig = '';
   let panelRects = [];
 
-  // Continuous Hold-to-Pulse state
-  let pulseDownAt = null;
+  // Single-hand long-press state:
+  //   mode = 'pulse' (holding own tile or Space) OR 'shape' (holding adjacent tile ~280ms)
+  const SHAPE_HOLD_MS = 280;
+  let holdMode = null;       // null | 'pulse' | 'shape'
+  let holdStartAt = 0;
+  let holdDir = [0, 0];
+  let holdTargetTile = null; // [gx, gy]
+  let holdTargetIsStone = false;
+  let holdShapeFired = false;
   let pulseCharge = 0;
+  let shapeCharge = 0;
 
-  // Soft Periwinkle OKLCH Palettes (60/30/10, APCA Lc ~84-85)
   function palette() {
     if (!isDark) {
       return {
@@ -207,12 +300,8 @@
         grid: [227, 231, 246],
         wall: [110, 118, 151],
         wallTop: [131, 140, 174],
-        door: [143, 154, 217],
-        doorBar: [247, 248, 253],
-        doorOpen: [125, 138, 224],
-        latch: [125, 138, 224],
+        shapedRim: [125, 138, 224],
         well: [214, 164, 74],
-        wellSoft: [244, 228, 192],
         you: [214, 164, 74],
         youFill: [253, 248, 236],
         omi: [125, 138, 224],
@@ -234,12 +323,8 @@
       grid: [44, 49, 74],
       wall: [88, 96, 128],
       wallTop: [108, 117, 154],
-      door: [153, 165, 235],
-      doorBar: [27, 30, 46],
-      doorOpen: [168, 179, 250],
-      latch: [168, 179, 250],
+      shapedRim: [168, 179, 250],
       well: [235, 197, 116],
-      wellSoft: [64, 54, 38],
       you: [235, 197, 116],
       youFill: [48, 42, 32],
       omi: [168, 179, 250],
@@ -255,7 +340,6 @@
     };
   }
 
-  // Optional gentle pentatonic WebAudio chime (muted unless user clicks ♪)
   const PENTA = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33, 659.25];
   function playChime(intensity, timbre, isOmi) {
     if (!soundOn) return;
@@ -292,17 +376,31 @@
     return { fg: pal.third, fill: pal.thirdFill };
   }
 
-  function drawBeing(ctx, seat, b, x, y, cell, pal, tNow, gPeerVal, chargingFrac) {
+  function currentCostPreviewFrac() {
+    if (!snap || !snap.physics) return 0;
+    const p = snap.physics;
+    const emax = Math.max(1, p.energy_max || 100);
+    if (holdMode === 'shape' && shapeCharge > 0.05) {
+      const c = holdTargetIsStone ? (p.stone_carve_cost || 4) : (p.stone_solidify_cost || 6);
+      return c / emax;
+    }
+    if (holdMode === 'pulse' && pulseCharge > 0.05) {
+      const c = (p.ping_cost_min || 0.35) + ((p.ping_cost_max || 1.4) - (p.ping_cost_min || 0.35)) * pulseCharge;
+      return c / emax;
+    }
+    return 0;
+  }
+
+  function drawBeing(ctx, seat, b, x, y, cell, pal, tNow, gPeerVal, chargingPulse, costPreviewFrac) {
     const col = seatColor(seat, pal);
     const eNorm = clamp(b.energy_norm ?? (b.energy || 0) / 100, 0, 1);
     const dormant = !!b.dormant;
     const r = cell * 0.30;
 
-    // Live charging breath ring while holding Space / Pulse
-    if (chargingFrac > 0.02) {
-      const cr = r + 5 + chargingFrac * cell * 0.95;
+    if (chargingPulse > 0.02) {
+      const cr = r + 5 + chargingPulse * cell * 1.35;
       ctx.beginPath(); ctx.arc(x, y, cr, 0, Math.PI * 2);
-      ctx.strokeStyle = rgba(col.fg, 0.32 + chargingFrac * 0.40);
+      ctx.strokeStyle = rgba(col.fg, 0.30 + chargingPulse * 0.38);
       ctx.lineWidth = 2.0; ctx.stroke();
     }
 
@@ -324,7 +422,6 @@
       ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.stroke();
     }
 
-    // Soft dashed stillness / brace halo
     if (b.braced) {
       ctx.beginPath(); ctx.arc(x, y, r + 3.5, 0, Math.PI * 2);
       ctx.setLineDash([3.5, 3.5]);
@@ -332,17 +429,25 @@
       ctx.setLineDash([]);
     }
 
-    // Subtle radial vitality track + living arc
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fillStyle = rgba(col.fill, 0.96); ctx.fill();
     ctx.strokeStyle = rgba(col.fg, 0.22); ctx.lineWidth = 2.8; ctx.stroke();
 
     const ringCol = eNorm < 0.22 ? pal.clash : col.fg;
+    const remainNorm = Math.max(0, eNorm - (costPreviewFrac || 0));
+
+    // Remaining vitality arc
     ctx.beginPath();
-    ctx.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.04, eNorm));
+    ctx.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.03, remainNorm));
     ctx.strokeStyle = rgba(ringCol, 0.94); ctx.lineWidth = 3.2; ctx.lineCap = 'round'; ctx.stroke();
 
-    // Breathing inner vitality core
+    // Dimmed vitality-cost preview slice when charging stone shape or acoustic pulse!
+    if (costPreviewFrac > 0.003 && eNorm > remainNorm) {
+      ctx.beginPath();
+      ctx.arc(x, y, r, -Math.PI / 2 + Math.PI * 2 * remainNorm, -Math.PI / 2 + Math.PI * 2 * eNorm);
+      ctx.strokeStyle = rgba(pal.clash, 0.65); ctx.lineWidth = 3.2; ctx.lineCap = 'butt'; ctx.stroke();
+    }
+
     const pulse = eNorm < 0.22 ? (0.85 + 0.15 * Math.sin(tNow * 6.5)) : (0.94 + 0.06 * Math.sin(tNow * 2.4));
     ctx.beginPath(); ctx.arc(x, y, Math.max(3, r * (0.28 + 0.34 * eNorm) * pulse), 0, Math.PI * 2);
     ctx.fillStyle = rgba(ringCol, 0.92); ctx.fill();
@@ -351,7 +456,6 @@
   function drawOuterPassage(ctx, px, py, N, x0, y0, cell, pal, tNow, readyCount, totalAwake) {
     const cx = x0 + (px + 0.5) * cell, cy = y0 + (py + 0.5) * cell;
     const pulse = 0.75 + 0.25 * Math.sin(tNow * 3.0);
-    // Cut a soft luminous passage directly along the outer edge of this tile!
     ctx.save();
     const edgeSpan = cell * 0.76;
     ctx.strokeStyle = rgba(pal.passage, 0.85 * pulse);
@@ -363,14 +467,12 @@
     else { ctx.moveTo(x0 + N * cell - 2, cy - edgeSpan / 2); ctx.lineTo(x0 + N * cell - 2, cy + edgeSpan / 2); }
     ctx.stroke();
 
-    // Soft inward glow wash
     const grad = ctx.createRadialGradient(cx, cy, cell * 0.05, cx, cy, cell * 0.58);
     grad.addColorStop(0, rgba(pal.passage, 0.24 * pulse));
     grad.addColorStop(1, rgba(pal.passage, 0.0));
     ctx.fillStyle = grad;
     ctx.fillRect(x0 + px * cell, y0 + py * cell, cell, cell);
 
-    // Subtle honey-gold readiness pips (1 per awake body gathered!)
     for (let i = 0; i < totalAwake; i++) {
       const ang = -Math.PI / 2 + (i - (totalAwake - 1) * 0.5) * 0.55;
       const rx = cx + Math.cos(ang) * cell * 0.28, ry = cy + Math.sin(ang) * cell * 0.28;
@@ -387,14 +489,14 @@
     if (!truth || !view) return;
     const N = truth.size, cell = side / N;
     const vis = view.vis || [], mem = view.mem || [];
-    const wallSet = new Set((truth.walls || []).map(([x, y]) => `${x},${y}`));
-    const gateSet = new Set((truth.gate_walls || []).map(([x, y]) => `${x},${y}`));
+    const stoneMap = new Map();
+    for (const st of truth.stones || []) stoneMap.set(`${st.pos[0]},${st.pos[1]}`, st);
 
     panelRects.push({ seat: eyeSeat, x: x0, y: y0, side });
     ctx.save();
     ctx.beginPath(); ctx.roundRect(x0, y0, side, side, 14); ctx.clip();
 
-    // 1. Soft Periwinkle floor + sight layers
+    // 1. Soft Periwinkle floor + sight memory
     for (let y = 0; y < N; y++) {
       for (let x = 0; x < N; x++) {
         const idx = y * N + x, isVis = vis[idx] === 1, isMem = mem[idx] === 1;
@@ -405,34 +507,67 @@
           ctx.strokeStyle = rgba(pal.grid, isVis ? 0.72 : 0.38);
           ctx.lineWidth = 0.85; ctx.strokeRect(tx, ty, cell, cell);
         }
-        const k = `${x},${y}`;
-        if ((isVis || isMem) && wallSet.has(k)) {
-          const pad = Math.max(1.5, cell * 0.055);
-          ctx.fillStyle = rgba(pal.wall, isVis ? 0.94 : 0.54);
-          ctx.beginPath(); ctx.roundRect(tx + pad, ty + pad, cell - pad * 2, cell - pad * 2, 6); ctx.fill();
-          ctx.fillStyle = rgba(pal.wallTop, isVis ? 0.35 : 0.16);
-          ctx.fillRect(tx + pad + 2, ty + pad + 1.5, cell - pad * 2 - 4, 2.5);
-        } else if ((isVis || isMem) && gateSet.has(k)) {
-          const pad = Math.max(1.5, cell * 0.055);
-          if (truth.gates_closed) {
-            ctx.fillStyle = rgba(pal.door, isVis ? 0.94 : 0.54);
-            ctx.beginPath(); ctx.roundRect(tx + pad, ty + pad, cell - pad * 2, cell - pad * 2, 6); ctx.fill();
-            ctx.strokeStyle = rgba(pal.doorBar, isVis ? 0.85 : 0.42); ctx.lineWidth = 1.8;
-            ctx.beginPath();
-            ctx.moveTo(tx + pad + 6, ty + cell * 0.38); ctx.lineTo(tx + cell - pad - 6, ty + cell * 0.38);
-            ctx.moveTo(tx + pad + 6, ty + cell * 0.62); ctx.lineTo(tx + cell - pad - 6, ty + cell * 0.62);
-            ctx.stroke();
-          } else {
-            ctx.strokeStyle = rgba(pal.doorOpen, isVis ? 0.46 : 0.24);
-            ctx.setLineDash([4, 4]); ctx.lineWidth = 1.4;
-            ctx.strokeRect(tx + pad + 2, ty + pad + 2, cell - pad * 2 - 4, cell - pad * 2 - 4);
-            ctx.setLineDash([]);
-          }
+      }
+    }
+
+    // 2. Fading Stigmergic Warmth Trails (strictly visible line-of-sight tiles!)
+    for (const tr of view.warmth_trails || []) {
+      const [wx, wy] = tr.pos;
+      const frac = clamp((tr.ttl || 1) / Math.max(1, tr.max_ttl || 6), 0, 1);
+      const col = seatColor(tr.seat, pal).fg;
+      const cx = x0 + (wx + 0.5) * cell, cy = y0 + (wy + 0.5) * cell;
+      const grad = ctx.createRadialGradient(cx, cy, cell * 0.04, cx, cy, cell * 0.44);
+      grad.addColorStop(0, rgba(col, 0.24 * frac));
+      grad.addColorStop(1, rgba(col, 0.0));
+      ctx.fillStyle = grad;
+      ctx.fillRect(x0 + wx * cell, y0 + wy * cell, cell, cell);
+    }
+
+    // 3. Transformable Loose Stones (natural + shaped with weathering bar)
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const idx = y * N + x, isVis = vis[idx] === 1, isMem = mem[idx] === 1;
+        if (!isVis && !isMem) continue;
+        const st = stoneMap.get(`${x},${y}`);
+        if (!st) continue;
+        const tx = x0 + x * cell, ty = y0 + y * cell;
+        const pad = Math.max(2, cell * 0.075);
+        const w = cell - pad * 2, h = cell - pad * 2;
+        ctx.fillStyle = rgba(pal.wall, isVis ? (st.shaped ? 0.86 : 0.94) : 0.50);
+        ctx.beginPath(); ctx.roundRect(tx + pad, ty + pad, w, h, 7); ctx.fill();
+        ctx.fillStyle = rgba(pal.wallTop, isVis ? 0.38 : 0.16);
+        ctx.fillRect(tx + pad + 3, ty + pad + 2, w - 6, 2.5);
+        if (st.shaped) {
+          ctx.strokeStyle = rgba(pal.shapedRim, isVis ? 0.72 : 0.35);
+          ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.roundRect(tx + pad + 0.5, ty + pad + 0.5, w - 1, h - 1, 7); ctx.stroke();
+          // Subtle weathering durability line along bottom edge
+          const dur = clamp((st.ttl || 0) / Math.max(1, st.max_ttl || 48), 0.05, 1);
+          ctx.fillStyle = rgba(pal.shapedRim, isVis ? 0.80 : 0.35);
+          ctx.fillRect(tx + pad + 4, ty + cell - pad - 4, (w - 8) * dur, 2.2);
         }
       }
     }
 
-    // 2. Unified Energy Well + Direct Adjacent Door Latch
+    // 4. Live single-hand shape charging indicator on adjacent tile
+    if (holdMode === 'shape' && holdTargetTile && eyeSeat === snap.human_seat && shapeCharge > 0.04) {
+      const [hx, hy] = holdTargetTile;
+      const tx = x0 + hx * cell, ty = y0 + hy * cell;
+      const pad = Math.max(2, cell * 0.08);
+      const col = holdTargetIsStone ? pal.clash : pal.omi;
+      ctx.save();
+      ctx.fillStyle = rgba(col, 0.16 + 0.24 * shapeCharge);
+      ctx.beginPath(); ctx.roundRect(tx + pad, ty + pad, cell - pad * 2, cell - pad * 2, 7); ctx.fill();
+      ctx.strokeStyle = rgba(col, 0.88);
+      ctx.lineWidth = 2.2;
+      const cx = tx + cell * 0.5, cy = ty + cell * 0.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, cell * 0.28, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * shapeCharge);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 5. Unified Energy Well
     for (const nd of view.nodes || []) {
       const [nx, ny] = nd.pos;
       const cx = x0 + (nx + 0.5) * cell, cy = y0 + (ny + 0.5) * cell;
@@ -441,14 +576,12 @@
         const pulse = 0.90 + 0.10 * Math.sin(tNow * 2.8);
         const warm = (truth.shared_warmth || 0) > 0;
         const soloTicks = truth.well_solo_ticks || 0;
-        // Soft luminous aura
         ctx.beginPath(); ctx.arc(cx, cy, cell * (warm ? 0.42 : 0.34) * pulse, 0, Math.PI * 2);
         ctx.fillStyle = rgba(pal.well, (warm ? 0.26 : 0.16) * a); ctx.fill();
         if (warm && nd.live) {
           ctx.beginPath(); ctx.arc(cx, cy, cell * 0.38 * pulse, 0, Math.PI * 2);
           ctx.strokeStyle = rgba(pal.well, 0.60); ctx.lineWidth = 1.8; ctx.stroke();
         }
-        // Solitary drain countdown arc (visibly shows someone sipping it dry alone!)
         if (soloTicks > 0 && nd.live) {
           ctx.beginPath();
           ctx.arc(cx, cy, cell * 0.32, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (soloTicks / 3));
@@ -456,31 +589,16 @@
         }
         ctx.beginPath(); ctx.arc(cx, cy, cell * 0.17 * pulse, 0, Math.PI * 2);
         ctx.fillStyle = rgba(pal.well, 0.92 * a); ctx.fill();
-      } else if (nd.role === 'latch') {
-        // Draw delicate physical seam linking Latch directly to its adjacent hinged Door!
-        for (const [gx, gy] of truth.gate_walls || []) {
-          if (Math.abs(gx - nx) + Math.abs(gy - ny) === 1) {
-            ctx.beginPath();
-            ctx.moveTo(cx, cy);
-            ctx.lineTo(x0 + (gx + 0.5) * cell, y0 + (gy + 0.5) * cell);
-            ctx.strokeStyle = rgba(pal.latch, 0.42 * a); ctx.lineWidth = 2.0; ctx.stroke();
-          }
-        }
-        ctx.beginPath(); ctx.arc(cx, cy, cell * 0.22, 0, Math.PI * 2);
-        ctx.fillStyle = rgba(pal.latch, 0.16 * a); ctx.fill();
-        ctx.strokeStyle = rgba(pal.latch, 0.78 * a); ctx.lineWidth = 1.8; ctx.stroke();
-        ctx.beginPath(); ctx.arc(cx, cy, cell * 0.08, 0, Math.PI * 2);
-        ctx.fillStyle = rgba(pal.latch, 0.88 * a); ctx.fill();
       }
     }
 
-    // 3. Seamless Outer-Wall Passage (only appears softly along border after 1st Bloom!)
+    // 6. Seamless Outer-Wall Passage
     if (truth.passage_open && truth.passage_pos) {
       const awakeCount = Object.values(truth.beings || {}).filter((b) => !b.dormant).length;
       drawOuterPassage(ctx, truth.passage_pos[0], truth.passage_pos[1], N, x0, y0, cell, pal, tNow, (truth.ready_seats || []).length, awakeCount);
     }
 
-    // 4. Acoustic Pulses crossing walls & fog for true spatial localization!
+    // 7. Grounded In-World Acoustic Pulses crossing stones & fog
     for (const w of snap.active_waves || []) {
       const ox = x0 + ((w.origin[0] + 1) * 0.5) * side;
       const oy = y0 + ((w.origin[1] + 1) * 0.5) * side;
@@ -491,14 +609,13 @@
       const alpha = (1 - frac) * 0.68;
       ctx.beginPath(); ctx.arc(ox, oy, rad, 0, Math.PI * 2);
       ctx.strokeStyle = rgba(col, alpha); ctx.lineWidth = 2.2; ctx.stroke();
-      // Subtle second inner ripple
       if (rad > cell * 0.5) {
         ctx.beginPath(); ctx.arc(ox, oy, rad * 0.72, 0, Math.PI * 2);
         ctx.strokeStyle = rgba(col, alpha * 0.45); ctx.lineWidth = 1.2; ctx.stroke();
       }
     }
 
-    // 5. Embodied Contact / Bloom FX
+    // 8. Embodied Contact / Stone Transform / Bloom FX
     for (const fx of snap.fx || []) {
       const a = clamp((fx.ttl || 3) / 5, 0, 1);
       if (fx.kind === 'clash' && vis[fx.from[1] * N + fx.from[0]]) {
@@ -512,6 +629,16 @@
         ctx.moveTo(x0 + (fx.a[0] + 0.5) * cell, y0 + (fx.a[1] + 0.5) * cell);
         ctx.lineTo(x0 + (fx.b[0] + 0.5) * cell, y0 + (fx.b[1] + 0.5) * cell);
         ctx.strokeStyle = rgba(pal.share, a * 0.85); ctx.lineWidth = 3.0; ctx.stroke();
+      } else if (fx.kind === 'slide' && vis[fx.to[1] * N + fx.to[0]]) {
+        ctx.beginPath();
+        ctx.moveTo(x0 + (fx.from[0] + 0.5) * cell, y0 + (fx.from[1] + 0.5) * cell);
+        ctx.lineTo(x0 + (fx.to[0] + 0.5) * cell, y0 + (fx.to[1] + 0.5) * cell);
+        ctx.strokeStyle = rgba(pal.shapedRim, a * 0.65); ctx.lineWidth = 2.4; ctx.stroke();
+      } else if ((fx.kind === 'solidify' || fx.kind === 'carve' || fx.kind === 'weather') && vis[fx.pos[1] * N + fx.pos[0]]) {
+        const ringCol = fx.kind === 'carve' ? pal.clash : pal.shapedRim;
+        ctx.beginPath();
+        ctx.arc(x0 + (fx.pos[0] + 0.5) * cell, y0 + (fx.pos[1] + 0.5) * cell, cell * (0.28 + (1 - a) * 0.55), 0, Math.PI * 2);
+        ctx.strokeStyle = rgba(ringCol, a * 0.78); ctx.lineWidth = 2.0; ctx.stroke();
       } else if ((fx.kind === 'bloom' || fx.kind === 'passage' || fx.kind === 'solo') && vis[fx.pos[1] * N + fx.pos[0]]) {
         const ringCol = fx.kind === 'solo' ? pal.clash : (fx.kind === 'passage' ? pal.omi : pal.well);
         ctx.beginPath();
@@ -520,17 +647,24 @@
       }
     }
 
-    // 6. Living Bodies (strictly respecting line of sight!)
+    // 9. Living Bodies (strictly line-of-sight)
     const me = truth.beings[eyeSeat];
     const gMap = {};
     for (const [sk, ag] of Object.entries(snap.agents || {})) {
       if (ag.probabilities && typeof ag.probabilities.gate_peer === 'number') gMap[sk] = ag.probabilities.gate_peer;
     }
+    const costPreview = currentCostPreviewFrac();
     if (me) {
-      drawBeing(ctx, eyeSeat, me, x0 + me.pos[0] * cell, y0 + me.pos[1] * cell, cell, pal, tNow, gMap[eyeSeat], eyeSeat === snap.human_seat ? pulseCharge : 0);
+      drawBeing(
+        ctx, eyeSeat, me,
+        x0 + me.pos[0] * cell, y0 + me.pos[1] * cell, cell, pal, tNow,
+        gMap[eyeSeat],
+        (eyeSeat === snap.human_seat && holdMode === 'pulse') ? pulseCharge : 0,
+        eyeSeat === snap.human_seat ? costPreview : 0
+      );
     }
     for (const [os, pb] of Object.entries(view.peers || {})) {
-      drawBeing(ctx, os, pb, x0 + pb.pos[0] * cell, y0 + pb.pos[1] * cell, cell, pal, tNow, gMap[os], 0);
+      drawBeing(ctx, os, pb, x0 + pb.pos[0] * cell, y0 + pb.pos[1] * cell, cell, pal, tNow, gMap[os], 0, 0);
     }
     ctx.restore();
 
@@ -538,22 +672,61 @@
     ctx.strokeStyle = rgba(pal.border, 0.9); ctx.lineWidth = 1.2; ctx.stroke();
   }
 
-  function drawMiniWave(canvasId, seatExpr, pal, colRgb, tNow) {
-    const c = $(canvasId); if (!c) return;
-    const ctx = c.getContext('2d'), W = c.width, H = c.height;
-    ctx.clearRect(0, 0, W, H);
-    const tone = (seatExpr && seatExpr.tone) || [0, 0];
-    const active = !!(seatExpr && seatExpr.active && Math.hypot(tone[0], tone[1]) > 0.05);
-    const amp = active ? clamp(Math.hypot(tone[0], tone[1]) * 12, 4, 14) : 1.0;
-    const f1 = 2.0 + Math.abs(tone[0]) * 2.6, f2 = 1.3 + Math.abs(tone[1]) * 3.2;
-    ctx.beginPath();
-    for (let x = 0; x <= W; x += 2) {
-      const u = x / W, env = Math.sin(u * Math.PI);
-      const y = H * 0.5 + env * amp * (0.65 * Math.sin(u * Math.PI * f1 + tNow * 3.8) + 0.35 * Math.cos(u * Math.PI * f2 - tNow * 2.6));
-      if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  function fmtDelta(v) {
+    const n = Number(v || 0);
+    if (Math.abs(n) < 0.005) return '0';
+    return (n > 0 ? '+' : '') + n.toFixed(1);
+  }
+
+  function syncGlassBox() {
+    if (!glassOpen || !snap) return;
+    $('gbSeedPill').textContent = `#${snap.room_seed || 0} · t=${snap.tick || 0}`;
+    const agB = (snap.agents && (snap.agents.B || snap.agents.A)) || {};
+    const pr = agB.probabilities || {};
+    $('gbMindSrc').textContent = agB.mind_source || '—';
+    const gp = typeof pr.gate_peer === 'number' ? pr.gate_peer : 0.5;
+    $('gbGateVal').textContent = gp.toFixed(3);
+    $('gbGateBar').style.width = `${Math.round(clamp(gp, 0, 1) * 100)}%`;
+    $('gbSurprise').textContent = Number(agB.jepa_surprise || snap.surprise || 0).toFixed(4);
+    const ckl = Number(agB.causal_kl ?? pr.causal_kl ?? 0);
+    const jd = Number(agB.jepa_drop ?? pr.jepa_drop ?? 0);
+    $('gbCausalKl').textContent = `${ckl.toFixed(4)} (ΔJ ${jd >= 0 ? '+' : ''}${jd.toFixed(4)})`;
+    const sp = pr.shape ? `${(pr.shape.shape_prob * 100).toFixed(0)}%` : '—';
+    const pp = pr.ping ? `${(pr.ping.emit_prob * 100).toFixed(0)}%` : '—';
+    $('gbProbs').textContent = `shape ${sp} · pulse ${pp}`;
+    $('gbValue').textContent = typeof pr.value === 'number' ? pr.value.toFixed(3) : '—';
+
+    // Exact ΔE Ledger
+    const tbody = $('gbLedgerBody');
+    let rows = '';
+    for (const s of snap.seats || []) {
+      const e = (snap.energies && snap.energies[s]) ?? 0;
+      const bd = (snap.delta_breakdown && snap.delta_breakdown[s]) || {};
+      const inter = Number(bd.clash || 0) + Number(bd.share || 0);
+      rows += `<tr><td><b>${s}</b></td><td>${Number(e).toFixed(1)}</td><td>${fmtDelta(bd.clock)}</td><td>${fmtDelta(bd.stone)}</td><td>${fmtDelta(bd.pulse)}</td><td>${fmtDelta(bd.well)}</td><td>${fmtDelta(inter)}</td></tr>`;
     }
-    ctx.strokeStyle = rgba(colRgb, active ? 0.90 : 0.32);
-    ctx.lineWidth = active ? 2.1 : 1.2; ctx.stroke();
+    tbody.innerHTML = rows;
+
+    const sumVals = (obj) => Object.values(obj || {}).reduce((a, b) => a + Number(b || 0), 0);
+    $('gbStoneStats').textContent = `${snap.stone_count ?? 0} (${sumVals(snap.stones_slid)}/${sumVals(snap.stones_solidified)}/${sumVals(snap.stones_carved)})`;
+    $('gbSocialStats').textContent = `${snap.blooms_completed ?? 0} · ${sumVals(snap.clashes)} · ${sumVals(snap.shares)}`;
+
+    // Sync sliders (avoid overriding while actively dragging)
+    const p = snap.physics || {};
+    const syncSl = (id, valId, val, digits = 1) => {
+      const el = $(id);
+      if (el && document.activeElement !== el && val !== undefined) el.value = val;
+      if ($(valId) && val !== undefined) $(valId).textContent = digits === 0 ? String(Math.round(val)) : Number(val).toFixed(digits);
+    };
+    syncSl('slStepDrain', 'valStepDrain', p.step_drain, 1);
+    syncSl('slSolidify', 'valSolidify', p.stone_solidify_cost, 1);
+    syncSl('slCarve', 'valCarve', p.stone_carve_cost, 1);
+    syncSl('slWeather', 'valWeather', p.stone_weather_ticks, 0);
+    syncSl('slSiphon', 'valSiphon', p.siphon_damage, 1);
+
+    $('gbConsts').textContent =
+      `Well: +${p.well_warm_gain ?? 4} warm · +${p.solo_gain ?? 10} solo (${p.well_solo_ticks ?? 3}t) · +${p.shared_gain ?? 40} Bloom · ` +
+      `Pulse: -${p.ping_cost_min ?? 0.35}..-${p.ping_cost_max ?? 1.4} · Brace: ×${p.brace_mitigation ?? 0.5} · Trail: ${p.warmth_trail_ttl ?? 6}t · 0% stone/echo refund`;
   }
 
   function syncUI() {
@@ -562,12 +735,13 @@
     $('stateDot').classList.toggle('live', !snap.is_paused);
     for (const b of $('playSeg').querySelectorAll('button')) b.classList.toggle('active', (b.dataset.play === 'agents') === isAgents);
     for (const b of $('bodiesSeg').querySelectorAll('button')) b.classList.toggle('active', Number(b.dataset.bodies) === (snap.seats || []).length);
-    for (const b of $('spaceSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.space === ((snap.depth || 1) >= 2 ? 'doors' : 'open'));
     for (const b of $('worldSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.world === snap.backend);
     for (const b of $('lensSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.lens === lens);
     for (const b of $('mindSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.mind === snap.mind_mode);
     $('soundBtn').classList.toggle('active', soundOn);
-    $('pulseBtn').classList.toggle('hidden', isAgents);
+    $('glassBtn').classList.toggle('active', glassOpen);
+    $('glassDrawer').classList.toggle('hidden', !glassOpen);
+    syncGlassBox();
   }
 
   function maybeChimeNewWaves() {
@@ -601,19 +775,18 @@
   }
 
   function beginPulseCharge() {
-    if (!snap || !snap.human_seat || pulseDownAt !== null) return;
-    pulseDownAt = performance.now();
-    $('pulseBtn').classList.add('charging');
+    if (!snap || !snap.human_seat || holdMode === 'pulse') return;
+    holdMode = 'pulse';
+    holdStartAt = performance.now();
+    pulseCharge = 0.1;
   }
+
   async function releasePulseCharge() {
-    if (pulseDownAt === null) return;
-    const heldMs = performance.now() - pulseDownAt;
-    pulseDownAt = null;
+    if (holdMode !== 'pulse') return;
+    const heldMs = performance.now() - holdStartAt;
+    holdMode = null;
     pulseCharge = 0;
-    $('pulseBtn').classList.remove('charging');
-    $('pulseCore').style.transform = 'scale(1)';
     const intensity = clamp(0.20 + (heldMs / 650) * 0.80, 0.20, 1.0);
-    // Natural continuous timbre: calmer when still/healthy, crisper when urgent
     const meE = (snap && snap.energies && snap.energies[snap.human_seat]) || 65;
     const timbre = clamp((heldKeys.size ? -0.25 : 0.35) + (meE < 30 ? -0.45 : 0.15), -0.95, 0.95);
     playChime(intensity, timbre, false);
@@ -621,11 +794,28 @@
     syncUI();
   }
 
+  async function fireShape(dx, dy) {
+    if (!snap || !snap.human_seat) return;
+    snap = await api('/api/shape', { force: [dx, dy] });
+    syncUI();
+  }
+
   function renderFrame(ts) {
-    if (pulseDownAt !== null) {
-      pulseCharge = clamp((ts - pulseDownAt) / 650, 0.1, 1.0);
-      $('pulseCore').style.transform = `scale(${(1 + pulseCharge * 1.15).toFixed(2)})`;
+    if (holdMode === 'pulse') {
+      pulseCharge = clamp((ts - holdStartAt) / 650, 0.1, 1.0);
+    } else if (holdMode === 'shape') {
+      const elapsed = ts - holdStartAt;
+      shapeCharge = clamp(elapsed / SHAPE_HOLD_MS, 0.05, 1.0);
+      if (elapsed >= SHAPE_HOLD_MS && !holdShapeFired) {
+        holdShapeFired = true;
+        const [dx, dy] = holdDir;
+        holdMode = null;
+        shapeCharge = 0;
+        holdTargetTile = null;
+        fireShape(dx, dy);
+      }
     }
+
     const canvas = $('roomCanvas'), rect = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
     const W = Math.max(260, Math.floor(rect.width)), H = Math.max(260, Math.floor(rect.height));
     if (canvas.width !== Math.floor(W * dpr) || canvas.height !== Math.floor(H * dpr)) {
@@ -639,21 +829,19 @@
     if (snap && snap.views && snap.views.truth) {
       const eye = snap.human_seat || 'A';
       if (lens === 'split') {
-        const gap = 18, side = Math.min(Math.floor((W - gap) / 2), H - 8, 445);
+        const gap = 18, side = Math.min(Math.floor((W - gap) / 2), H - 8, 460);
         const xLeft = Math.floor((W - (side * 2 + gap)) / 2), yTop = Math.floor((H - side) / 2);
         drawPanel(ctx, 'A', xLeft, yTop, side, pal, tNow);
         drawPanel(ctx, 'B', xLeft + side + gap, yTop, side, pal, tNow);
       } else {
-        const side = Math.min(W - 12, H - 8, 470);
+        const side = Math.min(W - 12, H - 8, 520);
         drawPanel(ctx, eye, Math.floor((W - side) / 2), Math.floor((H - side) / 2), side, pal, tNow);
       }
-      const ex = (snap.expression && snap.expression.seats) || {};
-      drawMiniWave('waveA', ex.A, pal, pal.you, tNow);
-      drawMiniWave('waveB', ex.B, pal, pal.omi, tNow);
     }
     requestAnimationFrame(renderFrame);
   }
 
+  // Header controls
   $('playSeg').addEventListener('click', async (e) => {
     const b = e.target.closest('button[data-play]'); if (!b) return;
     const isAgents = b.dataset.play === 'agents';
@@ -663,12 +851,6 @@
   $('bodiesSeg').addEventListener('click', async (e) => {
     const b = e.target.closest('button[data-bodies]'); if (!b) return;
     snap = await api('/api/bodies', { n_agents: Number(b.dataset.bodies) }); syncUI();
-  });
-  $('spaceSeg').addEventListener('click', async (e) => {
-    const b = e.target.closest('button[data-space]'); if (!b) return;
-    const d = b.dataset.space === 'doors' ? 2 : 1;
-    if (snap) snap.depth = d; syncUI();
-    snap = await api('/api/depth', { depth: d }); syncUI();
   });
   $('newRoomBtn').addEventListener('click', async () => { snap = await api('/api/new_room', {}); syncUI(); });
   $('worldSeg').addEventListener('click', async (e) => {
@@ -687,36 +869,106 @@
   });
   $('soundBtn').addEventListener('click', () => { soundOn = !soundOn; if (soundOn) playChime(0.45, 0.35, false); syncUI(); });
   $('themeBtn').addEventListener('click', () => { isDark = !isDark; document.documentElement.classList.toggle('dark', isDark); });
+  $('glassBtn').addEventListener('click', () => { glassOpen = !glassOpen; syncUI(); });
 
-  $('pulseBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); beginPulseCharge(); });
-  window.addEventListener('pointerup', () => { if (pulseDownAt !== null) releasePulseCharge(); });
+  // Live Interactive Glass-Box Physics Sliders
+  const bindSlider = (id, key, valId, digits) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener('input', () => {
+      $(valId).textContent = digits === 0 ? String(Math.round(el.value)) : Number(el.value).toFixed(digits);
+    });
+    el.addEventListener('change', async () => {
+      const payload = {};
+      payload[key] = digits === 0 ? parseInt(el.value, 10) : parseFloat(el.value);
+      snap = await api('/api/physics', payload);
+      syncUI();
+    });
+  };
+  bindSlider('slStepDrain', 'step_drain', 'valStepDrain', 1);
+  bindSlider('slSolidify', 'stone_solidify_cost', 'valSolidify', 1);
+  bindSlider('slCarve', 'stone_carve_cost', 'valCarve', 1);
+  bindSlider('slWeather', 'stone_weather_ticks', 'valWeather', 0);
+  bindSlider('slSiphon', 'siphon_damage', 'valSiphon', 1);
 
-  $('roomCanvas').addEventListener('pointerdown', async (e) => {
+  // Single-hand Canvas Pointer:
+  //  - Hold self -> charge acoustic pulse
+  //  - Quick click adjacent -> Move / Slide loose stone / Push
+  //  - Long-press (~280ms) adjacent -> Solidify empty / Carve stone
+  $('roomCanvas').addEventListener('pointerdown', (e) => {
     if (!snap || !snap.human_seat || !panelRects.length) return;
     const rect = $('roomCanvas').getBoundingClientRect(), mx = e.clientX - rect.left, my = e.clientY - rect.top, pr = panelRects[0];
     if (mx < pr.x || mx > pr.x + pr.side || my < pr.y || my > pr.y + pr.side) return;
     const N = snap.size || 7;
-    const gx = Math.floor(((mx - pr.x) / pr.side) * N), gy = Math.floor(((my - pr.y) / pr.side) * N);
+    const gx = clamp(Math.floor(((mx - pr.x) / pr.side) * N), 0, N - 1);
+    const gy = clamp(Math.floor(((my - pr.y) / pr.side) * N), 0, N - 1);
     const me = snap.views.truth.beings[snap.human_seat]; if (!me) return;
     const dx = gx - me.tile[0], dy = gy - me.tile[1];
-    if (dx === 0 && dy === 0) beginPulseCharge();
-    else {
-      snap = await api('/api/step', { force: [Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : 0, Math.abs(dy) > Math.abs(dx) ? Math.sign(dy) : 0] });
-      syncUI();
+    if (dx === 0 && dy === 0) {
+      beginPulseCharge();
+      return;
+    }
+    const cdx = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : 0;
+    const cdy = Math.abs(dy) > Math.abs(dx) ? Math.sign(dy) : 0;
+    const tx = me.tile[0] + cdx, ty = me.tile[1] + cdy;
+    const wallSet = new Set((snap.views.truth.walls || []).map(([wx, wy]) => `${wx},${wy}`));
+    holdMode = 'shape';
+    holdStartAt = performance.now();
+    holdDir = [cdx, cdy];
+    holdTargetTile = [tx, ty];
+    holdTargetIsStone = wallSet.has(`${tx},${ty}`);
+    holdShapeFired = false;
+    shapeCharge = 0.05;
+  });
+
+  window.addEventListener('pointerup', async () => {
+    if (holdMode === 'pulse') {
+      await releasePulseCharge();
+    } else if (holdMode === 'shape') {
+      const fired = holdShapeFired;
+      const [dx, dy] = holdDir;
+      holdMode = null;
+      shapeCharge = 0;
+      holdTargetTile = null;
+      if (!fired && (dx !== 0 || dy !== 0)) {
+        // Quick click -> normal Move / Slide loose stone / Push
+        snap = await api('/api/step', { force: [dx, dy] });
+        syncUI();
+      }
     }
   });
 
-  window.addEventListener('keydown', (e) => {
+  window.addEventListener('keydown', async (e) => {
+    if (e.code === 'KeyI' && !e.metaKey && !e.ctrlKey) {
+      e.preventDefault(); glassOpen = !glassOpen; syncUI(); return;
+    }
     if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) beginPulseCharge(); return; }
-    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
-      e.preventDefault(); heldKeys.add(e.code); pushForce(true);
+    const dirMap = {
+      KeyW: [0, -1], ArrowUp: [0, -1],
+      KeyS: [0, 1], ArrowDown: [0, 1],
+      KeyA: [-1, 0], ArrowLeft: [-1, 0],
+      KeyD: [1, 0], ArrowRight: [1, 0],
+    };
+    if (dirMap[e.code]) {
+      e.preventDefault();
+      if (e.shiftKey) {
+        if (!e.repeat) {
+          const [dx, dy] = dirMap[e.code];
+          await fireShape(dx, dy);
+        }
+        return;
+      }
+      heldKeys.add(e.code);
+      pushForce(true);
     }
   });
   window.addEventListener('keyup', (e) => {
     if (e.code === 'Space') { e.preventDefault(); releasePulseCharge(); return; }
     if (heldKeys.delete(e.code)) pushForce(false);
   });
-  window.addEventListener('blur', () => { heldKeys.clear(); pulseDownAt = null; pulseCharge = 0; pushForce(false); });
+  window.addEventListener('blur', () => {
+    heldKeys.clear(); holdMode = null; pulseCharge = 0; shapeCharge = 0; holdTargetTile = null; pushForce(false);
+  });
 
   refreshState();
   setInterval(refreshState, 220);

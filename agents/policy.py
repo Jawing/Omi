@@ -1,4 +1,4 @@
-"""Omi 8.0 AgenticOmi: Agent-internal Homeostatic RL (zero world reward table), latent JEPA surprise & 0-KL BPTT PPO."""
+"""Omi 10.0 AgenticOmi: Agent-internal Homeostatic RL, stone shaping, latent JEPA surprise, counterfactual Causal Influence D_KL & 0-KL BPTT PPO."""
 
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ class RunningNormalizer:
 
 
 class AgenticOmi:
-    """Minimally general recurrent mind: internal Homeostatic RL + latent JEPA surprise + persistent cross-room 0-KL BPTT PPO."""
+    """Minimally general recurrent mind: internal Homeostatic RL + stone shaping + latent JEPA + Causal Influence D_KL + 0-KL BPTT PPO."""
 
     def __init__(
         self,
@@ -86,7 +86,6 @@ class AgenticOmi:
             silence_init_bias=self.config.silence_init_bias,
         ).to(self.device)
 
-        # Latent JEPA-style predictor: predicts LayerNorm'd next GRU latent sg(h_{t+1})!
         self.predictor = EnsembleWorldPredictor(
             hidden_dim=self.config.hidden_dim,
             tone_dim=self.tone_dim,
@@ -107,6 +106,8 @@ class AgenticOmi:
         self.last_epistemic: float = 0.0
         self.last_pred_error: float = 0.0
         self.last_learning_progress: float = 0.0
+        self.last_causal_kl: float = 0.0
+        self.last_jepa_drop: float = 0.0
         self.last_decision: dict[str, Any] = {}
         self.last_ppo_stats: dict[str, float] = {}
         self.total_ticks: int = 0
@@ -193,46 +194,86 @@ class AgenticOmi:
         e_norm = float(np.clip(self.budget.energy / max(1e-6, self.budget.max_energy), 0.0, 1.0))
         still_norm = float(min(1.0, silent_ticks / 10.0))
         can_emit_flag = bool(self.budget.can_emit())
+        can_shape_flag = bool(e_norm > 0.07)
+
+        e_t = torch.tensor([[e_norm]], dtype=torch.float32, device=self.device)
+        st_t = torch.tensor([[still_norm]], dtype=torch.float32, device=self.device)
 
         out = self.core.forward_tick(
             obs_t,
             msg_t,
             h_in,
-            energy=torch.tensor([[e_norm]], dtype=torch.float32, device=self.device),
-            still_norm=torch.tensor([[still_norm]], dtype=torch.float32, device=self.device),
+            energy=e_t,
+            still_norm=st_t,
             can_emit=torch.tensor([1.0 if can_emit_flag else 0.0], dtype=torch.float32, device=self.device),
+            can_shape=torch.tensor([1.0 if can_shape_flag else 0.0], dtype=torch.float32, device=self.device),
             deterministic=deterministic,
         )
         self.h = out["h_next"].detach()
 
         force_np = out["force_action"].squeeze(0).cpu().numpy().astype(np.float32)
+        shape_idx = int(out["shape_action"].item())
+        shaped = bool(shape_idx == 1 and can_shape_flag)
         emit_idx = int(out["emit_action"].item())
         emitted = bool(emit_idx == 1 and can_emit_flag)
         tone_np = out["tone_action"].squeeze(0).cpu().numpy().astype(np.float32)
         gate_val = float(out["gate_action"].item())
         gate_mean = float(out["gate_mean"].item())
+        shape_probs = torch.softmax(out["shape_dist"].logits, dim=-1).squeeze(0).cpu().numpy()
         emit_probs = torch.softmax(out["emit_dist"].logits, dim=-1).squeeze(0).cpu().numpy()
 
+        # Exact Counterfactual Causal Influence D_KL(P(a|h,m) || P(a|h,0)) + JEPA uncertainty shift
+        ci = self.core.compute_causal_influence(obs_t, msg_t, h_in, energy=e_t, still_norm=st_t)
+        causal_kl = float(ci["total_kl"])
+        jepa_drop = 0.0
+        if causal_kl > 0.0 or float(np.linalg.norm(msg_arr)) > 1e-4:
+            f_t = out["force_action"].detach()
+            sh_t = torch.tensor([[1.0 if shaped else 0.0]], dtype=torch.float32, device=self.device)
+            em_t = torch.tensor([[1.0 if emitted else 0.0]], dtype=torch.float32, device=self.device)
+            tn_t = out["tone_action"].detach()
+            ep_h = self.predictor.epistemic_uncertainty(ci["h_heard"], f_t, em_t, tn_t, shaped=sh_t)
+            ep_s = self.predictor.epistemic_uncertainty(ci["h_silent"], f_t, em_t, tn_t, shaped=sh_t)
+            jepa_drop = float(ep_s - ep_h)
+        self.last_causal_kl = causal_kl
+        self.last_jepa_drop = jepa_drop
+
         total_lp = float(
-            (out["force_log_prob"] + out["emit_log_prob"] + out["tone_log_prob"] + out["gate_log_prob"]).item()
+            (
+                out["force_log_prob"]
+                + out["shape_log_prob"]
+                + out["emit_log_prob"]
+                + out["tone_log_prob"]
+                + out["gate_log_prob"]
+            ).item()
         )
         value = float(out["value"].item())
 
         decision: dict[str, Any] = {
             "force_action": force_np,
+            "shape_idx": shape_idx,
+            "shaped": shaped,
             "emit_idx": emit_idx,
             "emitted": emitted,
             "tone": tone_np.tolist(),
             "gate_val": gate_val,
+            "causal_kl": causal_kl,
+            "jepa_drop": jepa_drop,
             "log_prob": total_lp,
             "value": value,
             "energy_norm": e_norm,
             "still_norm": still_norm,
             "can_emit": 1.0 if can_emit_flag else 0.0,
+            "can_shape": 1.0 if can_shape_flag else 0.0,
             "h_in": h_in.squeeze(0).cpu().numpy().astype(np.float32),
             "h_out": self.h.squeeze(0).cpu().numpy().astype(np.float32),
             "probabilities": {
                 "move": {"mean": [round(float(x), 3) for x in out["force_dist"].mean.squeeze(0).tolist()]},
+                "shape": {
+                    "idle_prob": round(float(shape_probs[0]), 4),
+                    "shape_prob": round(float(shape_probs[1]), 4),
+                    "shaped": shaped,
+                    "energy_masked": not can_shape_flag,
+                },
                 "ping": {
                     "still_prob": round(float(emit_probs[0]), 4),
                     "emit_prob": round(float(emit_probs[1]), 4),
@@ -241,6 +282,8 @@ class AgenticOmi:
                     "energy_masked": not can_emit_flag,
                 },
                 "gate_peer": round(gate_mean, 4),
+                "causal_kl": round(causal_kl, 4),
+                "jepa_drop": round(jepa_drop, 4),
                 "value": round(value, 4),
             },
         }
@@ -264,7 +307,9 @@ class AgenticOmi:
             "energy_norm": float(decision["energy_norm"]),
             "still_norm": float(decision["still_norm"]),
             "can_emit": float(decision["can_emit"]),
+            "can_shape": float(decision.get("can_shape", 1.0)),
             "force_action": np.asarray(decision["force_action"], dtype=np.float32).copy(),
+            "shape_idx": int(decision.get("shape_idx", 0)),
             "emit_idx": int(decision["emit_idx"]),
             "tone_action": np.asarray(decision["tone"], dtype=np.float32).copy(),
             "gate_action": float(decision["gate_val"]),
@@ -310,6 +355,7 @@ class AgenticOmi:
         # 2. Latent JEPA-style Forward Dynamics Predictor: predict stop-gradient sg(h_{t+1})!
         h_t = torch.as_tensor(decision["h_out"], dtype=torch.float32, device=self.device).unsqueeze(0)
         f_t = torch.as_tensor(decision["force_action"], dtype=torch.float32, device=self.device).unsqueeze(0)
+        sh_t = torch.tensor([[1.0 if decision.get("shaped", False) else 0.0]], dtype=torch.float32, device=self.device)
         em_t = torch.tensor([[1.0 if decision["emitted"] else 0.0]], dtype=torch.float32, device=self.device)
         tn_t = torch.as_tensor(decision["tone"], dtype=torch.float32, device=self.device).unsqueeze(0)
 
@@ -319,7 +365,7 @@ class AgenticOmi:
         next_still_t = torch.tensor([[float(decision["still_norm"])]], dtype=torch.float32, device=self.device)
         target_h_next = self.core.encode_latent(next_obs_t, next_msg_t, h_t, energy=next_e_t, still_norm=next_still_t)
 
-        pred_loss, pred_error, epistemic = self.predictor.predict_stats(h_t, f_t, em_t, tn_t, target_h_next)
+        pred_loss, pred_error, epistemic = self.predictor.predict_stats(h_t, f_t, em_t, tn_t, target_h_next, shaped=sh_t)
         self.pred_opt.zero_grad()
         pred_loss.backward()
         nn.utils.clip_grad_norm_(self.predictor.parameters(), self.config.max_grad_norm)
@@ -354,6 +400,7 @@ class AgenticOmi:
             "homeostatic_reward": r_homeo,
             "intrinsic_reward": intrinsic,
             "total_reward": total_r,
+            "causal_kl": float(decision.get("causal_kl", 0.0)),
         }
 
     def _compute_gae(self, rollout: list[dict[str, Any]], next_value: float) -> tuple[np.ndarray, np.ndarray]:
@@ -387,14 +434,22 @@ class AgenticOmi:
                     energy=torch.tensor([[tr["energy_norm"]]], dtype=torch.float32, device=self.device),
                     still_norm=torch.tensor([[tr["still_norm"]]], dtype=torch.float32, device=self.device),
                     can_emit=torch.tensor([tr["can_emit"]], dtype=torch.float32, device=self.device),
+                    can_shape=torch.tensor([tr.get("can_shape", 1.0)], dtype=torch.float32, device=self.device),
                     force_action=torch.as_tensor(tr["force_action"], dtype=torch.float32, device=self.device).unsqueeze(0),
+                    shape_action=torch.tensor([tr.get("shape_idx", 0)], dtype=torch.long, device=self.device),
                     emit_action=torch.tensor([tr["emit_idx"]], dtype=torch.long, device=self.device),
                     tone_action=torch.as_tensor(tr["tone_action"], dtype=torch.float32, device=self.device).unsqueeze(0),
                     gate_action=torch.tensor([[tr["gate_action"]]], dtype=torch.float32, device=self.device),
                     deterministic=False,
                 )
-                lp = out["force_log_prob"] + out["emit_log_prob"] + out["tone_log_prob"] + out["gate_log_prob"]
-                ent = out["force_entropy"] + out["emit_entropy"] + out["tone_entropy"]
+                lp = (
+                    out["force_log_prob"]
+                    + out["shape_log_prob"]
+                    + out["emit_log_prob"]
+                    + out["tone_log_prob"]
+                    + out["gate_log_prob"]
+                )
+                ent = out["force_entropy"] + out["shape_entropy"] + out["emit_entropy"] + out["tone_entropy"]
                 lps.append(lp.squeeze(0))
                 ents.append(ent.squeeze(0))
                 g_ents.append(out["gate_entropy"].squeeze(0))
@@ -425,7 +480,6 @@ class AgenticOmi:
         if adv_np.size > 1:
             adv_np = (adv_np - adv_np.mean()) / (adv_np.std() + 1e-8)
 
-        # Split chunks at L, trial done, OR room_done so carried-memory h_in stays exact 0-KL!
         chunks: list[list[dict[str, Any]]] = []
         chunk_idx: list[list[int]] = []
         cur_c: list[dict[str, Any]] = []

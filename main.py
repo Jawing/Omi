@@ -1,4 +1,4 @@
-"""Omi 8.0 CLI entrypoint: serve | play | train | eval | demo."""
+"""Omi 10.0 CLI entrypoint: serve | play | train | eval | demo."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import argparse
 from pathlib import Path
 import sys
 
+from agents.export_js import DEFAULT_EXPORT_PATH
 from agents.runner import LiveRoom
 from config import AgentConfig, EvalConfig, KernelConfig, WorldConfig
 from eval.harness import evaluate_checkpoints, format_eval_markdown, run_eval_suite
@@ -41,7 +42,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         human_seat=human,
         checkpoint=args.checkpoint,
     )
-    print(f"omi 8.0 running at http://{args.host}:{args.port} (world={args.world}, depth={args.depth}, clock={args.clock})")
+    print(f"omi 10.0 running at http://{args.host}:{args.port} (world={args.world}, depth={args.depth}, clock={args.clock})")
     app.run(host=args.host, port=args.port, debug=False)
     return 0
 
@@ -62,20 +63,28 @@ def cmd_train(args: argparse.Namespace) -> int:
         checkpoint_every=args.checkpoint_every,
         seed=args.seed,
     )
-    summary = train_self_play(world_cfg=w_cfg, agent_cfg=a_cfg, output_dir=args.out, verbose=True)
+    export_path = Path(args.export_js) if args.export_js else None
+    summary = train_self_play(
+        world_cfg=w_cfg,
+        agent_cfg=a_cfg,
+        output_dir=args.out,
+        export_js_path=export_path,
+        verbose=True,
+    )
     print(f"\nSaved checkpoint -> {summary['latest_checkpoint']}")
+    print(f"Exported JS weights -> {summary['exported_weights']}")
     return 0
 
 
 def cmd_eval(args: argparse.Namespace) -> int:
     if args.compare_checkpoints:
         evo = evaluate_checkpoints(args.compare_checkpoints, backend=args.world or "grid", episodes=args.episodes)
-        print("\nCheckpoint Evolution (Omi 8.0 Unseen Seeds & Unseen Partners):")
-        print(f"{'Checkpoint':<20} {'OpenClr':>7} {'CoopE':>7} {'AdvE':>7} {'TriClr':>7} {'GateD':>7}")
+        print("\nCheckpoint Evolution (Omi 10.0 Unseen Seeds & Unseen Partners):")
+        print(f"{'Checkpoint':<20} {'OpenClr':>7} {'CoopE':>7} {'AdvE':>7} {'TriClr':>7} {'GateD':>7} {'KL':>7}")
         for r in evo:
             print(
                 f"{r['checkpoint']:<20} {r['open_clear']:>7.2f} {r['coop_eng']:>7.1f} "
-                f"{r['adv_eng']:>7.1f} {r['triad_clear']:>7.2f} {r['gate_delta']:>+7.2f}"
+                f"{r['adv_eng']:>7.1f} {r['triad_clear']:>7.2f} {r['gate_delta']:>+7.2f} {r['causal_kl']:>7.4f}"
             )
         return 0
 
@@ -92,16 +101,17 @@ def cmd_eval(args: argparse.Namespace) -> int:
 
 def cmd_demo(args: argparse.Namespace) -> int:
     out_root = Path(args.out)
-    print("=== 1/2 Train From 0 (Homeostatic RL + Latent JEPA + Checkpoint-Pool Self-Play · Zero Scripted Bots) ===")
+    print("=== 1/2 Train From 0 (Homeostatic RL + ACCEL Stone Evolution + Latent JEPA + Checkpoint-Pool Self-Play) ===")
     run = train_self_play(
-        world_cfg=WorldConfig(backend="grid", depth=0, max_steps=46, continuous_flow=False),
+        world_cfg=WorldConfig(backend="grid", depth=0, max_steps=48, continuous_flow=False),
         agent_cfg=AgentConfig(total_steps=args.steps, rollout_steps=256, seq_len=16, checkpoint_every=max(1024, args.steps // 2)),
         output_dir=out_root / "grid_pool",
+        export_js_path=DEFAULT_EXPORT_PATH,
         verbose=True,
     )
     print("\n=== 2/2 Zero-Shot Generalization (Unseen Seeds 5000+ & Unseen Partners · Grid + MuJoCo Twin) ===")
     rep0 = run_eval_suite(EvalConfig(episodes_per_suite=6, max_steps=56, seed=5000, backends=["grid", "mujoco"], output_dir=str(out_root / "eval_from0")), checkpoint=None, policy_label="From 0")
-    rep1 = run_eval_suite(EvalConfig(episodes_per_suite=6, max_steps=56, seed=5000, backends=["grid", "mujoco"], output_dir=str(out_root / "eval_pool")), checkpoint=run["latest_checkpoint"], policy_label="Pool Self-Play")
+    rep1 = run_eval_suite(EvalConfig(episodes_per_suite=6, max_steps=56, seed=5000, backends=["grid", "mujoco"], output_dir=str(out_root / "eval_trained")), checkpoint=run["latest_checkpoint"], policy_label="Trained (ACCEL+Pool)")
     print(format_eval_markdown(rep0))
     print(format_eval_markdown(rep1))
     return 0
@@ -110,7 +120,7 @@ def cmd_demo(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="omi",
-        description="Omi 8.0 — Pure-physics unbounded rooms, Homeostatic RL, latent JEPA & checkpoint-pool self-play from 0",
+        description="Omi 10.0 — Transformable stone matter, Homeostatic RL, ACCEL + checkpoint-pool self-play, Causal Influence D_KL & Glass-Box Studio",
     )
     parser.add_argument("--debug", action="store_true")
     parser.add_argument("--log-file", default="runs/debug.log")
@@ -127,7 +137,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_play.add_argument("--no-online-learn", action="store_true")
     p_play.set_defaults(func=cmd_play)
 
-    p_serve = sub.add_parser("serve", help="Launch Omi 8.0 minimal diegetic web studio (Grid & MuJoCo twin)")
+    p_serve = sub.add_parser("serve", help="Launch Omi 10.0 Soft Periwinkle Glass-Box Web Studio (Grid & MuJoCo twin)")
     p_serve.add_argument("--world", choices=["grid", "mujoco"], default="grid")
     p_serve.add_argument("--depth", type=int, default=1)
     p_serve.add_argument("--seat", choices=["A", "B", "C", "none"], default="A")
@@ -138,16 +148,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument("--port", type=int, default=7860)
     p_serve.set_defaults(func=cmd_serve)
 
-    p_train = sub.add_parser("train", help="Train unified Homeostatic RL mind from 0 via checkpoint-pool self-play")
+    p_train = sub.add_parser("train", help="Train unified Homeostatic RL mind from 0 via ACCEL + checkpoint-pool self-play")
     p_train.add_argument("--world", choices=["grid", "mujoco"], default="grid")
     p_train.add_argument("--depth", type=int, default=0, help="0 cycles procedural depths 1-3")
-    p_train.add_argument("--steps", type=int, default=8192)
+    p_train.add_argument("--steps", type=int, default=12288)
     p_train.add_argument("--rollout-steps", type=int, default=256)
     p_train.add_argument("--seq-len", type=int, default=16)
     p_train.add_argument("--trial-rooms", type=int, default=3)
     p_train.add_argument("--pool-max", type=int, default=12)
-    p_train.add_argument("--max-steps", type=int, default=46)
-    p_train.add_argument("--checkpoint-every", type=int, default=2048)
+    p_train.add_argument("--max-steps", type=int, default=48)
+    p_train.add_argument("--checkpoint-every", type=int, default=4096)
+    p_train.add_argument("--export-js", type=str, default=None, help="Optional path for compact Q16 browser JSON weights")
     p_train.add_argument("--seed", type=int, default=42)
     p_train.add_argument("--out", default="runs/pool")
     p_train.set_defaults(func=cmd_train)
@@ -162,8 +173,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_eval.add_argument("--out", default="runs/eval")
     p_eval.set_defaults(func=cmd_eval)
 
-    p_demo = sub.add_parser("demo", help="End-to-end From-0 vs Checkpoint-Pool Self-Play demo across Grid & MuJoCo")
-    p_demo.add_argument("--steps", type=int, default=8192)
+    p_demo = sub.add_parser("demo", help="End-to-end From-0 vs Trained (ACCEL+Pool) demo across Grid & MuJoCo")
+    p_demo.add_argument("--steps", type=int, default=12288)
     p_demo.add_argument("--out", default="runs/demo")
     p_demo.set_defaults(func=cmd_demo)
 

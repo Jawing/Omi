@@ -1,4 +1,4 @@
-"""Omi 8.0 lean recurrent core: 1D Peer Trust Gate + GRU + 5D Actions + Latent JEPA-style EnsembleWorldPredictor."""
+"""Omi 10.0 lean recurrent core: 1D Peer Trust Gate + GRU + Move/Shape/Pulse heads + exact Counterfactual Causal Influence + Latent JEPA Ensemble."""
 
 from __future__ import annotations
 
@@ -18,12 +18,13 @@ def _ortho(layer: nn.Linear, std: float = np.sqrt(2.0), bias: float = 0.0) -> nn
 
 
 class RecurrentOmiCore(nn.Module):
-    """Minimal, zero-bloat recurrent mind shared identically across Grid and MuJoCo Twin.
+    """Minimal, zero-bloat recurrent mind shared identically across Grid, MuJoCo Twin & JS Browser Engine.
 
     - Inputs: 32d natural ego-sight + proprioception/contact + 4d heard peer tone [dx, dy, t0, t1].
-    - Peer Trust Gate `g_peer ~ Beta(a, b)` modulates strictly the 4d incoming peer ping.
+    - Peer Trust Gate `g_peer ~ Beta(a, b)` modulates strictly the 4d incoming peer pulse.
     - Persistent GRU `h_t` carries cross-room context for the same peer (SHAPER-style reciprocity).
-    - Outputs: `move [-1,1]^2`, `emit {0,1}`, `tone [-1,1]^2`, `g_peer (0,1)`, `value`.
+    - Outputs: `move [-1,1]^2`, `shape {0,1}`, `emit {0,1}`, `tone [-1,1]^2`, `g_peer (0,1)`, `value`.
+    - Counterfactual Causal Influence: exact analytical KL divergence D_KL(P(a|h,m) || P(a|h,0)).
     """
 
     def __init__(
@@ -33,6 +34,7 @@ class RecurrentOmiCore(nn.Module):
         tone_dim: int = 2,
         hidden_dim: int = 64,
         silence_init_bias: float = 1.05,
+        shape_idle_bias: float = 1.60,
     ) -> None:
         super().__init__()
         self.obs_dim = int(obs_dim)
@@ -53,6 +55,10 @@ class RecurrentOmiCore(nn.Module):
 
         self.force_head = _ortho(nn.Linear(hidden_dim, 2), std=0.1)
         self.force_log_std = nn.Parameter(torch.full((2,), -0.60))
+
+        self.shape_head = _ortho(nn.Linear(hidden_dim, 2), std=0.05)
+        with torch.no_grad():
+            self.shape_head.bias[0] = float(shape_idle_bias)
 
         self.emit_head = _ortho(nn.Linear(hidden_dim, 2), std=0.05)
         with torch.no_grad():
@@ -87,6 +93,54 @@ class RecurrentOmiCore(nn.Module):
         core_in = self.input_proj(torch.cat([obs, gated_msg, scalars], dim=-1))
         return self.h_norm(self.gru(core_in, h_prev)).detach()
 
+    @torch.no_grad()
+    def compute_causal_influence(
+        self,
+        obs: torch.Tensor,
+        msg: torch.Tensor,
+        h_prev: torch.Tensor,
+        *,
+        energy: torch.Tensor,
+        still_norm: torch.Tensor,
+    ) -> dict[str, Any]:
+        """Exact analytical counterfactual Causal Influence D_KL(P(a|h,m) || P(a|h,0)) when hearing a pulse."""
+        has_msg = bool((msg.norm(dim=-1) > 1e-4).any().item())
+        h_heard = self.encode_latent(obs, msg, h_prev, energy=energy, still_norm=still_norm)
+        if not has_msg:
+            return {
+                "total_kl": 0.0,
+                "move_kl": 0.0,
+                "shape_kl": 0.0,
+                "emit_kl": 0.0,
+                "h_heard": h_heard,
+                "h_silent": h_heard,
+            }
+
+        h_silent = self.encode_latent(obs, torch.zeros_like(msg), h_prev, energy=energy, still_norm=still_norm)
+
+        mu_h = torch.tanh(self.force_head(h_heard))
+        mu_s = torch.tanh(self.force_head(h_silent))
+        f_std = torch.exp(torch.clamp(self.force_log_std, -2.2, -0.05))
+        move_kl = float((0.5 * (((mu_h - mu_s) / f_std) ** 2).sum(dim=-1)).mean().item())
+
+        p_sh_h = torch.softmax(self.shape_head(h_heard), dim=-1).clamp(1e-6, 1.0)
+        p_sh_s = torch.softmax(self.shape_head(h_silent), dim=-1).clamp(1e-6, 1.0)
+        shape_kl = float((p_sh_h * (p_sh_h.log() - p_sh_s.log())).sum(dim=-1).mean().item())
+
+        p_em_h = torch.softmax(self.emit_head(h_heard), dim=-1).clamp(1e-6, 1.0)
+        p_em_s = torch.softmax(self.emit_head(h_silent), dim=-1).clamp(1e-6, 1.0)
+        emit_kl = float((p_em_h * (p_em_h.log() - p_em_s.log())).sum(dim=-1).mean().item())
+
+        total_kl = max(0.0, move_kl + shape_kl + emit_kl)
+        return {
+            "total_kl": total_kl,
+            "move_kl": max(0.0, move_kl),
+            "shape_kl": max(0.0, shape_kl),
+            "emit_kl": max(0.0, emit_kl),
+            "h_heard": h_heard,
+            "h_silent": h_silent,
+        }
+
     def forward_tick(
         self,
         obs: torch.Tensor,
@@ -96,7 +150,9 @@ class RecurrentOmiCore(nn.Module):
         energy: torch.Tensor,
         still_norm: torch.Tensor,
         can_emit: torch.Tensor | None = None,
+        can_shape: torch.Tensor | None = None,
         force_action: torch.Tensor | None = None,
+        shape_action: torch.Tensor | None = None,
         emit_action: torch.Tensor | None = None,
         tone_action: torch.Tensor | None = None,
         gate_action: torch.Tensor | None = None,
@@ -125,6 +181,17 @@ class RecurrentOmiCore(nn.Module):
         f_act = (f_mean if deterministic else torch.clamp(force_dist.sample(), -1.0, 1.0)) if force_action is None else force_action
         force_lp = force_dist.log_prob(f_act).sum(-1)
         force_ent = force_dist.entropy().sum(-1)
+
+        s_logits = self.shape_head(h_next)
+        if can_shape is not None:
+            smask = can_shape.view(-1, 1) > 0.5
+            s_forced = torch.full_like(s_logits, -1e9)
+            s_forced[:, 0] = 0.0
+            s_logits = torch.where(smask, s_logits, s_forced)
+        shape_dist = Categorical(logits=s_logits)
+        s_act = (torch.argmax(s_logits, dim=-1) if deterministic else shape_dist.sample()) if shape_action is None else shape_action.long()
+        shape_lp = shape_dist.log_prob(s_act)
+        shape_ent = shape_dist.entropy()
 
         e_logits = self.emit_head(h_next)
         if can_emit is not None:
@@ -156,6 +223,10 @@ class RecurrentOmiCore(nn.Module):
             "force_dist": force_dist,
             "force_log_prob": force_lp,
             "force_entropy": force_ent,
+            "shape_action": s_act,
+            "shape_dist": shape_dist,
+            "shape_log_prob": shape_lp,
+            "shape_entropy": shape_ent,
             "emit_action": e_act,
             "emit_dist": emit_dist,
             "emit_log_prob": emit_lp,
@@ -175,7 +246,8 @@ class EnsembleWorldPredictor(nn.Module):
         super().__init__()
         self.ensemble_size = max(2, int(ensemble_size))
         self.target_dim = int(target_dim)
-        in_dim = hidden_dim + 2 + 1 + tone_dim
+        # Input: h (64) + force (2) + shaped (1) + emitted (1) + tone (2) = 70
+        in_dim = hidden_dim + 2 + 1 + 1 + tone_dim
         self.members = nn.ModuleList(
             [
                 nn.Sequential(
@@ -193,9 +265,23 @@ class EnsembleWorldPredictor(nn.Module):
         force: torch.Tensor,
         emitted: torch.Tensor,
         tone: torch.Tensor,
+        shaped: torch.Tensor | None = None,
     ) -> torch.Tensor:
-        x = torch.cat([h, force, emitted, tone], dim=-1)
+        sh = torch.zeros_like(emitted) if shaped is None else shaped
+        x = torch.cat([h, force, sh, emitted, tone], dim=-1)
         return torch.stack([m(x) for m in self.members], dim=0)
+
+    @torch.no_grad()
+    def epistemic_uncertainty(
+        self,
+        h: torch.Tensor,
+        force: torch.Tensor,
+        emitted: torch.Tensor,
+        tone: torch.Tensor,
+        shaped: torch.Tensor | None = None,
+    ) -> float:
+        preds = self.forward(h, force, emitted, tone, shaped=shaped)
+        return float(preds.var(dim=0, unbiased=False).mean().item())
 
     def predict_stats(
         self,
@@ -204,8 +290,9 @@ class EnsembleWorldPredictor(nn.Module):
         emitted: torch.Tensor,
         tone: torch.Tensor,
         target: torch.Tensor,
+        shaped: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, float, float]:
-        preds = self.forward(h, force, emitted, tone)
+        preds = self.forward(h, force, emitted, tone, shaped=shaped)
         mean_pred = preds.mean(dim=0)
         loss = F.mse_loss(preds, target.unsqueeze(0).expand_as(preds))
         pred_error = float(F.mse_loss(mean_pred, target).item())

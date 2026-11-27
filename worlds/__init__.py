@@ -1,4 +1,4 @@
-"""Omi 8.5 worlds: pure-physics chamber-partitioned continuous ProceduralGridWorld, MuJoCoTwinWorld & Gym wrapper."""
+"""Omi 10.0 worlds: pure-physics transformable stone matter, 1 Energy Well, stigmergic trails & MuJoCo Twin."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from worlds.rules import (
     VitalityRules,
     connected_components,
     generate_procedural_room,
+    mutate_stones,
 )
 from worlds.users import GridPartner, MysteryPartner
 
@@ -86,5 +87,6 @@ __all__ = [
     "connected_components",
     "generate_procedural_room",
     "make_world",
+    "mutate_stones",
     "step_room",
 ]

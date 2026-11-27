@@ -54,17 +54,12 @@ class MysteryPartner:
                     dx, dy = (nd["pos"][0] + 0.5) - px, (nd["pos"][1] + 0.5) - py
                     return np.zeros(2, dtype=np.float32) if (abs(dx) < 0.35 and abs(dy) < 0.35) else _unit_dir(dx, dy)
 
-        # Cooperative Partner: find unified Energy Well, wait beside it & pulse across walls for partner!
+        # Cooperative Partner: find unified Energy Well, wait beside it & pulse across stones for partner!
         target: list[int] | None = None
         for nd in nodes:
             if nd.get("active", True) and nd.get("role", nd.get("discovered_role")) == "well":
                 target = nd["pos"]
                 break
-        if target is None:
-            for nd in nodes:
-                if nd.get("active", True) and nd.get("role", nd.get("discovered_role")) == "latch":
-                    target = nd["pos"]
-                    break
 
         if target is not None:
             dx = (float(target[0]) + 0.5) - px

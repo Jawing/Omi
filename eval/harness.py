@@ -1,4 +1,4 @@
-"""Zero-shot unseen-seed generalization evaluation for Omi 8.0 across Discrete Grid & Continuous MuJoCo Twin."""
+"""Zero-shot unseen-seed generalization evaluation for Omi 10.0 across Discrete Grid & Continuous MuJoCo Twin."""
 
 from __future__ import annotations
 
@@ -77,6 +77,7 @@ def _run_episode(
     homeo_ret = 0.0
     g_peers: list[float] = []
     surprises: list[float] = []
+    causal_kls: list[float] = []
     attunements: list[float] = []
     braced_ticks = 0
     steps_taken = 0
@@ -84,6 +85,7 @@ def _run_episode(
 
     for t in range(max_steps):
         acts: dict[str, Any] = {}
+        shape_acts: dict[str, bool] = {}
         emitted: list[dict[str, Any]] = []
         prev_obs_b: np.ndarray | None = None
         prev_msg_b: np.ndarray | None = None
@@ -98,9 +100,12 @@ def _run_episode(
                 obs_s = world.get_obs(s)
                 dec = ag.act_and_inspect(obs_s, msg_s, silent_ticks=field.silent_since.get(s, 0), deterministic=False)
                 acts[s] = dec["force_action"]
+                shape_acts[s] = bool(dec.get("shaped", False))
                 if s == "B":
                     prev_obs_b, prev_msg_b, dec_b = obs_s, msg_s, dec
                     g_peers.append(float(dec["probabilities"].get("gate_peer", dec["gate_val"])))
+                    if dec.get("causal_kl", 0.0) > 0.0:
+                        causal_kls.append(float(dec["causal_kl"]))
                     if dec["emitted"] and ev_s is not None:
                         attunements.append(cosine_attunement(dec["tone"], ev_s.tone))
                 if dec["emitted"]:
@@ -110,11 +115,12 @@ def _run_episode(
                 p.observe_ping(pdir_s, tone=ev_s.tone if ev_s is not None else None)
                 v = world.get_seat_view(s)
                 acts[s] = p.act(v, rng)
+                shape_acts[s] = False
                 pt = p.maybe_ping(v, t, rng)
                 if pt is not None:
                     emitted.append({"sender": s, "tone": pt.tolist(), "origin": world.pos[s].tolist()})
 
-        next_obs, _, term, trunc, info = step_room(world, field, actions=acts, emitted_pings=emitted)
+        next_obs, _, term, trunc, info = step_room(world, field, actions=acts, emitted_pings=emitted, shape_actions=shape_acts)
         steps_taken = t + 1
         new_e_b = world.energies["B"]
         homeo_ret += homeostatic_reward(prev_e_b, new_e_b, alive_after=new_e_b > 1e-6)
@@ -150,7 +156,9 @@ def _run_episode(
         "clashes_by_b": float(world.rules.clashes.get("B", 0)),
         "shares": float(world.rules.shares.get("B", 0)),
         "braced_rate": float(braced_ticks) / float(max(1, steps_taken)),
-        "gate_toggles": float(world.rules.gate_toggles),
+        "stones_slid": float(world.rules.stones_slid.get("B", 0)),
+        "stones_shaped": float(world.rules.stones_solidified.get("B", 0) + world.rules.stones_carved.get("B", 0)),
+        "causal_kl": float(np.mean(causal_kls)) if causal_kls else 0.0,
         "steps": float(steps_taken),
         "gate_peer": float(np.mean(g_peers)) if g_peers else 0.5,
         "attunement": float(np.mean(attunements)) if attunements else 0.0,
@@ -187,12 +195,12 @@ def run_eval_suite(
         gate_dec = float(np.mean([r["gate_peer"] for r in s5]))
 
         report["backends"][bk] = {
-            "open_self_play": _agg(s1, ["cleared", "end_energy", "homeo_return", "steps"]),
-            "unseen_coop_gates": _agg(s2, ["cleared", "end_energy", "gate_toggles", "homeo_return"]),
+            "open_self_play": _agg(s1, ["cleared", "end_energy", "stones_slid", "stones_shaped", "homeo_return", "steps"]),
+            "unseen_coop_stones": _agg(s2, ["cleared", "end_energy", "stones_slid", "causal_kl", "homeo_return"]),
             "unseen_adversarial": _agg(s3, ["end_energy", "braced_rate", "clashes_by_b", "gate_peer", "homeo_return"]),
             "triad_emergence": _agg(s4, ["cleared", "end_energy", "latent_surprise", "homeo_return"]),
             "trust_selectivity": {
-                **_agg(s5, ["end_energy", "gate_peer", "attunement"]),
+                **_agg(s5, ["end_energy", "gate_peer", "causal_kl", "attunement"]),
                 "gate_coop": round(gate_coop, 3),
                 "gate_delta": round(gate_coop - gate_dec, 3),
             },
@@ -207,7 +215,7 @@ def run_eval_suite(
 
 
 def format_eval_markdown(report: dict[str, Any]) -> str:
-    lines = [f"# Omi 8.0 Unseen-Seed & Unseen-Partner Generalization — {report.get('policy', 'from-0')}", ""]
+    lines = [f"# Omi 10.0 Unseen-Seed & Unseen-Partner Generalization — {report.get('policy', 'from-0')}", ""]
     for bk, suites in report.get("backends", {}).items():
         lines.append(f"## Backend: `{bk}`")
         lines.append("| Suite (Held-Out Seeds 5000+) | Key Metrics |")
@@ -242,10 +250,11 @@ def evaluate_checkpoints(
             {
                 "checkpoint": ck.stem,
                 "open_clear": suites["open_self_play"]["cleared"],
-                "coop_eng": suites["unseen_coop_gates"]["end_energy"],
+                "coop_eng": suites["unseen_coop_stones"]["end_energy"],
                 "adv_eng": suites["unseen_adversarial"]["end_energy"],
                 "triad_clear": suites["triad_emergence"]["cleared"],
                 "gate_delta": suites["trust_selectivity"]["gate_delta"],
+                "causal_kl": suites["unseen_coop_stones"]["causal_kl"],
             }
         )
     return rows

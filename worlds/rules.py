@@ -1,4 +1,4 @@
-"""Pure-physics single source of truth for Omi 9.0: 1 unified Energy Well, direct physical door latch, continuous acoustic pulse & seamless outer-wall passage."""
+"""Pure-physics single source of truth for Omi 10.0: transformable stone matter, 1 Energy Well, stigmergic trails, exact ΔE ledger & ACCEL layout mutation."""
 
 from __future__ import annotations
 
@@ -14,12 +14,9 @@ from config import WorldConfig
 ALL_SEATS: tuple[str, ...] = ("A", "B", "C")
 OBS_DIM = 32  # 24d gapless 8-sector sight + 7d proprio/contact/felt-ΔE + 1d well/passage resonance
 
-# Two direct physical world forms (zero 3-symbol guessing game!):
-#   0 = Energy Well (alone: finite solitary drain after 3 ticks; together: +40 Resonance Bloom)
-#   1 = Physical Door Latch (mounted directly beside hinged partition doors for Depth >= 2)
+# One living world form — ZERO 3-symbol guessing game, ZERO handcrafted door switches!
 GLYPH_SPECS: tuple[dict[str, Any], ...] = (
     {"id": 0, "shape": "bloom", "char": "✦", "sig": 0.70, "name": "well"},
-    {"id": 1, "shape": "latch", "char": "◈", "sig": 0.35, "name": "latch"},
 )
 
 RAY_DIRS: tuple[tuple[float, float], ...] = (
@@ -81,15 +78,15 @@ def grid_to_norm(gx: float, gy: float, size: int) -> tuple[float, float]:
     return ((gx / float(size)) * 2.0 - 1.0, (gy / float(size)) * 2.0 - 1.0)
 
 
-# --- Meaningful Chamber-Partitioning Procedural Generator ---
+# --- Organic Loose-Stone Generator & ACCEL Micro-Evolution ---
 
 
 @dataclass
 class GlyphNode:
-    """Physical world element ('well' = unified living Energy Well, 'latch' = direct adjacent door latch)."""
+    """Single living physical resource ('well' = unified Energy Well)."""
 
-    glyph_id: int              # 0 = bloom (well), 1 = latch (door latch)
-    role: str                  # "well" | "latch"
+    glyph_id: int              # 0 = bloom (well)
+    role: str                  # "well"
     pos: tuple[int, int]
     cooldown: int = 0
     consumed: bool = False
@@ -112,14 +109,24 @@ class ProceduralRoomLayout:
     depth: int
     size: int
     seats: tuple[str, ...]
-    walls: list[tuple[int, int]]
-    gate_walls: list[tuple[int, int]]
-    gates_closed: bool
-    nodes: list[GlyphNode]
+    stones: list[tuple[int, int]]     # Organic loose stones (bodies can slide, carve, or add more!)
+    nodes: list[GlyphNode]            # Single unified Energy Well
     starts: dict[str, tuple[int, int]]
     passage_pos: tuple[int, int]
-    challenge_kind: str        # "open" | "separated" | "vault" | "split_leverage"
+    challenge_kind: str               # "organic" | "accel"
     seed_used: int
+
+    @property
+    def walls(self) -> list[tuple[int, int]]:
+        return self.stones
+
+    @property
+    def gate_walls(self) -> list[tuple[int, int]]:
+        return []
+
+    @property
+    def gates_closed(self) -> bool:
+        return False
 
     @property
     def threshold_pos(self) -> tuple[int, int]:
@@ -127,7 +134,7 @@ class ProceduralRoomLayout:
 
 
 def connected_components(size: int, blocked: set[tuple[int, int]]) -> list[list[tuple[int, int]]]:
-    """Return all 4-connected free-tile chambers given a set of blocked wall/door tiles."""
+    """Return all 4-connected free-tile regions given a set of stone tiles."""
     seen: set[tuple[int, int]] = set()
     comps: list[list[tuple[int, int]]] = []
     for y in range(size):
@@ -171,172 +178,106 @@ def _pick_from_pool(
     return pool[0]
 
 
+def mutate_stones(
+    size: int,
+    stones: list[tuple[int, int]],
+    rng: np.random.Generator,
+    *,
+    n_edits: int = 2,
+    max_stones: int | None = None,
+) -> list[tuple[int, int]]:
+    """ACCEL-style micro-evolution: apply 1-2 minimal terrain edits (add/slide/remove stone) while keeping space navigable."""
+    cur = set(stones)
+    cap = max_stones if max_stones is not None else max(6, int(size * 1.4))
+    for _ in range(max(1, int(n_edits))):
+        op = int(rng.integers(0, 3))
+        if op == 0 and len(cur) < cap:
+            # Add 1 loose stone on an interior tile while preserving single connected space
+            for _ in range(24):
+                px, py = int(rng.integers(1, size - 1)), int(rng.integers(1, size - 1))
+                if (px, py) in cur:
+                    continue
+                cand = cur | {(px, py)}
+                if len(connected_components(size, cand)) == 1:
+                    cur = cand
+                    break
+        elif op == 1 and cur:
+            # Shift 1 stone by 1 tile
+            lst = sorted(cur)
+            old = lst[int(rng.integers(0, len(lst)))]
+            dirs = [(0, -1), (0, 1), (-1, 0), (1, 0)]
+            dx, dy = dirs[int(rng.integers(0, 4))]
+            nx, ny = old[0] + dx, old[1] + dy
+            if 1 <= nx < size - 1 and 1 <= ny < size - 1 and (nx, ny) not in cur:
+                cand = (cur - {old}) | {(nx, ny)}
+                if len(connected_components(size, cand)) == 1:
+                    cur = cand
+        elif op == 2 and len(cur) > 2:
+            # Remove 1 stone
+            lst = sorted(cur)
+            cur.remove(lst[int(rng.integers(0, len(lst)))])
+    return sorted(cur)
+
+
 def generate_procedural_room(
     depth: int,
     rng: np.random.Generator,
     *,
     n_agents: int | None = None,
     seed_used: int = 0,
+    initial_stones: list[tuple[int, int]] | None = None,
 ) -> ProceduralRoomLayout:
-    """Generate an unbounded, chamber-partitioned continuous room with 1 unified Energy Well & direct physical door latch.
+    """Generate an organic transformable stone space with 1 unified Energy Well & seamless outer-wall passage.
 
-    - Depth 1: 7x7 open space with 1 Energy Well & seamless outer-wall passage.
-    - Depth >= 2: partition wall (vertical, horizontal, or jogged) with 1-2 hinged doors STRICTLY verified so:
-        * Open doors   -> len(connected_components(walls)) == 1
-        * Closed doors -> len(connected_components(walls | gate_walls)) == 2
-      with the physical Door Latch mounted DIRECTLY adjacent to a door tile on Seat A's chamber side!
-    - Topologies (Depth >= 2):
-        * 'separated':      A starts with Door Latch; B starts sealed across the closed door with the Well.
-        * 'vault':          Both A & B start outside with Door Latch; the Energy Well waits inside the locked Vault.
-        * 'split_leverage': A starts with Door Latch & Energy Well; B starts across the closed door.
+    ZERO handcrafted doors, ZERO latches, ZERO puzzle templates!
+    Every stone is loose matter that You and Omi can slide, carve (-4), or solidify (+stone for -6) to build
+    shelters, traps, sightlines, or openings yourselves.
     """
     d = max(1, int(depth))
-    size = 7 if d == 1 else (8 if d == 2 else (9 if d <= 5 else 10))
+    size = 7 if d == 1 else (8 if d <= 3 else (9 if d <= 5 else 10))
     n = int(np.clip(n_agents, 2, 3)) if n_agents is not None else (3 if d >= 4 else 2)
     seats = ALL_SEATS[:n]
 
-    walls: set[tuple[int, int]] = set()
-    gate_walls: list[tuple[int, int]] = []
-    challenge_kind = "open"
-    chambers: list[list[tuple[int, int]]] = []
-
-    if d >= 2:
-        vertical = bool(rng.integers(0, 2))
-        cut_a = int(rng.integers(2, size - 2))
-        jog_at = int(rng.integers(2, size - 2)) if (d >= 3 and bool(rng.integers(0, 2))) else -1
-        jog_dir = 1 if cut_a <= size // 2 else -1
-        cut_b = int(np.clip(cut_a + jog_dir, 2, size - 3)) if jog_at >= 0 else cut_a
-
-        divider: list[tuple[int, int]] = []
-        if vertical:
-            for y in range(size):
-                divider.append((cut_a if (jog_at < 0 or y < jog_at) else cut_b, y))
-            if jog_at >= 0 and cut_b != cut_a:
-                step = 1 if cut_b > cut_a else -1
-                for x in range(cut_a, cut_b + step, step):
-                    if (x, jog_at) not in divider:
-                        divider.append((x, jog_at))
-        else:
-            for x in range(size):
-                divider.append((x, cut_a if (jog_at < 0 or x < jog_at) else cut_b))
-            if jog_at >= 0 and cut_b != cut_a:
-                step = 1 if cut_b > cut_a else -1
-                for y in range(cut_a, cut_b + step, step):
-                    if (jog_at, y) not in divider:
-                        divider.append((jog_at, y))
-
-        div_set = set(divider)
-        n_doors = 1 if d == 2 else 2
-        door_candidates: list[tuple[int, int]] = []
-        for tile in divider:
-            if len(connected_components(size, div_set - {tile})) == 1:
-                door_candidates.append(tile)
-        if not door_candidates:
-            door_candidates = list(divider)
-
-        perm = rng.permutation(len(door_candidates))
-        for idx in perm:
-            cand = door_candidates[int(idx)]
-            if len(gate_walls) >= n_doors:
-                break
-            if all(abs(cand[0] - gx) + abs(cand[1] - gy) >= 2 for gx, gy in gate_walls):
-                gate_walls.append(cand)
-        if not gate_walls:
-            gate_walls.append(door_candidates[0])
-
-        walls = div_set - set(gate_walls)
-
-        # Light secondary stone pillars while preserving exact 1-open / 2-closed chamber split
-        extra_pillars = min(int(size * 0.65), d)
-        for _ in range(55):
-            if len(walls) >= len(div_set) - len(gate_walls) + extra_pillars:
+    if initial_stones is not None:
+        stones_set = {(int(x), int(y)) for x, y in initial_stones if 0 <= int(x) < size and 0 <= int(y) < size}
+        if len(connected_components(size, stones_set)) != 1:
+            stones_set = set()
+        challenge_kind = "accel"
+    else:
+        stones_set = set()
+        # Sparse organic loose stones (kept off outer border by default so bodies can always slide them!)
+        target_stones = min(int(size * 1.1), 3 + d)
+        for _ in range(80):
+            if len(stones_set) >= target_stones:
                 break
             px = int(rng.integers(1, size - 1))
             py = int(rng.integers(1, size - 1))
-            if (px, py) in walls or (px, py) in gate_walls:
+            if (px, py) in stones_set:
                 continue
-            if any(abs(px - gx) + abs(py - gy) <= 1 for gx, gy in gate_walls):
-                continue
-            cand_walls = walls | {(px, py)}
-            if (
-                len(connected_components(size, cand_walls)) == 1
-                and len(connected_components(size, cand_walls | set(gate_walls))) == 2
-            ):
-                walls = cand_walls
+            cand = stones_set | {(px, py)}
+            if len(connected_components(size, cand)) == 1:
+                stones_set = cand
+        challenge_kind = "organic"
 
-        chambers = connected_components(size, walls | set(gate_walls))
-        chambers.sort(key=len, reverse=True)
-        challenge_kind = ("separated", "vault", "split_leverage")[int(rng.integers(0, 3))]
-    else:
-        chambers = connected_components(size, set())
+    comps = connected_components(size, stones_set)
+    free = comps[0] if comps else [(x, y) for y in range(size) for x in range(size)]
 
     picked: list[tuple[int, int]] = []
     starts: dict[str, tuple[int, int]] = {}
-    nodes: list[GlyphNode] = []
+    for s in seats:
+        starts[s] = _pick_from_pool(free, picked, rng, min_dist=2.4)
 
-    if d == 1 or len(chambers) < 2:
-        free = chambers[0]
-        for s in seats:
-            starts[s] = _pick_from_pool(free, picked, rng, min_dist=2.6)
-        well_pos = _pick_from_pool(free, picked, rng, min_dist=2.0)
-        nodes.append(GlyphNode(glyph_id=0, role="well", pos=well_pos))
-        rim = [p for p in free if (p[0] in (0, size - 1) or p[1] in (0, size - 1)) and p not in picked]
-        passage_pos = _pick_from_pool(rim or free, picked, rng, min_dist=1.5)
-    else:
-        c0, c1 = chambers[0], chambers[1]
-        if len(c1) >= 5 and bool(rng.integers(0, 2)):
-            c0, c1 = c1, c0
+    well_pos = _pick_from_pool(free, picked, rng, min_dist=2.0)
+    nodes = [GlyphNode(glyph_id=0, role="well", pos=well_pos)]
 
-        # Physical Door Latch sits DIRECTLY adjacent to a hinged door on Chamber 0's side!
-        c0_set = set(c0)
-        adj_latch_pool = [
-            (gx + dx, gy + dy)
-            for gx, gy in gate_walls
-            for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0))
-            if (gx + dx, gy + dy) in c0_set
-        ]
-        # Deduplicate while preserving deterministic order
-        adj_latch_unique = list(dict.fromkeys(adj_latch_pool)) or list(c0)
-        latch_pos = adj_latch_unique[int(rng.integers(0, len(adj_latch_unique)))]
-        picked.append(latch_pos)
-
-        if challenge_kind == "vault":
-            starts["A"] = _pick_from_pool(c0, picked, rng, min_dist=1.8)
-            starts["B"] = _pick_from_pool(c0, picked, rng, min_dist=1.8)
-            if "C" in seats:
-                starts["C"] = _pick_from_pool(c1, picked, rng, min_dist=1.8)
-            well_pos = _pick_from_pool(c1, picked, rng, min_dist=1.8)
-            rim_pool = [p for p in c1 if p[0] in (0, size - 1) or p[1] in (0, size - 1)]
-        elif challenge_kind == "separated":
-            starts["A"] = _pick_from_pool(c0, picked, rng, min_dist=1.8)
-            starts["B"] = _pick_from_pool(c1, picked, rng, min_dist=1.8)
-            if "C" in seats:
-                starts["C"] = _pick_from_pool(c0 if len(c0) >= len(c1) else c1, picked, rng, min_dist=1.8)
-            well_pos = _pick_from_pool(c1, picked, rng, min_dist=1.6)
-            rim_pool = [p for p in c0 + c1 if p[0] in (0, size - 1) or p[1] in (0, size - 1)]
-        else:
-            # split_leverage: A has Latch + Energy Well in c0; B waits across closed door in c1
-            starts["A"] = _pick_from_pool(c0, picked, rng, min_dist=1.8)
-            starts["B"] = _pick_from_pool(c1, picked, rng, min_dist=1.8)
-            if "C" in seats:
-                starts["C"] = _pick_from_pool(c1, picked, rng, min_dist=1.8)
-            well_pos = _pick_from_pool(c0, picked, rng, min_dist=1.6)
-            rim_pool = [p for p in c1 if p[0] in (0, size - 1) or p[1] in (0, size - 1)]
-
-        nodes = [
-            GlyphNode(glyph_id=0, role="well", pos=well_pos),
-            GlyphNode(glyph_id=1, role="latch", pos=latch_pos),
-        ]
-        free_rim = [p for p in rim_pool if p not in picked]
-        passage_pos = _pick_from_pool(free_rim or (c0 + c1), picked, rng, min_dist=1.4)
+    rim = [p for p in free if (p[0] in (0, size - 1) or p[1] in (0, size - 1)) and p not in picked]
+    passage_pos = _pick_from_pool(rim or free, picked, rng, min_dist=1.5)
 
     return ProceduralRoomLayout(
         depth=d,
         size=size,
         seats=seats,
-        walls=sorted(walls),
-        gate_walls=gate_walls,
-        gates_closed=bool(gate_walls),
+        stones=sorted(stones_set),
         nodes=nodes,
         starts=starts,
         passage_pos=passage_pos,
@@ -364,7 +305,7 @@ def cast_sight_rays_8(
     nodes: list[GlyphNode],
     other_beings: list[tuple[float, float]],
 ) -> list[float]:
-    """Full 360-degree 8-sector natural sight (strictly blocked by walls, closed doors & bodies)."""
+    """Full 360-degree 8-sector natural sight (strictly occluded by stones & bodies)."""
     max_r = float(size) * 1.42
     wall_dists = [max_r] * 8
     ent_sig = [0.0] * 8
@@ -440,7 +381,7 @@ def build_obs_32d(
     actual_delta: tuple[float, float],
     room_resonance: float,
 ) -> np.ndarray:
-    """Unified 32-dim non-cheating observation vector shared identically across Grid and MuJoCo."""
+    """Unified 32-dim non-cheating observation vector shared identically across Grid, MuJoCo & JS Browser Mind."""
     vec = list(rays_24) + [
         float(touched_sig),
         float(energy_norm),
@@ -454,21 +395,11 @@ def build_obs_32d(
     return np.clip(np.asarray(vec, dtype=np.float32), -1.0, 1.0)
 
 
-# --- Pure-Physics Irreducible Vitality, Unified Energy Well, Revive & Outer Passage Engine ---
+# --- Pure-Physics Irreducible Vitality, Unified Energy Well, Stone Shaping & Exact ΔE Ledger ---
 
 
 class VitalityRules:
-    """Pure physical vitality, contact, unified Energy Well, dormant revive & seamless passage engine.
-
-    - ZERO external reward tables (`rewards[s] == 0.0`).
-    - ZERO fake echo calorie discounts (acoustic pulse cost scales honestly with intensity: 0.35..1.40).
-    - ONE unified Energy Well:
-        * Together (2+ awake bodies near, or 2nd arrives within warm window): Resonance Bloom (+40 each),
-          opens the seamless outer-wall passage, Well drifts to a fresh tile (never abruptly wipes room!).
-        * Alone (holding directly ON the Well for 3 consecutive ticks): finite solitary sip (+10 after +4 initial warm),
-          extinguishes & drifts the Well (scarcity vs. abundance in 1 physical resource!).
-    - In continuous play, a single depleted body becomes dormant and can be revived (-8 donor -> 10) by a braced partner.
-    """
+    """Pure physical vitality, contact, stone shaping, dormant revive & seamless passage engine with exact per-tick ΔE audit."""
 
     def __init__(self, seats: tuple[str, ...], config: WorldConfig) -> None:
         self.seats = tuple(seats)
@@ -480,6 +411,10 @@ class VitalityRules:
         self.energies: dict[str, float] = {s: e0 for s in self.seats}
         self.prev_energies: dict[str, float] = {s: e0 for s in self.seats}
         self.delta_energies: dict[str, float] = {s: 0.0 for s in self.seats}
+        self.delta_breakdown: dict[str, dict[str, float]] = {
+            s: {"clock": 0.0, "pulse": 0.0, "stone": 0.0, "clash": 0.0, "share": 0.0, "well": 0.0}
+            for s in self.seats
+        }
         self.dormant: dict[str, bool] = {s: False for s in self.seats}
         self.braced: dict[str, bool] = {s: False for s in self.seats}
         self.last_contact: dict[str, float] = {s: 0.0 for s in self.seats}
@@ -487,6 +422,9 @@ class VitalityRules:
         self.clashes: dict[str, int] = {s: 0 for s in self.seats}
         self.shares: dict[str, int] = {s: 0 for s in self.seats}
         self.solo_taken: dict[str, int] = {s: 0 for s in self.seats}
+        self.stones_slid: dict[str, int] = {s: 0 for s in self.seats}
+        self.stones_solidified: dict[str, int] = {s: 0 for s in self.seats}
+        self.stones_carved: dict[str, int] = {s: 0 for s in self.seats}
         self.gate_toggles: int = 0
         self.shared_holder: str | None = None
         self.shared_warmth: int = 0
@@ -520,6 +458,7 @@ class VitalityRules:
         braced: dict[str, bool],
         pinged: dict[str, bool],
         ping_intensity: dict[str, float] | None = None,
+        stone_cost: dict[str, float] | None = None,
         clash_pairs: list[tuple[str, str]],
         passage_pos: tuple[int, int] | None = None,
     ) -> dict[str, Any]:
@@ -528,28 +467,35 @@ class VitalityRules:
         self.last_touched_sig = {s: 0.0 for s in self.seats}
         self.last_contact = {s: 0.0 for s in self.seats}
         self.braced = {s: bool(braced.get(s, False)) for s in self.seats}
+        bd: dict[str, dict[str, float]] = {
+            s: {"clock": 0.0, "pulse": 0.0, "stone": 0.0, "clash": 0.0, "share": 0.0, "well": 0.0}
+            for s in self.seats
+        }
         intensities = ping_intensity or {}
+        s_costs = stone_cost or {}
         events_fx: list[dict[str, Any]] = []
         witnessed_events: list[tuple[int, int, int, str]] = []
         ended = False
-        trigger_gate = False
         relocate_well = False
 
         for nd in nodes:
             if nd.cooldown > 0:
                 nd.cooldown -= 1
 
-        # 1. Steady metabolic clock + honest intensity-scaled acoustic pulse cost (ZERO fake echo refund!)
+        # 1. Steady metabolic clock + honest pulse breath cost + asymmetric stone-shaping cost (0 refund!)
         for s in self.seats:
             if self.dormant.get(s, False):
                 continue
-            drain = float(cfg.step_drain)
-            if moved.get(s, False):
-                drain += float(cfg.move_drain)
+            clk = float(cfg.step_drain) + (float(cfg.move_drain) if moved.get(s, False) else 0.0)
+            pls = 0.0
             if pinged.get(s, False):
                 inten = float(np.clip(intensities.get(s, 0.55), 0.15, 1.0))
-                drain += float(cfg.ping_cost_min) + (float(cfg.ping_cost_max) - float(cfg.ping_cost_min)) * inten
-            self.energies[s] = max(0.0, self.energies[s] - drain)
+                pls = float(cfg.ping_cost_min) + (float(cfg.ping_cost_max) - float(cfg.ping_cost_min)) * inten
+            stn = max(0.0, float(s_costs.get(s, 0.0)))
+            bd[s]["clock"] -= clk
+            bd[s]["pulse"] -= pls
+            bd[s]["stone"] -= stn
+            self.energies[s] = max(0.0, self.energies[s] - (clk + pls + stn))
 
         # 2. Embodied Adversarial Contact: Push + Siphon (thermodynamically closed)
         clashed_seats: set[str] = set()
@@ -561,6 +507,8 @@ class VitalityRules:
             gain = dmg * float(cfg.siphon_gain_ratio)
             self.energies[tgt] = max(0.0, self.energies[tgt] - dmg)
             self.energies[atk] = min(float(cfg.energy_max), self.energies[atk] + gain)
+            bd[tgt]["clash"] -= dmg
+            bd[atk]["clash"] += gain
             self.clashes[atk] += 1
             self.last_contact[atk] = 1.0
             self.last_contact[tgt] = -1.0
@@ -595,6 +543,8 @@ class VitalityRules:
                         self.energies[sb] = max(1.0, eb - 8.0)
                         self.energies[sa] = 10.0
                         self.dormant[sa] = False
+                        bd[sb]["share"] -= 8.0
+                        bd[sa]["share"] += 10.0
                         self.last_contact[sa] = 0.5
                         self.last_contact[sb] = 0.5
                         self.shares[sa] += 1
@@ -604,6 +554,8 @@ class VitalityRules:
                         self.energies[sa] = max(1.0, ea - 8.0)
                         self.energies[sb] = 10.0
                         self.dormant[sb] = False
+                        bd[sa]["share"] -= 8.0
+                        bd[sb]["share"] += 10.0
                         self.last_contact[sa] = 0.5
                         self.last_contact[sb] = 0.5
                         self.shares[sa] += 1
@@ -612,17 +564,20 @@ class VitalityRules:
                     elif not self.dormant.get(sa, False) and not self.dormant.get(sb, False):
                         transfer = float(np.clip((ea - eb) * 0.30, -4.0, 4.0))
                         relief = min(float(cfg.mutual_share_gain), float(cfg.step_drain) * 0.65)
-                        self.energies[sa] = min(float(cfg.energy_max), max(0.0, ea - transfer + relief))
-                        self.energies[sb] = min(float(cfg.energy_max), max(0.0, eb + transfer + relief))
+                        na = min(float(cfg.energy_max), max(0.0, ea - transfer + relief))
+                        nb = min(float(cfg.energy_max), max(0.0, eb + transfer + relief))
+                        bd[sa]["share"] += (na - ea)
+                        bd[sb]["share"] += (nb - eb)
+                        self.energies[sa], self.energies[sb] = na, nb
                         self.last_contact[sa] = 0.5
                         self.last_contact[sb] = 0.5
                         self.shares[sa] += 1
                         self.shares[sb] += 1
                         events_fx.append({"kind": "share", "a": list(beings_tile[sa]), "b": list(beings_tile[sb]), "transfer": round(transfer, 1)})
 
-        # 4. Physical World Elements: 1 Unified Energy Well + Direct Physical Door Latch
+        # 4. Single Unified Energy Well (Wait beside = warm; Hold on top alone 3 ticks = solitary drain; Together = +40 Bloom!)
         for nd in nodes:
-            if not nd.active:
+            if not nd.active or nd.role != "well":
                 continue
             nx, ny = nd.pos
             on_node: list[str] = []
@@ -639,77 +594,73 @@ class VitalityRules:
                 if abs(tx - nx) + abs(ty - ny) <= 1 or dist <= 1.15:
                     near_node.append(s)
 
-            if nd.role == "well":
-                unlockers: list[str] = []
-                if len(near_node) >= 2:
-                    unlockers = list(near_node[:2])
-                elif len(near_node) == 1:
-                    who = near_node[0]
-                    self.last_touched_sig[who] = nd.sig
-                    if self.shared_warmth > 0 and self.shared_holder is not None and self.shared_holder != who:
-                        unlockers = [self.shared_holder, who]
-                    else:
-                        self.shared_holder = who
-                        self.shared_warmth = max(1, int(cfg.shared_warmth_ticks))
-                        witnessed_events.append((nx, ny, nd.glyph_id, "well"))
-                        if who not in self.shared_touched:
-                            self.shared_touched.add(who)
-                            self.energies[who] = min(float(cfg.energy_max), self.energies[who] + float(cfg.well_warm_gain))
-                            events_fx.append({"kind": "warm", "pos": [nx, ny]})
-                        # Standing directly ON the Well alone charges a selfish solitary drain (3 ticks -> +10, drifts!)
-                        if who in on_node:
-                            if self.well_solo_holder == who:
-                                self.well_solo_ticks += 1
-                            else:
-                                self.well_solo_holder = who
-                                self.well_solo_ticks = 1
-                            if self.well_solo_ticks >= max(2, int(cfg.well_solo_ticks)):
-                                self.energies[who] = min(float(cfg.energy_max), self.energies[who] + float(cfg.solo_gain))
-                                self.solo_taken[who] += 1
-                                self.shared_warmth = 0
-                                self.shared_holder = None
-                                self.shared_touched.clear()
-                                self.well_solo_holder = None
-                                self.well_solo_ticks = 0
-                                nd.cooldown = 10
-                                relocate_well = True
-                                events_fx.append({"kind": "solo", "pos": [nx, ny]})
+            unlockers: list[str] = []
+            if len(near_node) >= 2:
+                unlockers = list(near_node[:2])
+            elif len(near_node) == 1:
+                who = near_node[0]
+                self.last_touched_sig[who] = nd.sig
+                if self.shared_warmth > 0 and self.shared_holder is not None and self.shared_holder != who:
+                    unlockers = [self.shared_holder, who]
+                else:
+                    self.shared_holder = who
+                    self.shared_warmth = max(1, int(cfg.shared_warmth_ticks))
+                    witnessed_events.append((nx, ny, nd.glyph_id, "well"))
+                    if who not in self.shared_touched:
+                        self.shared_touched.add(who)
+                        before = self.energies[who]
+                        self.energies[who] = min(float(cfg.energy_max), before + float(cfg.well_warm_gain))
+                        bd[who]["well"] += (self.energies[who] - before)
+                        events_fx.append({"kind": "warm", "pos": [nx, ny]})
+                    if who in on_node:
+                        if self.well_solo_holder == who:
+                            self.well_solo_ticks += 1
                         else:
-                            # Waiting adjacent (manhattan == 1) holds the Well warm for a partner without draining it!
+                            self.well_solo_holder = who
+                            self.well_solo_ticks = 1
+                        if self.well_solo_ticks >= max(2, int(cfg.well_solo_ticks)):
+                            before = self.energies[who]
+                            self.energies[who] = min(float(cfg.energy_max), before + float(cfg.solo_gain))
+                            bd[who]["well"] += (self.energies[who] - before)
+                            self.solo_taken[who] += 1
+                            self.shared_warmth = 0
+                            self.shared_holder = None
+                            self.shared_touched.clear()
                             self.well_solo_holder = None
                             self.well_solo_ticks = 0
-                else:
-                    if self.shared_warmth > 0:
-                        self.shared_warmth -= 1
-                        if self.shared_warmth == 0:
-                            self.shared_holder = None
-                    self.well_solo_holder = None
-                    self.well_solo_ticks = 0
+                            nd.cooldown = 10
+                            relocate_well = True
+                            events_fx.append({"kind": "solo", "pos": [nx, ny]})
+                    else:
+                        self.well_solo_holder = None
+                        self.well_solo_ticks = 0
+            else:
+                if self.shared_warmth > 0:
+                    self.shared_warmth -= 1
+                    if self.shared_warmth == 0:
+                        self.shared_holder = None
+                self.well_solo_holder = None
+                self.well_solo_ticks = 0
 
-                if len(unlockers) >= 2:
-                    witnessed_events.append((nx, ny, nd.glyph_id, "well"))
-                    for s in unlockers:
-                        self.last_touched_sig[s] = nd.sig
-                        self.energies[s] = min(float(cfg.energy_max), self.energies[s] + float(cfg.shared_gain))
-                    self.blooms_completed += 1
-                    self.passage_open = True
-                    self.shared_warmth = 0
-                    self.shared_holder = None
-                    self.shared_touched.clear()
-                    self.well_solo_holder = None
-                    self.well_solo_ticks = 0
-                    nd.cooldown = 8
-                    relocate_well = True
-                    events_fx.append({"kind": "bloom", "pos": [nx, ny]})
+            if len(unlockers) >= 2:
+                witnessed_events.append((nx, ny, nd.glyph_id, "well"))
+                for s in unlockers:
+                    self.last_touched_sig[s] = nd.sig
+                    before = self.energies[s]
+                    self.energies[s] = min(float(cfg.energy_max), before + float(cfg.shared_gain))
+                    bd[s]["well"] += (self.energies[s] - before)
+                self.blooms_completed += 1
+                self.passage_open = True
+                self.shared_warmth = 0
+                self.shared_holder = None
+                self.shared_touched.clear()
+                self.well_solo_holder = None
+                self.well_solo_ticks = 0
+                nd.cooldown = 8
+                relocate_well = True
+                events_fx.append({"kind": "bloom", "pos": [nx, ny]})
 
-            elif nd.role == "latch" and on_node:
-                nd.cooldown = int(cfg.plate_cooldown)
-                self.gate_toggles += 1
-                trigger_gate = True
-                witnessed_events.append((nx, ny, nd.glyph_id, "latch"))
-                events_fx.append({"kind": "latch", "pos": [nx, ny]})
-
-        # 5. Dormancy & Seamless Outer-Wall Passage (advances ONLY when ALL awake bodies step to passage together!)
+        # 5. Dormancy & Seamless Outer-Wall Passage
         for s in self.seats:
             if self.energies[s] <= 0.0:
                 self.dormant[s] = True
@@ -741,6 +692,7 @@ class VitalityRules:
 
         for s in self.seats:
             self.delta_energies[s] = self.energies[s] - self.prev_energies[s]
+            self.delta_breakdown[s] = {k: round(v, 2) for k, v in bd[s].items()}
 
         return {
             "rewards": {s: 0.0 for s in self.seats},
@@ -748,6 +700,5 @@ class VitalityRules:
             "outcome": self.outcome,
             "fx": events_fx,
             "witnessed": witnessed_events,
-            "trigger_gate": trigger_gate,
             "relocate_well": relocate_well,
         }

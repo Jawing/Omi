@@ -1,4 +1,4 @@
-"""Flask API for Omi 8.0: pure-physics unbounded rooms (Grid & MuJoCo twin), Homeostatic RL & minimal diegetic UI."""
+"""Flask API for Omi 10.0: transformable loose stones, real neural weights, Causal Influence D_KL & Interactive Glass-Box."""
 
 from __future__ import annotations
 
@@ -81,11 +81,25 @@ def create_app(
         return jsonify(
             room.tick(
                 human_force=b.get("force"),
+                human_shape=bool(b.get("shape", False)),
                 human_tone=b.get("tone"),
                 human_preset=str(b.get("preset", "")),
                 human_text=str(b.get("text", "")),
             )
         )
+
+    @app.post("/api/shape")
+    def post_shape() -> Any:
+        b = request.get_json(silent=True) or {}
+        force = b.get("force")
+        if force is None:
+            force = [float(b.get("dx", 0)), float(b.get("dy", 0))]
+        return jsonify(room.shape_human_tile(force))
+
+    @app.post("/api/physics")
+    def post_physics() -> Any:
+        b = request.get_json(silent=True) or {}
+        return jsonify(room.update_physics(b))
 
     @app.post("/api/ping")
     @app.post("/api/wave")

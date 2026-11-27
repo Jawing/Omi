@@ -1,4 +1,4 @@
-"""Central configuration for Omi 9.0: irreducible pure physics (1 Energy Well, physical door latch, continuous acoustic pulse), Homeostatic RL & Soft Periwinkle diegetic UI."""
+"""Central configuration for Omi 10.0: transformable stone matter, 1 Energy Well, real neural weights + Causal Influence, ACCEL evolution & Glass-Box Soft Periwinkle UI."""
 
 from __future__ import annotations
 
@@ -48,21 +48,22 @@ class KernelConfig:
 
 @dataclass
 class WorldConfig:
-    """Pure-physics irreducible world (ZERO reward table, ZERO fake echo bonus, ZERO 3-symbol shell game).
+    """Pure-physics transformable world (ZERO reward table, ZERO handcrafted doors/switches, ZERO fake echo bonus).
 
-    3 Irreducible Physical Laws + 1 Living Resource (Grid primary + exact rigid-body MuJoCo twin):
-      1. Finite Vitality (Ticks of Life, 0..100) & 1 Unified Energy Well:
-         - Alone: warming (+4 once) -> holding alone for 3 ticks drains it selfishly (+10 more, drifts away — scarcity).
-         - Together: 2+ bodies resonate for a Bloom (+40 each, opens seamless outer-wall passage, Well drifts — abundance).
+    3 Irreducible Physical Laws + 1 Living Resource + 1 Transformable Matter Primitive:
+      1. Finite Vitality (0..100) & 1 Unified Energy Well:
+         - Wait beside -> warms (+4 once); stand directly on top alone 3 ticks -> solitary drain (+10, drifts — scarcity).
+         - Together (2+ awake bodies) -> Resonance Bloom (+40 each, softly opens seamless outer passage, drifts — abundance).
       2. Embodied Contact (Move vs. Still) & Dormant Revive:
          - Move into peer -> Push + Siphon (-12 / +9, 25% clash heat); Still -> Brace (halves loss), Mutual Share, or Revive dormant peer (-8 -> 10).
-      3. Solid Stone Geometry, Direct Physical Door Latch & Continuous Acoustic Pulse:
-         - 360-deg ray occlusion; Depth >= 2 strictly splits into 2 chambers with hinged doors & adjacent physical latch.
-         - Continuous voice pulse crosses walls for true acoustic localization; cost & reach scale honestly with intensity (0.35..1.40).
+      3. Transformable Stone Matter & Stigmergic Trails (Embodied Niche Construction):
+         - Walk into loose stone -> slides 1 tile (builds shelters, traps, or openings organically).
+         - Shape adjacent tile -> Solidify empty floor (-6 life, gently weathers after untouched ticks) or Carve stone (-4 life, 0 refund).
+         - Fading warmth trails + real neural acoustic pulse (cost & reach scale with intensity; valued by Causal Influence D_KL).
     """
 
     backend: WorldBackend = "grid"
-    depth: int = 1                      # 1 = open space, >= 2 = chamber-partitioned hinged doors (unbounded)
+    depth: int = 1                      # Organic space complexity scale (size 7..10, sparse loose stones)
     n_agents: int | None = None         # Explicit 2 or 3 bodies toggle (None -> 2 for depth 1-3, 3 for depth 4+)
     max_steps: int = 56
     continuous_flow: bool = True
@@ -71,21 +72,25 @@ class WorldConfig:
     # Physical vitality constants in intuitive "Ticks of Life" (0..100 scale, zero world reward weights!)
     energy_init: float = 65.0           # Starts with 65 ticks of life (clear headroom below 85 set-point)
     energy_max: float = 100.0
-    step_drain: float = 1.0             # 1 tick = 1 unit of life (intuitive mental math, never freezes when still)
+    step_drain: float = 1.0             # 1 tick = 1 unit of life
     move_drain: float = 0.0
     ping_cost_min: float = 0.35         # Soft short tap cost (strictly physical breath, zero fake echo refund!)
-    ping_cost_max: float = 1.40         # Full-room deep call cost (scales reach across stone walls!)
-    ping_drain: float = 1.0             # Back-compat nominal pulse cost
+    ping_cost_max: float = 1.40         # Full-room deep call cost (scales reach across stones!)
+    ping_drain: float = 1.0             # Nominal pulse cost
     shared_gain: float = 40.0           # 2-body Energy Well Resonance Bloom (+40 each)
     shared_warmth_ticks: int = 6        # Warm window after 1st touch so partner can arrive to resonate
-    well_warm_gain: float = 4.0         # Gentle first-touch warmth while waiting/calling
-    well_solo_ticks: int = 3            # Holding alone on Well for 3 ticks drains it selfishly (+10 more, drifts)
-    solo_gain: float = 10.0             # Finite solitary drain bonus (total +14 with initial warm — scarcity vs +40 bloom!)
+    well_warm_gain: float = 4.0         # Gentle first-touch warmth while waiting
+    well_solo_ticks: int = 3            # Holding directly on Well alone for 3 ticks drains it selfishly (+10, drifts)
+    solo_gain: float = 10.0             # Finite solitary drain bonus (+14 total with warm — scarcity vs +40 bloom!)
     siphon_damage: float = 12.0         # Vitality drained when pushing into an unbraced peer (halved if braced)
     siphon_gain_ratio: float = 0.75     # Attacker absorbs 75% (+9.0); 25% dissipates as clash heat
     brace_mitigation: float = 0.50      # Holding still blocks knockback & halves siphon loss (-6.0 / +4.5)
     mutual_share_gain: float = 0.50     # Mutual stillness eases drain (< step_drain!) & transfers vitality stronger -> weaker
-    plate_cooldown: int = 4
+    stone_solidify_cost: float = 6.0    # Vitality spent to solidify a stone tile beside you (0 energy refund!)
+    stone_carve_cost: float = 4.0       # Vitality spent to carve an adjacent stone back into open floor (0 refund!)
+    stone_weather_ticks: int = 48       # Untouched shaped stones gently weather away so spaces never clog permanently
+    warmth_trail_ttl: int = 6           # Stigmergic fading warmth trace duration (ticks)
+    plate_cooldown: int = 4             # Retained for config serialization back-compat
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
