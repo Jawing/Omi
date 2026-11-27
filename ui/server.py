@@ -1,4 +1,4 @@
-"""Flask API for Omi 7.0: 4 irreducible physical laws, unbounded procedural rooms (Grid & MuJoCo twin) & reciprocal expression."""
+"""Flask API for Omi 8.0: pure-physics unbounded rooms (Grid & MuJoCo twin), Homeostatic RL & minimal diegetic UI."""
 
 from __future__ import annotations
 
@@ -148,7 +148,6 @@ def create_app(
             "backend": b.get("backend"),
             "depth": b.get("depth"),
             "n_agents": b.get("n_agents"),
-            "reward_mode": b.get("reward_mode"),
             "seed": b.get("seed"),
             "reset_agent": bool(b.get("reset_agent", False)),
         }
@@ -160,8 +159,7 @@ def create_app(
     def post_train() -> Any:
         b = request.get_json(silent=True) or {}
         steps = max(256, min(int(b.get("steps", 1024)), 8192))
-        mode = str(b.get("mode", "partner"))
-        return jsonify(room.quick_train(steps=steps, mode=mode, reward_mode=b.get("reward_mode")))
+        return jsonify(room.quick_train(steps=steps))
 
     @app.post("/api/eval")
     def post_eval() -> Any:

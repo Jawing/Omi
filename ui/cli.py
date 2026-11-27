@@ -1,4 +1,4 @@
-"""Minimal terminal room for Omi 7.0 (4 irreducible physical laws, unbounded rooms & non-verbal reciprocal expression)."""
+"""Minimal terminal room for Omi 8.0 (pure physics, Homeostatic RL & non-verbal reciprocal presence)."""
 
 from __future__ import annotations
 
@@ -12,12 +12,12 @@ def _fmt_agent(seat: str, ag: dict[str, Any]) -> str:
     p = ag.get("probabilities") or {}
     ver = ag.get("version", "from-0")
     en = ag.get("energy", 0.0)
-    br = " [BRACED]" if ag.get("braced") else ""
+    br = " [brace]" if ag.get("braced") else ""
     if not p or "move" not in p:
-        return f"Omi-{seat} ({ver}): E={en:.0f}%{br}"
-    mv, pg, gp = p["move"], p["ping"], p.get("gate_peer", 0.5)
-    ping_s = f"TONE({pg['tone'][0]:+.2f},{pg['tone'][1]:+.2f})" if pg.get("emitted") else f"STILL ({pg.get('still_prob', 0.0)*100:.0f}%)"
-    return f"Omi-{seat} ({ver}) Move=({mv['mean'][0]:+.2f},{mv['mean'][1]:+.2f}) | {ping_s} | g_peer={gp:.2f} | E={en:.0f}%{br}"
+        return f"Omi-{seat} ({ver}): E={en:.0f}{br}"
+    pg, gp = p["ping"], p.get("gate_peer", 0.5)
+    t_s = f"tone({pg['tone'][0]:+.1f},{pg['tone'][1]:+.1f})" if pg.get("emitted") else "still"
+    return f"Omi-{seat} ({ver}) E={en:.0f}{br} · {t_s} · g={gp:.2f}"
 
 
 def _render(snap: dict[str, Any]) -> None:
@@ -26,33 +26,17 @@ def _render(snap: dict[str, Any]) -> None:
     for s in snap["seats"]:
         if s != hs:
             print("  " + _fmt_agent(s, snap["agents"][s]))
-    es = snap.get("energies", {})
-    e_s = " ".join(f"{k}={v:.0f}%" for k, v in es.items())
-    expr = snap.get("expression") or {}
-    sa = (expr.get("seats") or {}).get("A", {})
-    sb = (expr.get("seats") or {}).get("B", {})
-    print(
-        f"t={snap['tick']} {snap['backend']} · Room {snap['depth']} (#{snap['room_seed']}) · "
-        f"Cleared={snap['rooms_cleared']} ({e_s}) | Surprise={snap.get('surprise', 0.0):.2f}"
-    )
-    print(
-        f"  Expr A={sa.get('stance', 'still')} {sa.get('tone', [0, 0])} ↔ "
-        f"B={sb.get('stance', 'still')} {sb.get('tone', [0, 0])} | "
-        f"Attune={expr.get('attunement', 0.0):+.2f} | Bal={expr.get('balance', 0.0):+.2f} | g_peer={expr.get('gate_peer', 0.5):.2f}"
-    )
 
 
 def run_cli_room(room: LiveRoom) -> int:
-    print("omi 7.0 — 4 irreducible physical laws: Move (push/siphon) · Stop (brace/share) · Gate · 2D Reciprocal Tone")
-    print("Move: w/a/s/d/x [signal] | call / echo / guard | depth <1..> | new | world <grid|mujoco> | mind <from-0|partner|rival> | q")
+    print("omi 8.0 — w/a/s/d/x | call / echo / guard | depth <n> | new | world <grid|mujoco> | mind <from-0|pool> | q")
     _render(room.snapshot())
-
     fkeys = {"x": [0.0, 0.0], "w": [0.0, -0.85], "s": [0.0, 0.85], "a": [-0.85, 0.0], "d": [0.85, 0.0]}
 
     try:
         while True:
             try:
-                raw = input(f"\n[t={room.field.tick} Room {room.world.depth} {room.world_cfg.backend}] > ").strip()
+                raw = input(f"\n[{room.world.depth} {room.world_cfg.backend}] > ").strip()
             except (EOFError, KeyboardInterrupt):
                 print()
                 return 0
@@ -75,7 +59,7 @@ def run_cli_room(room: LiveRoom) -> int:
                 try:
                     _render(room.set_depth(int(low.split(maxsplit=1)[1].strip())))
                 except ValueError:
-                    print("Usage: depth <1..>")
+                    pass
                 continue
             if low.startswith("world "):
                 _render(room.set_backend(low.split(maxsplit=1)[1].strip()))

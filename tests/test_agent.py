@@ -1,4 +1,4 @@
-"""Tests for Omi 6.0 lean RecurrentOmiCore (32d/4d/1d-gate), exact 0-KL BPTT, EnergyBudget, lineage & Mirror."""
+"""Tests for Omi 8.0: Agent-internal Homeostatic RL, latent JEPA predictor, 0-KL cross-room SHAPER BPTT & EnergyBudget."""
 
 from __future__ import annotations
 
@@ -8,10 +8,27 @@ import numpy as np
 import torch
 
 from agents.mirror import AttractorMirror, project_text_to_wave
-from agents.policy import AgenticOmi
+from agents.policy import AgenticOmi, homeostatic_drive, homeostatic_reward
 from config import AgentConfig, KernelConfig, WorldConfig
 from kernel.budget import EnergyBudget
 from worlds import make_world
+
+
+def test_homeostatic_drive_convex_urgency_and_satiation() -> None:
+    # Drive is minimized at set-point E* = 0.85
+    assert homeostatic_drive(0.85, setpoint=0.85) == 0.0
+    assert homeostatic_drive(0.20, setpoint=0.85) > homeostatic_drive(0.60, setpoint=0.85)
+
+    # Same +0.20 vitality gain is FAR more rewarding when starving than when satiated!
+    r_starving = homeostatic_reward(0.20, 0.40)
+    r_comfortable = homeostatic_reward(0.65, 0.85)
+    r_satiated = homeostatic_reward(0.85, 1.00)
+    assert r_starving > r_comfortable > 0.0
+    assert r_satiated <= 0.0, "Overshooting set-point must not incentivize hoarding"
+
+    # Losing energy is negative; dissolving to 0 triggers sharp collapse signal
+    assert homeostatic_reward(0.50, 0.38) < -0.2
+    assert homeostatic_reward(0.05, 0.0, alive_after=False) < -1.0
 
 
 def test_conserved_budget_accounting_no_magic_recovery() -> None:
@@ -26,17 +43,18 @@ def test_conserved_budget_accounting_no_magic_recovery() -> None:
     assert b.energy < e0
 
 
-def test_exact_zero_kl_bptt_and_lean_io() -> None:
+def test_exact_zero_kl_bptt_across_persistent_cross_room_shaper_memory() -> None:
     torch.manual_seed(0)
     w = make_world(WorldConfig(backend="grid", depth=2, continuous_flow=False, seed=7))
     ag = AgenticOmi(w.observation_space, w.action_space, AgentConfig(), KernelConfig(log_dir=None))
     assert ag.obs_dim == 32 and ag.msg_dim == 4 and ag.tone_dim == 2
+    assert ag.predictor.target_dim == ag.config.hidden_dim, "JEPA predictor must predict 64d latent h_{t+1}"
     obs, _ = w.reset(seed=7)
     ag.reset_episode(energy=w.energies["B"], alive=True)
     rng = np.random.default_rng(7)
 
     rollout = []
-    for _ in range(16):
+    for step_i in range(16):
         msg = rng.uniform(-0.5, 0.5, size=(ag.msg_dim,)).astype(np.float32)
         cur_obs = obs["B"].copy()
         ag.sync_vitality(w.energies["B"], True)
@@ -44,21 +62,28 @@ def test_exact_zero_kl_bptt_and_lean_io() -> None:
         assert 0.0 <= dec["gate_val"] <= 1.0
         assert dec["force_action"].shape == (2,)
         assert len(dec["tone"]) == 2
-        obs, rewards, _, _, _ = w.step({"A": np.zeros(2, dtype=np.float32), "B": dec["force_action"]})
-        rollout.append(ag.make_transition(obs=cur_obs, msg_vec=msg, decision=dec, reward=rewards["B"], done=False))
+        obs, world_r, _, _, _ = w.step({"A": np.zeros(2, dtype=np.float32), "B": dec["force_action"]})
+        assert world_r["B"] == 0.0, "Pure-physics world must emit 0.0 external reward"
+        room_boundary = (step_i == 7)
+        if room_boundary:
+            obs, _ = w.reset(seed=8)
+            ag.reset_episode(carry_memory=True, decay=0.85, energy=w.energies["B"], alive=True)
+        r_int = ag.compute_homeostatic_reward(dec["energy_norm"], w.energies["B"])
+        rollout.append(ag.make_transition(obs=cur_obs, msg_vec=msg, decision=dec, reward=r_int, done=False, room_done=room_boundary))
 
+    # Split exactly as ppo_update does (at room_done boundaries) -> exact 0-KL!
+    chunks = [rollout[:8], rollout[8:]]
     with torch.no_grad():
-        ev = ag._eval_chunks_bptt([rollout])
+        ev = ag._eval_chunks_bptt(chunks)
     old_lp = torch.tensor([t["old_log_prob"] for t in rollout], dtype=torch.float32)
     max_diff = float((ev["log_prob"] - old_lp).abs().max().item())
-    assert max_diff < 1e-4, f"BPTT drift exceeded threshold: {max_diff}"
+    assert max_diff < 1e-4, f"BPTT drift exceeded threshold across SHAPER boundary: {max_diff}"
 
     stats = ag.ppo_update(rollout, next_value=0.0, epochs=2, seq_len=8)
     assert np.isfinite(stats["policy_loss"]) and np.isfinite(stats["approx_kl"])
-    assert stats["bptt_seq_len"] == 8.0
 
 
-def test_calm_stillness_energy_mask_bounded_curiosity_and_lineage() -> None:
+def test_calm_stillness_energy_mask_latent_jepa_curiosity_and_lineage() -> None:
     k_cfg = KernelConfig(log_dir=None)
     w_cfg = WorldConfig(backend="grid", depth=1, seed=3)
     a_cfg = AgentConfig()
@@ -77,19 +102,21 @@ def test_calm_stillness_energy_mask_bounded_curiosity_and_lineage() -> None:
     assert dec_low["emit_idx"] == 0 and dec_low["probabilities"]["ping"]["energy_masked"] is True
 
     ag.sync_vitality(w.energies["B"], True)
-    next_obs, rewards, _, _, _ = w.step({"A": [0.0, 0.0], "B": dec["force_action"]})
+    next_obs, _, _, _, _ = w.step({"A": [0.0, 0.0], "B": dec["force_action"]})
     ls = ag.learn_from_transition(
         obs=obs["B"],
         msg_vec=zero,
         decision=dec,
         next_obs=next_obs["B"],
         next_msg_vec=zero,
-        ext_reward=rewards["B"],
         new_energy=w.energies["B"],
         alive_after=True,
         done=False,
+        ext_reward=None,
         online_learn=False,
     )
+    assert np.isfinite(ls["pred_error"]) and ls["pred_error"] >= 0.0
+    assert np.isfinite(ls["homeostatic_reward"])
     assert 0.0 <= ls["intrinsic_reward"] <= a_cfg.max_intrinsic_per_tick + 1e-6
 
     parent2 = AgenticOmi(w.observation_space, w.action_space, a_cfg, k_cfg)

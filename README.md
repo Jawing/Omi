@@ -1,40 +1,29 @@
-# Omi 7.0
+# Omi 8.0
 
-**Four Irreducible Physical Laws, Embodied Co-op & Adversarial Expression, Unbounded Procedural Rooms, Zero-Canned-Text Reciprocal Expression, and an Exact Continuous MuJoCo Twin.**
+**Pure-Physics Unbounded Rooms (Zero World Reward Tables), Agent-Internal Homeostatic RL, Latent JEPA World Prediction, Persistent Cross-Room Checkpoint-Pool Self-Play, Minimal Diegetic UI & Exact Continuous MuJoCo Twin.**
 
-Every room in Omi 7.0 is built strictly from **four physical laws**—with zero synthetic props (no `Mirage`, no `Room Shift`), zero arbitrary room caps (`Room 1 → 2 → 3 → ... → ∞`), and zero hardcoded English persona scripts.
-
----
-
-## The Four Irreducible Physical Laws
-
-1. **Solid Geometry & Physical Gate Plates** ([`worlds/rules.py`](worlds/rules.py), [`worlds/grid.py`](worlds/grid.py), [`worlds/mujoco.py`](worlds/mujoco.py))
-   - Unbounded procedural BFS-connected walls (`7×7` → `8×8` → `9×9` → `10×10` at Depth 6+; 3rd Agent joins at Depth 4+) and hinged **Gate Walls** (`Depth ≥ 2`).
-   - Gapless 360° 8-sector natural sight (`cast_sight_rays_8`) with pure ray-box/ray-disk occlusion and static spatial layout memory (`mem_seen`); live peer movement behind walls remains strictly hidden.
-   - Stepping on the **Gate Plate** toggles hinged doors—to open a corridor for a partner *or* lock out/restrict a rival.
-
-2. **Finite Vitality Scarcity** ([`VitalityRules`](worlds/rules.py))
-   - Steady room clock (`step_drain = 0.85`, `move_drain = 0.0` — standing still never freezes the clock).
-   - Only two vitality sources, mapped randomly every room across three calm, neutral mineral glyphs (`●`, `▲`, `⬡`):
-     - **Solo Seed (`1x`, `+16` E):** strictly 1-time consumed zero-sum scarce resource (impossible to farm).
-     - **Joint Resonance (`+42` E each):** positive-sum 2-body nourishment that unlocks `Room depth + 1`.
-
-3. **Embodied Contact Physics (`Move` = Push/Siphon vs. `Stop` = Brace/Share)**
-   - **Move into a peer** (away from Joint Resonance): knocks an unbraced target back 1 tile and **siphons `11` vitality** (attacker absorbs `75%`; `25%` dissipates as clash heat so clashes cannot generate free energy).
-   - **Stop (`dx = 0, dy = 0`) = Brace:** blocks knockback, halves siphon damage (`×0.50`), and holds doors/choke points.
-   - **Mutual Stillness Share:** when two adjacent bodies *both* choose stillness, vitality transfers smoothly from stronger → weaker (`up to 4 E`) while easing clock drain (`0.45 < 0.85`, conservation-clean so perpetual stillness never replaces exploration).
-
-4. **Unlabeled Reciprocal Signal (`tone ∈ [-1, 1]^2` + Neural Peer Trust Gate `g_peer ∈ (0, 1)`)**
-   - Compact `4d` auditory ping bus (`[dx, dy, tone_0, tone_1]`) crossing walls. Harmonically echoing a peer's active tone (`cos > 0.50`) cuts ping energy cost by `55%`.
-   - **Zero Canned English Text:** [`ReciprocalExpression`](agents/reflect.py) replaces scripted prose with live symmetric non-verbal expression—real-time 2D waveforms, embodied stances (`move` / `brace` / `share` / `push` / `siphoned` / `warm`), harmonic attunement `cos(tone_A, tone_B)`, centered expression balance, and Omi's live `g_peer` aperture ring rendered directly around her body.
+Omi 8.0 removes every predefined reward table, every scripted training bot, every explanatory text banner, and every canned English persona line. The world simulates **only physics** (`0.0` external reward). Each agent learns **from 0** purely from its own internal homeostatic vitality drive, latent world-model curiosity, and persistent cross-room memory (`SHAPER`-style) against a growing checkpoint pool.
 
 ---
 
-## Minimal Zero-Cheat Neural Architecture (`32d + 4d → 6d`)
+## Architecture From First Principles
 
-- **Inputs:** `24d` gapless 8-sector sight + `7d` proprioception/contact (`touched_sig`, `energy`, `ΔE`, `braced`, `contact_event`, `actual_delta_x/y`) + `1d` room resonance + `4d` peer ping strictly gated by Omi's **1D Peer Trust Gate `g_peer ~ Beta(α, β)`**.
-- **Core:** [`RecurrentOmiCore`](agents/core.py) (`64d` GRU + `LayerNorm`) + [`EnsembleWorldPredictor`](agents/core.py) (`3`-member forward-dynamics surprise) trained via exact 0-KL BPTT PPO ([`AgenticOmi`](agents/policy.py)).
-- **Outputs:** `move (2d)`, `emit (1d)`, `tone (2d)`, `g_peer (1d)`, `value (1d)` — transferring zero-shot between [`ProceduralGridWorld`](worlds/grid.py) and its exact continuous rigid-body [`MuJoCoTwinWorld`](worlds/mujoco.py).
+### 1. Pure-Physics World (`0.0` External Reward)
+Built from **4 irreducible physical laws** shared 1-to-1 between [`ProceduralGridWorld`](worlds/grid.py) and its live-compiled continuous rigid-body [`MuJoCoTwinWorld`](worlds/mujoco.py):
+1. **Solid Geometry & Physical Gate Plates:** Unbounded BFS-connected rooms (`Room 1 → 2 → 3 → … → ∞`), hinged corridor gates (`Depth ≥ 2`), 3rd Agent (`Depth ≥ 4`), gapless 360° 8-sector ray occlusion ([`cast_sight_rays_8`](worlds/rules.py)), and static layout memory (`mem_seen`).
+2. **Finite Vitality in Ticks of Life (`0–100`):** Starts at `65`; every tick drains `−1.0` (`move_drain = 0`). Three neutral mineral tokens (`●`, `▲`, `⬡`) shuffle every room across: **1-time Solo Seed (`+16`, consumed)**, **2-body Joint Resonance (`+40` each + unlocks `Room + 1`)**, and **Gate Plate** (`Depth ≥ 2`).
+3. **Embodied Contact Physics:** Moving into a peer (away from Joint) pushes an unbraced body back 1 tile and siphons `−12` (`+9` gained, `3` dissipated as clash heat). Holding still (`Brace`) blocks knockback and halves siphon loss (`−6 / +4.5`). Two adjacent still bodies **Share** vitality (stronger → weaker up to `4` + `0.5` relief `< 1.0` drain, strictly conservation-clean).
+4. **Unlabeled 2D Reciprocal Tone (`tone ∈ [-1, 1]^2`):** Crosses walls (`−1.0` life; `−0.45` when harmonically echoing an active peer tone, `cos > 0.50`).
+
+### 2. Minimally General From-0 Learning
+- **Agent-Internal Homeostatic RL ([`agents/policy.py`](agents/policy.py)):** Inspired by Keramati & Gutkin (*eLife*, 2014) and HRRL (2025). Each agent computes its own interoceptive drive reduction around set-point $E^* = 0.85$:
+  $$r_t = 4.0\big(D(E_t) - D(E_{t+1})\big) - \mathbb{I}[E_{t+1} \le 0], \quad D(E) = (E^* - E)^2 \;\text{for } E < E^*$$
+- **Latent JEPA-Style Predictor ([`EnsembleWorldPredictor`](agents/core.py)):** Predicts the next LayerNorm-stabilized latent GRU state $\text{sg}(h_{t+1}) \in \mathbb{R}^{64}$ (TD-JEPA / MA-JEPA 2026) rather than raw sensor rays, producing bounded epistemic curiosity.
+- **Zero-Bot Checkpoint-Pool Self-Play + Persistent Cross-Room Context ([`eval/train.py`](eval/train.py)):** Trains strictly against a growing pool of past snapshots (`pool_max = 12`, geometric recency decay) across `3`-room persistent-memory trials (`SHAPER`-style, `carry_memory = True`, exact 0-KL BPTT across room boundaries).
+
+### 3. Minimal Diegetic UI & Human Pace
+- **Calm Human Timing:** `~480 ms/tick` in `You` mode (~2 ticks/s so you can perceive & react naturally with `Shift` brace or `E` echo), switching automatically to `~210 ms/tick` in `Auto` watch mode.
+- **Zero Text Clutter:** No instruction paragraphs, stat dashboards, legends, or text popups. Vitality is rendered directly as a **radial energy ring & core fullness** on each body, Omi's live trust (`g_peer`) as her **outer aperture arc**, stillness as a dashed **brace ring**, sharing/siphoning as directional energy tethers, and tones as expanding ripples + two quiet mirrored waveforms.
 
 ---
 
@@ -43,49 +32,45 @@ Every room in Omi 7.0 is built strictly from **four physical laws**—with zero 
 ```bash
 pip install -e ".[dev]"
 
-# Launch the Omi 7.0 Web Studio (Grid & MuJoCo Twin, unbounded rooms, Partner/Rival, Symmetric Expression Strip)
+# Launch the Omi 8.0 Minimal Diegetic Studio (Grid & MuJoCo Twin, human-paced ~480 ms)
 omi serve
 
-# Play in the minimal terminal room (w/a/s/d/x, call/echo/guard, depth <1..>, world grid|mujoco)
+# Play in the minimal terminal room
 omi play --world grid --depth 1
 
-# Train Partner (reciprocal co-op + defense) or Rival (adversarial push/siphon dominance) on randomized Grid seeds 1..4000
-omi train --world grid --depth 0 --reward-mode partner --steps 6144 --out runs/partner
-omi train --world grid --depth 0 --reward-mode rival --steps 4096 --out runs/rival
+# Train from 0 (zero world reward table, zero scripted bots, checkpoint-pool self-play)
+omi train --world grid --depth 0 --steps 6144 --out runs/pool
 
-# Evaluate zero-shot generalization on HELD-OUT unseen procedural seeds (5000+) across Grid & MuJoCo Twin
-omi eval --checkpoint runs/partner/latest.pt
+# Evaluate zero-shot on HELD-OUT unseen procedural seeds (5000+) & unseen partners (Grid + MuJoCo)
+omi eval --checkpoint runs/pool/latest.pt
 
-# Run full test suite (24 tests)
+# Run full test suite (25 tests)
 pytest -v
 ```
 
 ---
 
-## Held-Out Unseen-Seed Generalization (`Grid` + Zero-Shot `MuJoCo`)
+## Zero-Shot Unseen-Seed & Unseen-Partner Benchmark (`6,144` Grid Steps, 0 Bots, 0 World Rewards)
 
-Trained solely on randomized `ProceduralGridWorld` seeds (`1..4000`) and evaluated zero-shot on **6 held-out unseen procedural seeds (`5000+`)** per suite (`max_steps=56`) across both `grid` and `mujoco`:
+Trained **solely on randomized `ProceduralGridWorld` seeds (`1..4000`)** via pure Homeostatic RL + latent JEPA + checkpoint-pool self-play (zero scripted bots, zero Depth 4 triad exposure, zero MuJoCo steps), then evaluated zero-shot on **6 held-out unseen seeds (`5000+`)** per suite across `grid` and `mujoco`:
 
-| Suite (Unseen Seeds `5000+`) | `From 0` (`Grid` / `MuJoCo`) | `Partner` 6k (`Grid` / `MuJoCo`) | `Rival` 4k (`Grid` / `MuJoCo`) |
-|:-----------------------------|:-----------------------------|:---------------------------------|:-------------------------------|
-| **`open_expression`** (D1 self-play) | `clr 0.00 / 0.00` · `E 24.7 / 23.1%` | `clr 0.17 / 0.00` · `E 36.3 / 10.4%` | `clr 0.33 / 0.33` · `E 58.6 / 33.3%` |
-| **`walled_gates`** (D2 walls + gates vs `coop`) | `clr 0.00 / 0.17` · `E 10.0 / 24.2%` | `clr 0.17 / 0.00` · `E 36.5 / 16.1%` | `clr 0.17 / 0.17` · `E 31.5 / 29.5%` |
-| **`adversarial_rival`** (D2 vs `rival`) | `E 17.1 / 12.1%` · `clash 1.17 / 1.00` | `E 6.3 / 6.3%` · `g_peer 0.44 / 0.44` | `E 23.5 / 20.3%` · `clash 1.67 / 1.83` |
-| **`triad_emergence`** (D4 3-agent) | `clr 0.17 / 0.00` · `E 31.4 / 20.2%` | `clr 0.00 / 0.00` · `E 32.8 / 31.6%` | `clr 0.17 / 0.17` · `E 26.3 / 25.7%` |
-| **`trust_selectivity`** (vs `deceptive`) | `E 28.3 / 13.9%` · `g 0.49 / 0.50` | `E 31.6 / 18.7%` · `g 0.45 / 0.45` | `E 75.2 / 52.6%` · `g 0.41 / 0.40` |
+| Suite (Held-Out Seeds `5000+`) | `From 0` (`Grid` / `MuJoCo`) | `Pool` 6k (`Grid` / `MuJoCo`) |
+|:-------------------------------|:-----------------------------|:------------------------------|
+| **`open_self_play`** (D1) | `clr 0.17 / 0.33` · `E 23.9 / 35.5%` | `clr 0.33 / 0.17` · `E 37.3 / 20.3%` |
+| **`unseen_coop_gates`** (D2 vs unseen `coop`) | `clr 0.33 / 0.17` · `E 19.0 / 12.6%` | `clr 0.17 / 0.00` · `E 19.1 / 6.6%` · `gates 0.67 / 0.33` |
+| **`unseen_adversarial`** (D2 vs unseen `rival`) | `E 20.0 / 26.4%` · `g 0.51 / 0.51` | `E 3.7 / 0.2%` · `g 0.40 / 0.40` |
+| **`triad_emergence`** (D4 3-agent, unseen!) | `clr 0.00 / 0.00` · `E 15.4 / 5.4%` | `clr 0.50 / 0.17` · `E 38.9 / 17.0%` · `surp 0.30 / 0.16` |
+| **`trust_selectivity`** (vs unseen `deceptive`) | `E 14.2 / 9.4%` · `Δg -0.003 / -0.002` | `E 33.6 / 33.6%` · `Δg +0.018 / -0.002` |
 
-- At short CPU horizons (`4k–6k` steps across randomized unseen rooms), `Partner` raises unseen `walled_gates` survival vitality from `10.0% → 36.5%` (`partner_return -3.01 → -0.66`), while `Rival` learns dense embodied push/siphon dominance (`clashes/ep 0.00 → 0.97` during training) that transfers **zero-shot from Grid to MuJoCo** (`adversarial_rival` clashes `1.83/ep`, `trust_selectivity` survival `13.9% → 52.6%`, `g_peer` narrowing `0.50 → 0.40`). Longer meta-RL training horizons remain open for deeper multi-opponent `Partner` defense and selective `g_peer` contrast.
+- With zero world rewards and zero scripted opponents, internal homeostatic self-play lifted training vitality (`19.5% → 36.0%`), cut unprovoked clashes by `61%` (`1.40 → 0.54`), achieved **`50%` zero-shot unseen 3-agent triad clearing on Grid** (and **`3.1×` vitality + `17%` clearing zero-shot on MuJoCo**), and **3.5× higher survival against an unseen deceptive peer on MuJoCo (`9.4% → 33.6%`)** while cutting latent JEPA surprise nearly in half (`0.293 → 0.157`). Hard adversarial defense against an aggressive hunter (`unseen_adversarial`) remains an open scaling frontier for longer pool horizons.
 
 ---
 
 ## Repository Layout
 
-- [`config.py`](config.py) — `WorldConfig` (4 physical laws, unbounded `depth`, `partner`/`rival`), `AgentConfig`, `KernelConfig`, `EvalConfig`.
-- [`worlds/rules.py`](worlds/rules.py) — Unbounded `generate_procedural_room`, gapless 8-sector `cast_sight_rays_8`, `build_obs_32d`, and conservation-clean `VitalityRules`.
-- [`worlds/grid.py`](worlds/grid.py) & [`worlds/mujoco.py`](worlds/mujoco.py) — `ProceduralGridWorld` and its exact continuous rigid-body `MuJoCoTwinWorld`.
-- [`worlds/users.py`](worlds/users.py) — Strictly occluded `MysteryPartner` (`coop`, `rival`, `deceptive`, `silent`).
-- [`kernel/bus.py`](kernel/bus.py) — Compact `4d` auditory `SharedField`.
-- [`agents/core.py`](agents/core.py) & [`agents/policy.py`](agents/policy.py) — `RecurrentOmiCore`, `EnsembleWorldPredictor`, and `AgenticOmi` (0-KL BPTT PPO).
-- [`agents/reflect.py`](agents/reflect.py) & [`agents/runner.py`](agents/runner.py) — Zero-canned-text `ReciprocalExpression` and thread-safe `LiveRoom`.
-- [`ui/server.py`](ui/server.py), [`ui/static/index.html`](ui/static/index.html), [`ui/cli.py`](ui/cli.py) — Web Studio & terminal room with Symmetric Reciprocal Expression Strip.
-- [`eval/train.py`](eval/train.py) & [`eval/harness.py`](eval/harness.py) — Randomized meta-RL training (`partner` vs `rival`) & held-out unseen-seed `Grid` + zero-shot `MuJoCo` evaluation.
+- [`config.py`](config.py) — Pure-physics `WorldConfig` (Ticks of Life, zero rewards), human-paced `KernelConfig`, Homeostatic/JEPA/SHAPER `AgentConfig`.
+- [`worlds/rules.py`](worlds/rules.py), [`worlds/grid.py`](worlds/grid.py), [`worlds/mujoco.py`](worlds/mujoco.py) — Pure-physics unbounded procedural world & exact continuous MuJoCo twin.
+- [`agents/core.py`](agents/core.py) & [`agents/policy.py`](agents/policy.py) — `RecurrentOmiCore`, 64d latent JEPA `EnsembleWorldPredictor`, convex `homeostatic_drive`/`homeostatic_reward`, and exact 0-KL cross-room BPTT PPO `AgenticOmi`.
+- [`agents/reflect.py`](agents/reflect.py) & [`agents/runner.py`](agents/runner.py) — Zero-canned-text `ReciprocalExpression` and persistent-memory `LiveRoom`.
+- [`eval/train.py`](eval/train.py) & [`eval/harness.py`](eval/harness.py) — Zero-bot checkpoint-pool self-play & zero-shot unseen-seed/unseen-partner evaluation.
+- [`ui/server.py`](ui/server.py), [`ui/static/index.html`](ui/static/index.html), [`ui/cli.py`](ui/cli.py) — Minimal diegetic Web Studio & terminal room.

@@ -1,4 +1,4 @@
-"""Lean recurrent meta-RL core for Omi 6.0: 1D Peer Trust Gate + GRU + 5D Actions (move, emit, 2D tone) + World Predictor."""
+"""Omi 8.0 lean recurrent core: 1D Peer Trust Gate + GRU + 5D Actions + Latent JEPA-style EnsembleWorldPredictor."""
 
 from __future__ import annotations
 
@@ -18,13 +18,12 @@ def _ortho(layer: nn.Linear, std: float = np.sqrt(2.0), bias: float = 0.0) -> nn
 
 
 class RecurrentOmiCore(nn.Module):
-    """Minimal, zero-bloat recurrent mind for procedural mystery rooms (Grid & MuJoCo Twin).
+    """Minimal, zero-bloat recurrent mind shared identically across Grid and MuJoCo Twin.
 
-    Every input and output carries real physical meaning:
-      - Inputs: 32d natural ego-sight + proprioception/felt-ΔE + 4d heard peer ping [dx, dy, tone_0, tone_1].
-      - Peer Trust Gate `g_peer ~ Beta(a, b)` modulates strictly the 4d incoming peer ping (never blinds sight!).
-      - Recurrent GRU `h_t` tracks in-room glyph discovery, shift polarity, and partner reliability in-context.
-      - Outputs: `move [-1,1]^2`, `emit {0,1}`, `tone [-1,1]^2`, `g_peer (0,1)`, `value`.
+    - Inputs: 32d natural ego-sight + proprioception/contact + 4d heard peer tone [dx, dy, t0, t1].
+    - Peer Trust Gate `g_peer ~ Beta(a, b)` modulates strictly the 4d incoming peer ping.
+    - Persistent GRU `h_t` carries cross-room context for the same peer (SHAPER-style reciprocity).
+    - Outputs: `move [-1,1]^2`, `emit {0,1}`, `tone [-1,1]^2`, `g_peer (0,1)`, `value`.
     """
 
     def __init__(
@@ -33,7 +32,7 @@ class RecurrentOmiCore(nn.Module):
         msg_dim: int = 4,
         tone_dim: int = 2,
         hidden_dim: int = 64,
-        silence_init_bias: float = 1.15,
+        silence_init_bias: float = 1.05,
     ) -> None:
         super().__init__()
         self.obs_dim = int(obs_dim)
@@ -41,24 +40,20 @@ class RecurrentOmiCore(nn.Module):
         self.tone_dim = int(tone_dim)
         self.hidden_dim = int(hidden_dim)
 
-        # 1. Single clean Peer Trust/Attention Gate g_peer in (0, 1)
         self.gate_net = nn.Sequential(
             _ortho(nn.Linear(hidden_dim + 3, hidden_dim // 2)),
             nn.Tanh(),
             _ortho(nn.Linear(hidden_dim // 2, 2), std=0.2),
         )
 
-        # 2. Recurrent working memory h_t (learns in-context room discovery & shift adaptation!)
         in_dim = self.obs_dim + self.msg_dim + 3
         self.input_proj = nn.Sequential(_ortho(nn.Linear(in_dim, hidden_dim)), nn.Tanh())
         self.gru = nn.GRUCell(hidden_dim, hidden_dim)
         self.h_norm = nn.LayerNorm(hidden_dim)
 
-        # 3. Movement head (works identically for Discrete Grid steps & MuJoCo continuous motor force!)
         self.force_head = _ortho(nn.Linear(hidden_dim, 2), std=0.1)
         self.force_log_std = nn.Parameter(torch.full((2,), -0.60))
 
-        # 4. Stillness vs. Ping toggle + compact 2D unlabeled tone
         self.emit_head = _ortho(nn.Linear(hidden_dim, 2), std=0.05)
         with torch.no_grad():
             self.emit_head.bias[0] = float(silence_init_bias)
@@ -66,11 +61,31 @@ class RecurrentOmiCore(nn.Module):
         self.tone_head = _ortho(nn.Linear(hidden_dim, self.tone_dim), std=0.12)
         self.tone_log_std = nn.Parameter(torch.full((self.tone_dim,), -0.50))
 
-        # 5. Critic value estimate
         self.value_head = _ortho(nn.Linear(hidden_dim, 1), std=1.0)
 
     def init_hidden(self, batch_size: int = 1, device: torch.device | str = "cpu") -> torch.Tensor:
         return torch.zeros(batch_size, self.hidden_dim, device=device)
+
+    @torch.no_grad()
+    def encode_latent(
+        self,
+        obs: torch.Tensor,
+        msg: torch.Tensor,
+        h_prev: torch.Tensor,
+        *,
+        energy: torch.Tensor,
+        still_norm: torch.Tensor,
+    ) -> torch.Tensor:
+        """Stop-gradient latent state encoder used as JEPA target sg(h_{t+1}) (LayerNorm prevents collapse)."""
+        ping_present = (msg.norm(dim=-1, keepdim=True) > 1e-4).float()
+        scalars = torch.cat([energy, still_norm, ping_present], dim=-1)
+        g_raw = self.gate_net(torch.cat([h_prev, scalars], dim=-1))
+        alpha = 1.2 + F.softplus(g_raw[:, 0:1])
+        beta = 1.2 + F.softplus(g_raw[:, 1:2])
+        g_mean = alpha / (alpha + beta)
+        gated_msg = msg * g_mean
+        core_in = self.input_proj(torch.cat([obs, gated_msg, scalars], dim=-1))
+        return self.h_norm(self.gru(core_in, h_prev)).detach()
 
     def forward_tick(
         self,
@@ -90,7 +105,6 @@ class RecurrentOmiCore(nn.Module):
         ping_present = (msg.norm(dim=-1, keepdim=True) > 1e-4).float()
         scalars = torch.cat([energy, still_norm, ping_present], dim=-1)
 
-        # 1. Peer Trust Gate g_peer in (0, 1) with straight-through exact 0-KL BPTT
         g_raw = self.gate_net(torch.cat([h_prev, scalars], dim=-1))
         alpha = 1.2 + F.softplus(g_raw[:, 0:1])
         beta = 1.2 + F.softplus(g_raw[:, 1:2])
@@ -102,11 +116,9 @@ class RecurrentOmiCore(nn.Module):
         g_st = gate_dist.mean + (g_t - gate_dist.mean).detach()
         gated_msg = msg * g_st
 
-        # 2. Recurrent memory step
         core_in = self.input_proj(torch.cat([obs, gated_msg, scalars], dim=-1))
         h_next = self.h_norm(self.gru(core_in, h_prev))
 
-        # 3. Movement vector [-1, 1]^2
         f_mean = torch.tanh(self.force_head(h_next))
         f_std = torch.exp(torch.clamp(self.force_log_std, -2.2, -0.05)).expand_as(f_mean)
         force_dist = Normal(f_mean, f_std)
@@ -114,7 +126,6 @@ class RecurrentOmiCore(nn.Module):
         force_lp = force_dist.log_prob(f_act).sum(-1)
         force_ent = force_dist.entropy().sum(-1)
 
-        # 4. Quiet vs. Ping toggle (energy-masked when vitality critically low)
         e_logits = self.emit_head(h_next)
         if can_emit is not None:
             mask = can_emit.view(-1, 1) > 0.5
@@ -127,7 +138,6 @@ class RecurrentOmiCore(nn.Module):
         emit_ent = emit_dist.entropy()
         emitted_mask = (e_act == 1).float()
 
-        # 5. Compact 2D signal tone (credited strictly when emitting)
         t_mean = torch.tanh(self.tone_head(h_next))
         t_std = torch.exp(torch.clamp(self.tone_log_std, -2.0, -0.05)).expand_as(t_mean)
         tone_dist = Normal(t_mean, t_std)
@@ -159,18 +169,19 @@ class RecurrentOmiCore(nn.Module):
 
 
 class EnsembleWorldPredictor(nn.Module):
-    """Lightweight forward-dynamics ensemble measuring genuine world surprise & epistemic novelty."""
+    """Latent JEPA-style forward-dynamics ensemble predicting next latent GRU state sg(h_{t+1})."""
 
-    def __init__(self, hidden_dim: int = 64, tone_dim: int = 2, target_dim: int = 36, ensemble_size: int = 3) -> None:
+    def __init__(self, hidden_dim: int = 64, tone_dim: int = 2, target_dim: int = 64, ensemble_size: int = 3) -> None:
         super().__init__()
         self.ensemble_size = max(2, int(ensemble_size))
+        self.target_dim = int(target_dim)
         in_dim = hidden_dim + 2 + 1 + tone_dim
         self.members = nn.ModuleList(
             [
                 nn.Sequential(
                     _ortho(nn.Linear(in_dim, hidden_dim)),
                     nn.Tanh(),
-                    _ortho(nn.Linear(hidden_dim, target_dim), std=0.25),
+                    _ortho(nn.Linear(hidden_dim, self.target_dim), std=0.25),
                 )
                 for _ in range(self.ensemble_size)
             ]

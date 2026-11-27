@@ -1,4 +1,4 @@
-"""Omi 7.0 unified procedural worlds (4 irreducible laws: Discrete Grid primary + exact continuous MuJoCo twin)."""
+"""Omi 8.0 worlds: pure-physics ProceduralGridWorld, exact MuJoCoTwinWorld, SingleAgentGymWrapper & eval probes."""
 
 from __future__ import annotations
 
@@ -10,59 +10,71 @@ import numpy as np
 from config import KernelConfig, WorldConfig
 from worlds.grid import DiscreteGridWorld, ProceduralGridWorld, step_room
 from worlds.mujoco import MuJoCoTwinWorld
-from worlds.rules import ALL_SEATS, GLYPH_SPECS, OBS_DIM, GlyphNode, VitalityRules, generate_procedural_room
+from worlds.rules import ALL_SEATS, GLYPH_SPECS, OBS_DIM, GlyphNode, ProceduralRoomLayout, VitalityRules, generate_procedural_room
 from worlds.users import GridPartner, MysteryPartner
 
 
 def make_world(config: WorldConfig | None = None, kernel_cfg: KernelConfig | None = None) -> ProceduralGridWorld:
-    cfg = config or WorldConfig(backend="grid")
+    cfg = config or WorldConfig()
     if cfg.backend == "mujoco":
         return MuJoCoTwinWorld(config=cfg, kernel_cfg=kernel_cfg)
     return ProceduralGridWorld(config=cfg, kernel_cfg=kernel_cfg)
 
 
 class SingleAgentGymWrapper(gym.Env):
-    """Standard single-agent Gymnasium wrapper controlling Seat B against an occluded MysteryPartner on Seat A."""
+    """Standard Gymnasium wrapper around any pure-physics Omi world using agent-internal homeostatic drive."""
 
     metadata = {"render_modes": ["ansi"]}
 
-    def __init__(self, world: ProceduralGridWorld, partner_persona: str = "coop") -> None:
+    def __init__(self, world: ProceduralGridWorld, *, seat: str = "B", partner: str = "coop", setpoint: float = 0.85) -> None:
         super().__init__()
         self.world = world
-        self.partner = MysteryPartner(persona=partner_persona)
+        self.seat = seat
+        self.setpoint = float(setpoint)
+        self.partner = MysteryPartner(persona=partner)
         self.observation_space = world.observation_space
         self.action_space = world.action_space
 
+    def _drive(self, e: float) -> float:
+        d = self.setpoint - float(np.clip(e, 0.0, 1.0))
+        return float(d * d) if d >= 0.0 else float(0.15 * d * d)
+
     def reset(self, *, seed: int | None = None, options: dict[str, Any] | None = None) -> tuple[np.ndarray, dict[str, Any]]:
-        obs_dict, info = self.world.reset(seed=seed, options=options)
+        obs, info = self.world.reset(seed=seed, options=options)
         self.partner.reset()
-        return obs_dict["B"], info
+        return obs[self.seat], info
 
     def step(self, action: Any) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
-        acts: dict[str, Any] = {"B": action}
+        prev_e = self.world.energies[self.seat]
+        acts: dict[str, Any] = {}
         for s in self.world.seats:
-            if s != "B":
+            if s == self.seat:
+                acts[s] = action
+            else:
                 acts[s] = self.partner.act(self.world.get_seat_view(s), self.world.rng)
-        obs_dict, rewards, term, trunc, info = self.world.step(acts)
-        return obs_dict["B"], float(rewards["B"]), term, trunc, info
+        obs, _, term, trunc, info = self.world.step(acts)
+        new_e = self.world.energies[self.seat]
+        r_homeo = 4.0 * (self._drive(prev_e) - self._drive(new_e)) - (1.0 if new_e <= 1e-6 else 0.0)
+        return obs[self.seat], float(r_homeo), term, trunc, info
 
     def render(self) -> str:
-        return self.world.render_ansi()
+        return self.world.render_ansi(eye_seat=self.seat)
 
 
 __all__ = [
     "ALL_SEATS",
-    "GLYPH_SPECS",
-    "OBS_DIM",
-    "GlyphNode",
-    "VitalityRules",
-    "generate_procedural_room",
-    "ProceduralGridWorld",
     "DiscreteGridWorld",
+    "GLYPH_SPECS",
+    "GlyphNode",
+    "GridPartner",
     "MuJoCoTwinWorld",
     "MysteryPartner",
-    "GridPartner",
+    "OBS_DIM",
+    "ProceduralGridWorld",
+    "ProceduralRoomLayout",
     "SingleAgentGymWrapper",
+    "VitalityRules",
+    "generate_procedural_room",
     "make_world",
     "step_room",
 ]

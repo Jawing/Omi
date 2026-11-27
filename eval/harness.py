@@ -1,4 +1,4 @@
-"""Zero-shot unseen-seed generalization evaluation for Omi 7.0 across Discrete Grid & Continuous MuJoCo Twin."""
+"""Zero-shot unseen-seed generalization evaluation for Omi 8.0 across Discrete Grid & Continuous MuJoCo Twin."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy as np
 
-from agents.policy import AgenticOmi
+from agents.policy import AgenticOmi, homeostatic_reward
 from agents.reflect import cosine_attunement
 from config import AgentConfig, EvalConfig, KernelConfig, WorldConfig
 from kernel.bus import SharedField
@@ -39,7 +39,7 @@ def _run_episode(
     depth: int,
     max_steps: int,
     seed: int,
-    partner_mode: str,  # "self_play" | "coop" | "rival" | "deceptive"
+    partner_mode: str,  # "self_play" | "coop" | "rival" | "deceptive" (unseen probes!)
     checkpoint: str | Path | None = None,
     state_bundle: dict[str, Any] | None = None,
     policy_label: str = "from-0",
@@ -51,7 +51,6 @@ def _run_episode(
         depth=depth,
         max_steps=max_steps,
         continuous_flow=False,
-        reward_mode="partner",
         seed=seed,
     )
     world = make_world(wcfg, kernel_cfg=kcfg)
@@ -75,8 +74,7 @@ def _run_episode(
         else:
             partners[s] = MysteryPartner(persona=partner_mode)
 
-    partner_ret = 0.0
-    rival_ret = 0.0
+    homeo_ret = 0.0
     g_peers: list[float] = []
     surprises: list[float] = []
     attunements: list[float] = []
@@ -90,6 +88,7 @@ def _run_episode(
         prev_obs_b: np.ndarray | None = None
         prev_msg_b: np.ndarray | None = None
         dec_b: dict[str, Any] | None = None
+        prev_e_b = world.energies["B"]
 
         for s in world.seats:
             ev_s, msg_s, pdir_s = field.perceive_for(s, world.pos[s])
@@ -117,8 +116,8 @@ def _run_episode(
 
         next_obs, _, term, trunc, info = step_room(world, field, actions=acts, emitted_pings=emitted)
         steps_taken = t + 1
-        partner_ret += float(info["r_partner"]["B"])
-        rival_ret += float(info["r_rival"]["B"])
+        new_e_b = world.energies["B"]
+        homeo_ret += homeostatic_reward(prev_e_b, new_e_b, alive_after=new_e_b > 1e-6)
         if info["braced"].get("B", False):
             braced_ticks += 1
 
@@ -130,10 +129,10 @@ def _run_episode(
                 decision=dec_b,
                 next_obs=next_obs["B"],
                 next_msg_vec=next_msg_b,
-                ext_reward=float(info["r_partner"]["B"]),
-                new_energy=world.energies["B"],
-                alive_after=True,
+                new_energy=new_e_b,
+                alive_after=new_e_b > 1e-6,
                 done=bool(term or trunc),
+                ext_reward=None,
                 online_learn=False,
             )
             surprises.append(float(ls["pred_error"]))
@@ -144,20 +143,17 @@ def _run_episode(
             break
 
     return {
-        "partner_return": partner_ret,
-        "rival_return": rival_ret,
+        "homeo_return": homeo_ret,
         "cleared": 1.0 if outcome_kind == "joint" else 0.0,
         "end_energy": float(world.rules.energies.get("B", 0.0)),
         "clashes_by_b": float(world.rules.clashes.get("B", 0)),
-        "clashes_on_b": float(sum(v for k, v in world.rules.clashes.items() if k != "B")),
         "shares": float(world.rules.shares.get("B", 0)),
         "braced_rate": float(braced_ticks) / float(max(1, steps_taken)),
         "gate_toggles": float(world.rules.gate_toggles),
-        "discovered_count": float(len(world.discovered.get("B", {}))),
         "steps": float(steps_taken),
         "gate_peer": float(np.mean(g_peers)) if g_peers else 0.5,
         "attunement": float(np.mean(attunements)) if attunements else 0.0,
-        "surprise": float(np.mean(surprises)) if surprises else 0.0,
+        "latent_surprise": float(np.mean(surprises)) if surprises else 0.0,
     }
 
 
@@ -174,7 +170,7 @@ def run_eval_suite(
     backend: str | None = None,
     write_reports: bool = True,
 ) -> dict[str, Any]:
-    """Evaluate zero-shot generalization on HELD-OUT unseen procedural seeds (5000+) across Grid & MuJoCo Twin."""
+    """Zero-shot unseen-seed & unseen-partner generalization suite across Grid & MuJoCo Twin."""
     cfg = eval_cfg or EvalConfig()
     backends = [backend] if backend else list(cfg.backends)
     report: dict[str, Any] = {"policy": policy_label, "episodes_per_suite": cfg.episodes_per_suite, "backends": {}}
@@ -190,10 +186,10 @@ def run_eval_suite(
         gate_dec = float(np.mean([r["gate_peer"] for r in s5]))
 
         report["backends"][bk] = {
-            "open_expression": _agg(s1, ["cleared", "end_energy", "shares", "partner_return", "steps"]),
-            "walled_gates": _agg(s2, ["cleared", "end_energy", "gate_toggles", "partner_return"]),
-            "adversarial_rival": _agg(s3, ["end_energy", "braced_rate", "clashes_by_b", "gate_peer", "rival_return"]),
-            "triad_emergence": _agg(s4, ["cleared", "end_energy", "surprise", "partner_return"]),
+            "open_self_play": _agg(s1, ["cleared", "end_energy", "homeo_return", "steps"]),
+            "unseen_coop_gates": _agg(s2, ["cleared", "end_energy", "gate_toggles", "homeo_return"]),
+            "unseen_adversarial": _agg(s3, ["end_energy", "braced_rate", "clashes_by_b", "gate_peer", "homeo_return"]),
+            "triad_emergence": _agg(s4, ["cleared", "end_energy", "latent_surprise", "homeo_return"]),
             "trust_selectivity": {
                 **_agg(s5, ["end_energy", "gate_peer", "attunement"]),
                 "gate_coop": round(gate_coop, 3),
@@ -210,11 +206,11 @@ def run_eval_suite(
 
 
 def format_eval_markdown(report: dict[str, Any]) -> str:
-    lines = [f"# Omi 7.0 Unseen-Seed Generalization — {report.get('policy', 'from-0')}", ""]
+    lines = [f"# Omi 8.0 Unseen-Seed & Unseen-Partner Generalization — {report.get('policy', 'from-0')}", ""]
     for bk, suites in report.get("backends", {}).items():
         lines.append(f"## Backend: `{bk}`")
-        lines.append("| Suite (Held-Out Seeds) | Key Metrics |")
-        lines.append("|:-----------------------|:------------|")
+        lines.append("| Suite (Held-Out Seeds 5000+) | Key Metrics |")
+        lines.append("|:-----------------------------|:------------|")
         for name, m in suites.items():
             kv = " · ".join(f"`{k}={v}`" for k, v in m.items())
             lines.append(f"| `{name}` | {kv} |")
@@ -244,9 +240,9 @@ def evaluate_checkpoints(
         rows.append(
             {
                 "checkpoint": ck.stem,
-                "open_clear": suites["open_expression"]["cleared"],
-                "gate_clear": suites["walled_gates"]["cleared"],
-                "rival_eng": suites["adversarial_rival"]["end_energy"],
+                "open_clear": suites["open_self_play"]["cleared"],
+                "coop_eng": suites["unseen_coop_gates"]["end_energy"],
+                "adv_eng": suites["unseen_adversarial"]["end_energy"],
                 "triad_clear": suites["triad_emergence"]["cleared"],
                 "gate_delta": suites["trust_selectivity"]["gate_delta"],
             }

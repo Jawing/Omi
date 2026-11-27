@@ -10,37 +10,27 @@
       --card: #fbfaf7;
       --content: #efede7;
       --fg: #1d1e22;
-      --muted: #65635d;
-      --placeholder: #949088;
-      --border: #dcd9d0;
-      --pill-active-bg: #1d1e22;
-      --pill-active-fg: #fbfaf7;
-      --accent-you: #c05c38;
-      --accent-omi: #22766e;
-      --accent-clash: #b84238;
-      --accent-share: #3d7d62;
+      --muted: #706d66;
+      --border: #dfdcd3;
+      --pill-bg: #1d1e22;
+      --pill-fg: #fbfaf7;
     }
     html.dark {
-      --bg: #16181c;
-      --card: #1d2026;
-      --content: #252931;
+      --bg: #15171b;
+      --card: #1b1e24;
+      --content: #23272f;
       --fg: #eceae4;
-      --muted: #989a9f;
-      --placeholder: #6c7078;
-      --border: #333740;
-      --pill-active-bg: #eceae4;
-      --pill-active-fg: #16181c;
-      --accent-you: #e27e56;
-      --accent-omi: #5cbcb2;
-      --accent-clash: #e06a60;
-      --accent-share: #6bc49c;
+      --muted: #8e9299;
+      --border: #2f343d;
+      --pill-bg: #eceae4;
+      --pill-fg: #15171b;
     }
     * { box-sizing: border-box; }
     html, body {
       margin: 0; padding: 0;
       background: var(--bg); color: var(--fg);
       font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
-      font-size: 13px; line-height: 1.4;
+      font-size: 12px; line-height: 1.3;
       -webkit-font-smoothing: antialiased;
       user-select: none;
     }
@@ -48,114 +38,62 @@
     header {
       width: 100%; display: flex; flex-wrap: wrap; align-items: center;
       justify-content: space-between; gap: 8px;
-      padding: 10px 16px; border-bottom: 1px solid var(--border);
-      background: var(--card); font-size: 12px;
+      padding: 8px 16px; border-bottom: 1px solid var(--border);
+      background: var(--card);
     }
-    .group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-    .brand { display: flex; align-items: center; gap: 8px; padding-right: 4px; }
+    .group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .brand { display: flex; align-items: center; gap: 7px; padding-right: 4px; }
     .dot {
-      width: 8px; height: 8px; border-radius: 999px;
-      background: var(--fg); opacity: 0.9; transition: opacity 0.2s;
+      width: 7px; height: 7px; border-radius: 999px;
+      background: var(--fg); opacity: 0.9; transition: opacity 0.25s;
     }
-    .brand-name { font-weight: 600; font-size: 14px; letter-spacing: 0.02em; }
-    .muted { color: var(--muted); }
+    .brand-name { font-weight: 600; font-size: 13px; letter-spacing: 0.03em; }
     .seg {
-      display: inline-flex; align-items: center; gap: 2px;
+      display: inline-flex; align-items: center; gap: 1px;
       padding: 2px; border-radius: 999px;
       border: 1px solid var(--border); background: var(--content);
     }
     .seg button, .pill-btn {
       appearance: none; border: none; background: transparent;
-      color: var(--muted); font: inherit; font-size: 12px;
-      padding: 3px 10px; border-radius: 999px; cursor: pointer;
+      color: var(--muted); font: inherit; font-size: 11.5px;
+      padding: 3px 9px; border-radius: 999px; cursor: pointer;
       transition: background 0.14s, color 0.14s;
     }
     .seg button:hover, .pill-btn:hover { color: var(--fg); }
     .seg button.active {
-      background: var(--pill-active-bg); color: var(--pill-active-fg); font-weight: 500;
+      background: var(--pill-bg); color: var(--pill-fg); font-weight: 500;
     }
     .seg .depth-lbl {
-      padding: 0 8px; font-weight: 600; color: var(--fg);
+      padding: 0 7px; font-weight: 600; color: var(--fg);
       font-variant-numeric: tabular-nums;
     }
     .pill-btn {
       border: 1px solid var(--border); background: var(--card);
       color: var(--fg); padding: 4px 11px;
     }
-    .pill-btn.subtle { background: var(--content); color: var(--muted); }
+    .pill-btn.active-hold {
+      background: var(--pill-bg); color: var(--pill-fg); border-color: var(--pill-bg);
+    }
     main {
       flex: 1; display: flex; flex-direction: column; align-items: center;
-      justify-content: space-between; padding: 12px 16px; gap: 10px;
-      max-width: 920px; width: 100%; margin: 0 auto;
+      justify-content: center; padding: 14px 16px 18px; gap: 14px;
+      max-width: 940px; width: 100%; margin: 0 auto;
     }
-    .cue-row {
-      width: 100%; display: flex; flex-wrap: wrap; align-items: center;
-      justify-content: space-between; gap: 8px; font-size: 12px;
-    }
-    .cue-row p { margin: 0; color: var(--muted); }
     .stage-box {
-      width: 100%; flex: 1; min-height: 310px;
+      width: 100%; flex: 1; min-height: 360px;
       display: flex; align-items: center; justify-content: center;
     }
     canvas#roomCanvas {
-      width: 100%; height: 100%; max-height: 460px;
+      width: 100%; height: 100%; max-height: 520px;
       display: block; cursor: pointer; touch-action: none;
     }
-    .footer-block { width: 100%; max-width: 780px; display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
-    .score-row {
-      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-variant-numeric: tabular-nums; color: var(--muted);
-    }
-    .legend {
-      display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
-      gap: 4px 14px; font-size: 11px; color: var(--muted);
-    }
-    .leg-item { display: inline-flex; align-items: center; gap: 5px; }
-    .expr-strip {
-      width: 100%; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px;
-      padding: 7px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--card);
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px;
-    }
-    .expr-side { display: flex; align-items: center; gap: 8px; }
-    .expr-side.right { justify-content: flex-end; }
-    .expr-center {
-      display: flex; align-items: center; gap: 12px; padding: 0 8px;
-      border-left: 1px solid var(--border); border-right: 1px solid var(--border);
-      color: var(--muted); font-variant-numeric: tabular-nums;
-    }
-    .stance-tag {
-      padding: 1px 7px; border-radius: 999px; font-weight: 600; font-size: 10px;
-      border: 1px solid var(--border); background: var(--content); color: var(--fg);
-      text-transform: lowercase;
-    }
-    .stance-tag.clash { border-color: var(--accent-clash); color: var(--accent-clash); }
-    .stance-tag.share { border-color: var(--accent-share); color: var(--accent-share); }
-    .stance-tag.brace { border-color: var(--accent-omi); color: var(--accent-omi); }
-    canvas.wave-mini { width: 58px; height: 22px; display: block; }
-    .meter-wrap { display: inline-flex; align-items: center; gap: 5px; }
-    .meter-track {
-      width: 44px; height: 5px; border-radius: 999px; background: var(--content);
-      border: 1px solid var(--border); overflow: hidden; position: relative;
-    }
-    .meter-fill { display: block; height: 100%; border-radius: 999px; background: var(--accent-omi); transition: width 0.15s; }
-    .bal-dot {
-      position: absolute; top: -1px; width: 5px; height: 5px; border-radius: 999px;
-      background: var(--fg); transform: translateX(-50%); transition: left 0.15s;
-    }
-    .gesture-bar {
-      display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; padding-top: 2px;
-    }
-    .say-form {
-      display: inline-flex; align-items: center; gap: 5px;
-      padding: 2px 4px 2px 11px; border-radius: 999px;
+    .bottom-dock {
+      display: flex; align-items: center; justify-content: center; gap: 12px;
+      padding: 6px 14px; border-radius: 999px;
       border: 1px solid var(--border); background: var(--card);
     }
-    .say-form input {
-      background: transparent; border: none; outline: none; font: inherit;
-      font-size: 12px; color: var(--fg); width: 128px; user-select: text;
-    }
-    .say-form input::placeholder { color: var(--placeholder); }
+    canvas.wave-mini { width: 64px; height: 22px; display: block; }
+    .gestures { display: flex; align-items: center; gap: 5px; }
     .hidden { display: none !important; }
   </style>
 </head>
@@ -166,108 +104,60 @@
         <div class="brand">
           <span id="stateDot" class="dot"></span>
           <span class="brand-name">omi</span>
-          <span id="stateLabel" class="muted">Live</span>
         </div>
 
-        <div id="clockSeg" class="seg" title="Continuous live play, or pause automatically when idle">
+        <div id="clockSeg" class="seg" title="Live / Idle pause (P)">
           <button data-clock="live">Live</button>
-          <button data-clock="presence">Pause idle</button>
+          <button data-clock="presence">Idle</button>
         </div>
 
-        <div id="playSeg" class="seg" title="Play directly with Omi, or watch autonomous agents interact">
-          <button data-play="you">You ↔ Omi</button>
-          <button data-play="agents">Agent ↔ Agent</button>
+        <div id="playSeg" class="seg" title="You / Autonomous">
+          <button data-play="you">You</button>
+          <button data-play="agents">Auto</button>
         </div>
 
-        <div id="roomCtrl" class="seg" title="Unbounded procedural rooms — random walls, gates, spawns & shuffled tokens">
-          <button id="depthDecBtn" title="Simpler room">−</button>
-          <span id="depthLbl" class="depth-lbl">Room 1</span>
-          <button id="depthIncBtn" title="Deeper room (unbounded)">+</button>
-          <button id="newRoomBtn" title="Fresh randomized room">New</button>
+        <div id="roomCtrl" class="seg" title="Unbounded room depth & fresh layout">
+          <button id="depthDecBtn">−</button>
+          <span id="depthLbl" class="depth-lbl">1</span>
+          <button id="depthIncBtn">+</button>
+          <button id="newRoomBtn" title="New room">↻</button>
         </div>
       </div>
 
       <div class="group">
-        <div id="worldSeg" class="seg" title="Discrete Grid primary world or exact 1-to-1 MuJoCo rigid-body twin">
+        <div id="worldSeg" class="seg" title="Discrete Grid / Continuous MuJoCo Twin">
           <button data-world="grid">Grid</button>
           <button data-world="mujoco">MuJoCo</button>
         </div>
 
-        <div id="lensSeg" class="seg">
-          <button data-lens="sight" id="sightLensBtn">My Sight</button>
-          <button data-lens="split">Split</button>
+        <div id="lensSeg" class="seg" title="Single / Split sight">
+          <button data-lens="sight">1</button>
+          <button data-lens="split">2</button>
         </div>
 
-        <div id="mindSeg" class="seg" title="Untrained From 0, Reciprocal Partner, or Adversarial Rival">
-          <button data-mind="from-0">From 0</button>
-          <button data-mind="partner">Partner</button>
-          <button data-mind="rival">Rival</button>
+        <div id="mindSeg" class="seg" title="From 0 / Checkpoint-Pool Self-Play">
+          <button data-mind="from-0">0</button>
+          <button data-mind="pool">Pool</button>
         </div>
 
-        <button id="themeBtn" class="pill-btn subtle" title="Toggle light / dark tones">Dark</button>
+        <button id="themeBtn" class="pill-btn" title="Light / Dark">◐</button>
       </div>
     </header>
 
     <main>
-      <div class="cue-row">
-        <p id="roomCue">4 laws: move into a peer to push/siphon · hold still to brace or share · toggle gates · balance 2D tones across walls.</p>
-      </div>
-
       <div class="stage-box">
         <canvas id="roomCanvas"></canvas>
       </div>
 
-      <div class="footer-block">
-        <div class="score-row">
-          <span id="vitalityLine">Room 1 · Cleared 0 · You 72% · Omi 72%</span>
-          <span id="learnLine">Discrete Grid · g_peer 0.50 · Surprise 0.00 · Updates 0</span>
+      <div class="bottom-dock">
+        <canvas id="waveA" class="wave-mini" width="128" height="44"></canvas>
+        <div id="gestureBar" class="gestures">
+          <button id="callBtn" class="pill-btn" title="Space">Call</button>
+          <button id="echoBtn" class="pill-btn" title="E">Echo</button>
+          <button id="guardBtn" class="pill-btn">Guard</button>
+          <button id="braceBtn" class="pill-btn" title="Hold Shift">Brace</button>
         </div>
-        <div id="legendStrip" class="legend"></div>
-
-        <!-- Zero-canned-text Symmetric Reciprocal Expression Strip -->
-        <div class="expr-strip" id="exprStrip">
-          <div class="expr-side left">
-            <strong id="exprNameA">You</strong>
-            <span id="stanceA" class="stance-tag">still</span>
-            <canvas id="waveA" class="wave-mini" width="116" height="44"></canvas>
-            <span id="cntA" class="muted">0</span>
-          </div>
-          <div class="expr-center">
-            <span class="meter-wrap" title="Harmonic tone attunement cos(tone_A, tone_B)">
-              <span>Attune</span>
-              <span id="attuneVal">+0.00</span>
-            </span>
-            <span class="meter-wrap" title="Expression balance (center = balanced mutual signals)">
-              <span>Bal</span>
-              <span class="meter-track"><span id="balDot" class="bal-dot" style="left:50%"></span></span>
-            </span>
-            <span class="meter-wrap" title="Omi neural Peer Trust Gate g_peer (0..1)">
-              <span>Trust</span>
-              <span class="meter-track"><span id="trustFill" class="meter-fill" style="width:50%"></span></span>
-            </span>
-          </div>
-          <div class="expr-side right">
-            <span id="cntB" class="muted">0</span>
-            <canvas id="waveB" class="wave-mini" width="116" height="44"></canvas>
-            <span id="stanceB" class="stance-tag">still</span>
-            <strong id="exprNameB">Omi</strong>
-          </div>
-        </div>
-
-        <div id="gestureBar" class="gesture-bar">
-          <button id="callBtn" class="pill-btn" title="Emit open harmonic call tone">Call</button>
-          <button id="echoBtn" class="pill-btn" title="Harmonically echo Omi's active 2D tone (E)">Echo (E)</button>
-          <button id="guardBtn" class="pill-btn" title="Emit contrasting boundary tone">Guard</button>
-          <button id="braceBtn" class="pill-btn" title="Hold still: brace against push/siphon, or share vitality beside a still peer (Shift)">Brace (Shift)</button>
-          <form id="sayForm" class="say-form" title="Project any word into a deterministic 2D wave tone">
-            <input id="sayInput" type="text" maxlength="40" placeholder="wave text..." />
-            <button type="submit" class="pill-btn subtle" style="padding:2px 9px;">Tone</button>
-          </form>
-          <span class="muted">WASD push/move · Space ping · P pause</span>
-        </div>
-        <div id="watchCue" class="gesture-bar hidden">
-          <span class="muted" id="watchText">Watching autonomous agents interact — switch to You ↔ Omi anytime.</span>
-        </div>
+        <canvas id="waveB" class="wave-mini" width="128" height="44"></canvas>
       </div>
     </main>
   </div>
@@ -277,6 +167,11 @@
   const $ = (id) => document.getElementById(id);
   const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
   const rgba = (rgb, a) => `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${clamp(a, 0, 1).toFixed(3)})`;
+  const mixRgb = (a, b, u) => [
+    Math.round(a[0] + (b[0] - a[0]) * u),
+    Math.round(a[1] + (b[1] - a[1]) * u),
+    Math.round(a[2] + (b[2] - a[2]) * u),
+  ];
 
   let snap = null;
   let lens = 'sight';
@@ -287,88 +182,60 @@
   let lastForceSig = '';
   let panelRects = [];
 
-  const ROLE_TAG = { joint: 'joint', solo: 'seed', gate: 'gate' };
-
   function palette() {
     if (!isDark) {
       return {
         dark: false,
-        floor:      [249, 248, 244],
-        gridLine:   [233, 231, 224],
-        memFloor:   [225, 230, 236],
-        memGrid:    [209, 215, 223],
-        unseen:     [194, 200, 208],
-        wallFill:   [92, 87, 81],
-        wallHi:     [118, 112, 104],
-        wallRim:    [58, 54, 50],
-        wallMem:    [152, 159, 168],
-        wallMemRim: [122, 130, 142],
-        gateClosed: [124, 96, 68],
-        gateOpen:   [212, 208, 198],
+        floor:      [249, 248, 244], gridLine:   [236, 234, 227],
+        memFloor:   [227, 231, 237], memGrid:    [214, 219, 226],
+        unseen:     [198, 204, 212],
+        wallFill:   [92, 87, 81],    wallHi:     [120, 114, 106], wallRim: [62, 58, 54],
+        wallMem:    [156, 162, 172], wallMemRim: [128, 136, 146],
+        gateClosed: [126, 98, 70],   gateOpen:   [212, 208, 198],
         glyphs: [
-          { fg: [204, 142, 52], bg: [251, 242, 222] }, // 0: amber circle
-          { fg: [182, 98, 66],  bg: [249, 234, 226] }, // 1: terracotta triangle
-          { fg: [74, 126, 112], bg: [228, 242, 237] }, // 2: sage hex
+          { fg: [204, 142, 52], bg: [251, 243, 224] },
+          { fg: [182, 98, 66],  bg: [249, 236, 228] },
+          { fg: [74, 126, 112], bg: [230, 243, 238] },
         ],
-        you:        [28, 30, 34],
-        youAccent:  [192, 92, 56],
-        omi:        [34, 118, 110],
-        omiFill:    [250, 252, 251],
-        other:      [152, 62, 108],
-        otherFill:  [251, 242, 247],
-        clash:      [184, 66, 56],
-        share:      [61, 125, 98],
-        brace:      [72, 108, 136],
-        border:     [196, 194, 188],
-        labelBg:    [252, 251, 248],
-        labelFg:    [52, 51, 48],
+        you: [30, 32, 36], youRing: [192, 96, 58],
+        omi: [34, 122, 114], omiFill: [250, 252, 251],
+        other: [152, 64, 108], otherFill: [251, 242, 247],
+        lowEnergy: [196, 66, 54],
+        clash: [188, 66, 56], share: [56, 134, 102], brace: [74, 110, 138],
+        jointBloom: [214, 158, 56],
+        border: [202, 199, 192],
       };
     }
     return {
       dark: true,
-      floor:      [37, 39, 43],
-      gridLine:   [49, 52, 58],
-      memFloor:   [23, 27, 33],
-      memGrid:    [31, 36, 44],
+      floor:      [35, 38, 43],    gridLine:   [46, 50, 56],
+      memFloor:   [22, 26, 32],    memGrid:    [30, 35, 42],
       unseen:     [13, 15, 19],
-      wallFill:   [88, 84, 78],
-      wallHi:     [114, 108, 100],
-      wallRim:    [136, 130, 122],
-      wallMem:    [49, 56, 66],
-      wallMemRim: [74, 83, 96],
-      gateClosed: [132, 102, 76],
-      gateOpen:   [56, 58, 64],
+      wallFill:   [86, 82, 76],    wallHi:     [112, 106, 98], wallRim: [134, 128, 120],
+      wallMem:    [47, 54, 64],    wallMemRim: [72, 81, 94],
+      gateClosed: [134, 104, 78],  gateOpen:   [56, 58, 64],
       glyphs: [
-        { fg: [228, 166, 72],  bg: [62, 51, 32] },
-        { fg: [220, 126, 88],  bg: [60, 40, 33] },
-        { fg: [108, 178, 158], bg: [30, 50, 46] },
+        { fg: [228, 168, 76],  bg: [58, 48, 30] },
+        { fg: [220, 126, 88],  bg: [56, 38, 31] },
+        { fg: [108, 178, 158], bg: [28, 48, 44] },
       ],
-      you:        [242, 239, 233],
-      youAccent:  [226, 126, 86],
-      omi:        [92, 188, 178],
-      omiFill:    [24, 38, 38],
-      other:      [208, 122, 168],
-      otherFill:  [44, 28, 38],
-      clash:      [224, 106, 96],
-      share:      [107, 196, 156],
-      brace:      [130, 172, 206],
-      border:     [58, 61, 68],
-      labelBg:    [30, 32, 37],
-      labelFg:    [214, 212, 206],
+      you: [238, 236, 230], youRing: [226, 128, 86],
+      omi: [92, 190, 180], omiFill: [22, 36, 36],
+      other: [208, 124, 168], otherFill: [42, 26, 36],
+      lowEnergy: [230, 96, 84],
+      clash: [228, 104, 94], share: [104, 198, 156], brace: [132, 174, 208],
+      jointBloom: [236, 182, 82],
+      border: [54, 58, 66],
     };
   }
 
-  function toneColor(tone, pal, fallbackRgb) {
-    if (!tone || tone.length < 2) return fallbackRgb;
-    const mag = Math.hypot(tone[0], tone[1]);
-    if (mag < 0.05) return fallbackRgb;
-    const ang = Math.atan2(tone[1], tone[0]); // -pi..pi -> mineral spectrum
-    const t = (ang + Math.PI) / (2 * Math.PI);
-    const c1 = [44, 126, 138], c2 = [196, 132, 58], c3 = [166, 84, 108];
-    const mix = (a, b, u) => [Math.round(a[0] + (b[0] - a[0]) * u), Math.round(a[1] + (b[1] - a[1]) * u), Math.round(a[2] + (b[2] - a[2]) * u)];
-    if (t < 0.33) return mix(c1, c2, t / 0.33);
-    if (t < 0.66) return mix(c2, c3, (t - 0.33) / 0.33);
-    return mix(c3, c1, (t - 0.66) / 0.34);
+  function toneColor(tone, fallback) {
+    if (!tone || tone.length < 2 || Math.hypot(tone[0], tone[1]) < 0.05) return fallback;
+    const t = (Math.atan2(tone[1], tone[0]) + Math.PI) / (2 * Math.PI);
+    const c1 = [44, 130, 142], c2 = [198, 136, 60], c3 = [168, 86, 110];
+    if (t < 0.33) return mixRgb(c1, c2, t / 0.33);
+    if (t < 0.66) return mixRgb(c2, c3, (t - 0.33) / 0.33);
+    return mixRgb(c3, c1, (t - 0.66) / 0.34);
   }
 
   async function api(path, body) {
@@ -382,13 +249,9 @@
 
   function drawGlyphShape(ctx, shape, cx, cy, r) {
     ctx.beginPath();
-    if (shape === 'circle') {
-      ctx.arc(cx, cy, r * 0.88, 0, Math.PI * 2);
-    } else if (shape === 'triangle') {
-      ctx.moveTo(cx, cy - r);
-      ctx.lineTo(cx + r * 0.94, cy + r * 0.78);
-      ctx.lineTo(cx - r * 0.94, cy + r * 0.78);
-      ctx.closePath();
+    if (shape === 'circle') ctx.arc(cx, cy, r * 0.88, 0, Math.PI * 2);
+    else if (shape === 'triangle') {
+      ctx.moveTo(cx, cy - r); ctx.lineTo(cx + r * 0.94, cy + r * 0.78); ctx.lineTo(cx - r * 0.94, cy + r * 0.78); ctx.closePath();
     } else {
       for (let i = 0; i < 6; i++) {
         const a = -Math.PI / 2 + (i * Math.PI) / 3;
@@ -399,93 +262,93 @@
     }
   }
 
-  function drawDiamond(ctx, cx, cy, r) {
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - r);
-    ctx.lineTo(cx + r, cy);
-    ctx.lineTo(cx, cy + r);
-    ctx.lineTo(cx - r, cy);
-    ctx.closePath();
-  }
+  // Diegetic embodied body: vitality = radial energy ring + core fullness; g_peer = outer aperture arc; brace = dashed shield
+  function drawBeing(ctx, seat, px, py, cell, pal, energyNorm, isBraced, contact, gPeer, tNow) {
+    const r = cell * 0.27;
+    const e = clamp(typeof energyNorm === 'number' ? energyNorm : 0.65, 0, 1);
+    const lowMix = clamp((0.35 - e) / 0.35, 0, 1);
+    const lowPulse = lowMix > 0.1 ? (0.85 + 0.15 * Math.sin(tNow * 6.0)) : 1.0;
 
-  function drawBeing(ctx, seat, px, py, cell, pal, isHuman, isMujoco, isBraced, contact, gPeer) {
-    const r = cell * (isMujoco ? 0.30 : 0.28);
-
-    // 1. Live Peer Trust Gate aperture arc around Omi-B (visible openness / closing!)
+    // 1. Omi's live Peer Trust Gate g_peer aperture arc (outermost delicate ring)
     if (seat === 'B' && typeof gPeer === 'number') {
       const sweep = clamp(gPeer, 0.06, 1.0) * Math.PI * 2;
       const start = -Math.PI / 2 - sweep * 0.5;
       ctx.beginPath();
-      ctx.arc(px, py, r + 6.0, start, start + sweep);
-      const trustCol = gPeer >= 0.45 ? pal.omi : pal.clash;
-      ctx.strokeStyle = rgba(trustCol, 0.78);
-      ctx.lineWidth = 2.2;
+      ctx.arc(px, py, r + 7.5, start, start + sweep);
+      const tCol = gPeer >= 0.45 ? pal.omi : pal.clash;
+      ctx.strokeStyle = rgba(tCol, 0.72);
+      ctx.lineWidth = 2.0;
       ctx.stroke();
     }
 
-    // 2. Brace shield ring when holding still (defensive stance!)
+    // 2. Brace shield ring (stillness defense)
     if (isBraced) {
       ctx.beginPath();
-      ctx.arc(px, py, r + 3.6, 0, Math.PI * 2);
+      ctx.arc(px, py, r + 4.4, 0, Math.PI * 2);
       ctx.strokeStyle = rgba(pal.brace, 0.72);
-      ctx.lineWidth = 1.8;
-      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([3.5, 3]);
       ctx.stroke();
       ctx.setLineDash([]);
     }
 
-    // 3. Clash / Siphon burst halo
-    if (contact <= -0.9 || contact >= 0.9) {
+    // 3. Clash recoil halo
+    if (Math.abs(contact || 0) >= 0.9) {
       ctx.beginPath();
-      ctx.arc(px, py, r + 8.0, 0, Math.PI * 2);
+      ctx.arc(px, py, r + 9.5, 0, Math.PI * 2);
       ctx.strokeStyle = rgba(pal.clash, 0.85);
       ctx.lineWidth = 2.4;
       ctx.stroke();
     }
 
+    // 4. Diegetic Radial Vitality Ring (directly perceive own & visible peer energy!)
+    const baseRingCol = seat === 'A' ? pal.youRing : (seat === 'B' ? pal.omi : pal.other);
+    const vitCol = mixRgb(baseRingCol, pal.lowEnergy, lowMix);
+    ctx.beginPath();
+    ctx.arc(px, py, r + 2.0, 0, Math.PI * 2);
+    ctx.strokeStyle = rgba(pal.border, 0.45);
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+    if (e > 0.01) {
+      ctx.beginPath();
+      ctx.arc(px, py, r + 2.0, -Math.PI / 2, -Math.PI / 2 + e * Math.PI * 2);
+      ctx.strokeStyle = rgba(vitCol, 0.92 * lowPulse);
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.lineCap = 'butt';
+    }
+
+    // 5. Embodied core (core opacity/radius gently reflects vitality fullness!)
+    const coreScale = 0.78 + 0.22 * e;
     if (seat === 'A') {
       ctx.beginPath();
-      ctx.arc(px, py, r + 2.4, 0, Math.PI * 2);
-      ctx.strokeStyle = rgba(pal.youAccent, isHuman ? 0.82 : 0.55);
-      ctx.lineWidth = 2.0;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(px, py, r, 0, Math.PI * 2);
-      ctx.fillStyle = rgba(pal.you, 0.96);
+      ctx.arc(px, py, r * coreScale, 0, Math.PI * 2);
+      ctx.fillStyle = rgba(pal.you, (0.58 + 0.38 * e) * lowPulse);
       ctx.fill();
-      ctx.font = '700 10px ui-sans-serif, system-ui, sans-serif';
-      ctx.fillStyle = pal.dark ? '#16181c' : '#fbfaf7';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(isHuman ? 'Y' : 'A', px, py + 0.5);
-      ctx.textBaseline = 'alphabetic';
     } else if (seat === 'B') {
       ctx.beginPath();
-      ctx.arc(px, py, r + 1.2, 0, Math.PI * 2);
+      ctx.arc(px, py, r * 0.92, 0, Math.PI * 2);
       ctx.fillStyle = rgba(pal.omiFill, 0.96);
       ctx.fill();
-      ctx.lineWidth = 2.5;
-      ctx.strokeStyle = rgba(pal.omi, 0.96);
-      ctx.stroke();
       ctx.beginPath();
-      ctx.arc(px, py, r * 0.44, 0, Math.PI * 2);
-      ctx.fillStyle = rgba(pal.omi, 0.95);
+      ctx.arc(px, py, r * 0.56 * coreScale, 0, Math.PI * 2);
+      ctx.fillStyle = rgba(vitCol, (0.62 + 0.36 * e) * lowPulse);
       ctx.fill();
     } else {
-      drawDiamond(ctx, px, py, r * 1.10);
+      const dr = r * 0.98 * coreScale;
+      ctx.beginPath();
+      ctx.moveTo(px, py - dr); ctx.lineTo(px + dr, py); ctx.lineTo(px, py + dr); ctx.lineTo(px - dr, py);
+      ctx.closePath();
       ctx.fillStyle = rgba(pal.otherFill, 0.95);
       ctx.fill();
-      ctx.lineWidth = 2.4;
-      ctx.strokeStyle = rgba(pal.other, 0.95);
+      ctx.lineWidth = 2.0;
+      ctx.strokeStyle = rgba(vitCol, 0.92);
       ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(px, py, r * 0.34, 0, Math.PI * 2);
-      ctx.fillStyle = rgba(pal.other, 0.95);
-      ctx.fill();
     }
   }
 
-  function drawPanel(ctx, eyeSeat, x0, y0, side, pal, label, tNow) {
+  function drawPanel(ctx, eyeSeat, x0, y0, side, pal, tNow) {
     const truth = snap.views.truth;
     const view = snap.views[eyeSeat];
     if (!truth || !view) return;
@@ -498,10 +361,9 @@
 
     ctx.save();
     ctx.beginPath();
-    ctx.roundRect(x0, y0, side, side, 10);
+    ctx.roundRect(x0, y0, side, side, 12);
     ctx.clip();
 
-    // 1. Natural 3-state tiles: live sight / remembered layout / unseen
     for (let gy = 0; gy < N; gy++) {
       for (let gx = 0; gx < N; gx++) {
         const idx = gy * N + gx;
@@ -509,50 +371,48 @@
         const isLive = !!vis[idx];
         const isMem = !isLive && !!mem[idx];
         const key = `${gx},${gy}`;
-        const isWall = wallSet.has(key);
-        const isGate = gateSet.has(key);
 
         if (!isLive && !isMem) {
           ctx.fillStyle = rgba(pal.unseen, 1.0);
           ctx.fillRect(tx, ty, cell + 0.6, cell + 0.6);
           continue;
         }
-        if (isWall) {
+        if (wallSet.has(key)) {
           ctx.fillStyle = rgba(isLive ? pal.wallFill : pal.wallMem, 1.0);
           ctx.fillRect(tx, ty, cell + 0.6, cell + 0.6);
-          ctx.fillStyle = rgba(isLive ? pal.wallHi : pal.wallMemRim, 0.32);
-          ctx.fillRect(tx + 2, ty + 2, cell - 4, Math.max(3, cell * 0.16));
-          ctx.strokeStyle = rgba(isLive ? pal.wallRim : pal.wallMemRim, 0.72);
+          ctx.fillStyle = rgba(isLive ? pal.wallHi : pal.wallMemRim, 0.28);
+          ctx.fillRect(tx + 2, ty + 2, cell - 4, Math.max(3, cell * 0.14));
+          ctx.strokeStyle = rgba(isLive ? pal.wallRim : pal.wallMemRim, 0.68);
           ctx.lineWidth = 1;
           ctx.strokeRect(tx + 0.5, ty + 0.5, cell - 1, cell - 1);
           continue;
         }
-        if (isGate && truth.gates_closed) {
+        if (gateSet.has(key) && truth.gates_closed) {
           ctx.fillStyle = rgba(isLive ? pal.gateClosed : pal.wallMem, 1.0);
           ctx.fillRect(tx, ty, cell + 0.6, cell + 0.6);
-          ctx.strokeStyle = rgba(pal.wallHi, isLive ? 0.80 : 0.30);
-          ctx.lineWidth = 1.8;
+          ctx.strokeStyle = rgba(pal.wallHi, isLive ? 0.85 : 0.30);
+          ctx.lineWidth = 2.0;
           ctx.beginPath();
-          ctx.moveTo(tx + 4, ty + cell * 0.5);
-          ctx.lineTo(tx + cell - 4, ty + cell * 0.5);
+          ctx.moveTo(tx + 5, ty + cell * 0.5);
+          ctx.lineTo(tx + cell - 5, ty + cell * 0.5);
           ctx.stroke();
           continue;
         }
         ctx.fillStyle = rgba(isLive ? pal.floor : pal.memFloor, 1.0);
         ctx.fillRect(tx, ty, cell + 0.6, cell + 0.6);
-        if (isGate && !truth.gates_closed) {
+        if (gateSet.has(key) && !truth.gates_closed) {
           ctx.strokeStyle = rgba(pal.gateOpen, 0.85);
           ctx.setLineDash([3, 3]);
           ctx.strokeRect(tx + 3, ty + 3, cell - 6, cell - 6);
           ctx.setLineDash([]);
         }
-        ctx.strokeStyle = rgba(isLive ? pal.gridLine : pal.memGrid, 0.9);
+        ctx.strokeStyle = rgba(isLive ? pal.gridLine : pal.memGrid, 0.85);
         ctx.lineWidth = 1;
         ctx.strokeRect(tx + 0.5, ty + 0.5, cell - 1, cell - 1);
       }
     }
 
-    // 2. Neutral Mineral Nodes (only reveals role tag if THIS viewer witnessed it!)
+    // Neutral mineral glyphs (purely diegetic inner marks once discovered — zero English labels!)
     for (const nd of (view.nodes || [])) {
       const [gx, gy] = nd.pos;
       const tx = x0 + gx * cell, ty = y0 + gy * cell;
@@ -560,16 +420,15 @@
       const gcol = pal.glyphs[nd.glyph_id % pal.glyphs.length];
       const live = !!nd.live;
       const active = nd.active !== false;
-      const alpha = live ? (active ? 0.95 : 0.30) : 0.42;
 
-      ctx.fillStyle = rgba(gcol.bg, live ? (active ? 0.90 : 0.35) : 0.40);
+      ctx.fillStyle = rgba(gcol.bg, live ? (active ? 0.90 : 0.32) : 0.36);
       ctx.fillRect(tx + 2, ty + 2, cell - 4, cell - 4);
-      ctx.strokeStyle = rgba(gcol.fg, live ? (active ? 0.72 : 0.25) : 0.32);
-      ctx.lineWidth = 1.25;
+      ctx.strokeStyle = rgba(gcol.fg, live ? (active ? 0.68 : 0.24) : 0.28);
+      ctx.lineWidth = 1.2;
       ctx.strokeRect(tx + 2.5, ty + 2.5, cell - 5, cell - 5);
 
       if (live && nd.discovered_role === 'joint' && truth.shared_warmth > 0) {
-        const pulse = 0.5 + 0.5 * Math.sin(tNow * 6.5);
+        const pulse = 0.5 + 0.5 * Math.sin(tNow * 5.5);
         ctx.beginPath();
         ctx.arc(cx, cy, cell * (0.37 + 0.05 * pulse), 0, Math.PI * 2);
         ctx.strokeStyle = rgba(gcol.fg, 0.58);
@@ -577,43 +436,67 @@
         ctx.stroke();
       }
 
-      drawGlyphShape(ctx, nd.shape, cx, cy - (nd.discovered_role ? 2 : 0), cell * 0.23);
-      ctx.fillStyle = rgba(gcol.fg, alpha);
+      drawGlyphShape(ctx, nd.shape, cx, cy, cell * 0.22);
+      ctx.fillStyle = rgba(gcol.fg, live ? (active ? 0.92 : 0.28) : 0.40);
       ctx.fill();
 
-      if (cell >= 34 && nd.discovered_role && live) {
-        ctx.font = '600 9px ui-monospace, monospace';
-        ctx.fillStyle = rgba(gcol.fg, 0.95);
-        ctx.textAlign = 'center';
-        ctx.fillText(ROLE_TAG[nd.discovered_role] || nd.discovered_role, cx, ty + cell - 4);
+      // Subtle diegetic inner symbol once personally witnessed
+      if (live && nd.discovered_role === 'joint') {
+        ctx.fillStyle = rgba(pal.floor, 0.95);
+        ctx.beginPath(); ctx.arc(cx - 2.6, cy, 1.7, 0, Math.PI * 2); ctx.arc(cx + 2.6, cy, 1.7, 0, Math.PI * 2); ctx.fill();
+      } else if (live && nd.discovered_role === 'gate') {
+        ctx.strokeStyle = rgba(pal.floor, 0.95); ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.moveTo(cx - 4.5, cy); ctx.lineTo(cx + 4.5, cy); ctx.stroke();
       }
     }
 
-    // 3. Harmonic 2D Tone Ripples crossing walls
+    // Harmonic 2D Tone Ripples crossing walls
     for (const w of (snap.active_waves || [])) {
-      const normX = w.origin ? w.origin[0] : 0;
-      const normY = w.origin ? w.origin[1] : 0;
-      const gx = ((normX + 1) * 0.5) * N;
-      const gy = ((normY + 1) * 0.5) * N;
+      const gx = (((w.origin ? w.origin[0] : 0) + 1) * 0.5) * N;
+      const gy = (((w.origin ? w.origin[1] : 0) + 1) * 0.5) * N;
       const px = x0 + gx * cell, py = y0 + gy * cell;
       const age = (w.age || 0) / Math.max(1, w.ttl || 7);
       const rad = cell * (0.45 + age * 2.15);
-      const col = toneColor(w.tone, pal, w.sender === 'B' ? pal.omi : pal.youAccent);
+      const col = toneColor(w.tone, w.sender === 'B' ? pal.omi : pal.youRing);
       ctx.beginPath();
       ctx.arc(px, py, rad, 0, Math.PI * 2);
       ctx.strokeStyle = rgba(col, (1 - age) * 0.78);
-      ctx.lineWidth = 2.0;
+      ctx.lineWidth = 1.9;
       ctx.stroke();
       if (snap.expression && snap.expression.attunement > 0.45) {
         ctx.beginPath();
         ctx.arc(px, py, Math.max(4, rad - 5), 0, Math.PI * 2);
-        ctx.strokeStyle = rgba(col, (1 - age) * 0.38);
-        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = rgba(col, (1 - age) * 0.36);
+        ctx.lineWidth = 1.1;
         ctx.stroke();
       }
     }
 
-    // 4. Mutual Stillness Share warmth bridge (strictly when both adjacent beings visible & sharing!)
+    // Diegetic physical FX (share tether, siphon transfer line, joint golden bloom — zero English popups!)
+    for (const fx of (snap.fx || [])) {
+      const a = clamp((fx.ttl || 1) / 5, 0, 1);
+      if (fx.kind === 'clash' && fx.from && fx.to) {
+        const fi = fx.from[1] * N + fx.from[0];
+        if (!vis[fi]) continue;
+        const x1 = x0 + (fx.from[0] + 0.5) * cell, y1 = y0 + (fx.from[1] + 0.5) * cell;
+        const x2 = x0 + (fx.to[0] + 0.5) * cell, y2 = y0 + (fx.to[1] + 0.5) * cell;
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+        ctx.strokeStyle = rgba(fx.braced ? pal.brace : pal.clash, a * 0.85);
+        ctx.lineWidth = fx.braced ? 2.0 : 3.2;
+        ctx.stroke();
+      } else if (fx.kind === 'joint' && fx.pos) {
+        const ji = fx.pos[1] * N + fx.pos[0];
+        if (!vis[ji]) continue;
+        const cx = x0 + (fx.pos[0] + 0.5) * cell, cy = y0 + (fx.pos[1] + 0.5) * cell;
+        ctx.beginPath();
+        ctx.arc(cx, cy, cell * (0.5 + (1 - a) * 2.2), 0, Math.PI * 2);
+        ctx.strokeStyle = rgba(pal.jointBloom, a * 0.85);
+        ctx.lineWidth = 3.0;
+        ctx.stroke();
+      }
+    }
+
+    // Mutual stillness warmth bridge
     const selfB = truth.beings[eyeSeat];
     if (selfB && selfB.contact >= 0.4 && selfB.contact < 0.9) {
       for (const [peerSeat, pInfo] of Object.entries(view.peers || {})) {
@@ -622,88 +505,48 @@
           ctx.beginPath();
           ctx.moveTo(x0 + selfB.pos[0] * cell, y0 + selfB.pos[1] * cell);
           ctx.lineTo(x0 + pInfo.pos[0] * cell, y0 + pInfo.pos[1] * cell);
-          ctx.strokeStyle = rgba(pal.share, 0.75);
-          ctx.lineWidth = 3.0;
+          ctx.strokeStyle = rgba(pal.share, 0.78);
+          ctx.lineWidth = 3.2;
           ctx.stroke();
         }
       }
     }
 
-    // 5. Living bodies (strictly occluded peers + live g_peer aperture + brace ring!)
-    const isMujoco = snap.backend === 'mujoco';
+    // Living bodies (strictly occluded peers + diegetic vitality rings + g_peer aperture!)
     const gPeerB = snap.expression ? snap.expression.gate_peer : 0.5;
     if (selfB) {
-      const [sx, sy] = selfB.pos;
-      drawBeing(ctx, eyeSeat, x0 + sx * cell, y0 + sy * cell, cell, pal, snap.human_seat === eyeSeat, isMujoco, !!selfB.braced, selfB.contact || 0, eyeSeat === 'B' ? gPeerB : null);
+      drawBeing(ctx, eyeSeat, x0 + selfB.pos[0] * cell, y0 + selfB.pos[1] * cell, cell, pal, selfB.energy_norm, !!selfB.braced, selfB.contact, eyeSeat === 'B' ? gPeerB : null, tNow);
     }
     for (const [peerSeat, pInfo] of Object.entries(view.peers || {})) {
-      const [px, py] = pInfo.pos;
-      const pb = truth.beings[peerSeat] || {};
-      drawBeing(ctx, peerSeat, x0 + px * cell, y0 + py * cell, cell, pal, snap.human_seat === peerSeat, isMujoco, !!pInfo.braced, pb.contact || 0, peerSeat === 'B' ? gPeerB : null);
-    }
-
-    // 6. Floating physical popups strictly scoped to live line-of-sight!
-    for (const pop of (snap.popups || [])) {
-      const idx = pop.y * N + pop.x;
-      if (!vis[idx]) continue;
-      const px = x0 + (pop.x + 0.5) * cell;
-      const rise = (7 - (pop.ttl || 1)) * 2.2;
-      const py = y0 + (pop.y + 0.18) * cell - rise;
-      const col = pop.kind === 'joint' ? pal.glyphs[0].fg
-        : (pop.kind === 'clash' ? pal.clash
-        : (pop.kind === 'share' ? pal.share
-        : (pop.kind === 'gate' ? pal.brace : pal.glyphs[1].fg)));
-      ctx.font = '700 11px ui-sans-serif, system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = rgba(col, clamp((pop.ttl || 1) / 5, 0.25, 0.98));
-      ctx.fillText(pop.text, px, py);
+      drawBeing(ctx, peerSeat, x0 + pInfo.pos[0] * cell, y0 + pInfo.pos[1] * cell, cell, pal, pInfo.energy_norm, !!pInfo.braced, pInfo.contact, peerSeat === 'B' ? gPeerB : null, tNow);
     }
 
     ctx.restore();
 
     ctx.beginPath();
-    ctx.roundRect(x0 + 0.5, y0 + 0.5, side - 1, side - 1, 10);
-    ctx.strokeStyle = rgba(pal.border, 0.95);
+    ctx.roundRect(x0 + 0.5, y0 + 0.5, side - 1, side - 1, 12);
+    ctx.strokeStyle = rgba(pal.border, 0.92);
     ctx.lineWidth = 1.25;
     ctx.stroke();
-
-    if (label) {
-      ctx.font = '600 11px ui-sans-serif, system-ui, sans-serif';
-      const tw = ctx.measureText(label).width;
-      ctx.fillStyle = rgba(pal.labelBg, 0.92);
-      ctx.beginPath();
-      ctx.roundRect(x0 + 8, y0 + 8, tw + 14, 20, 999);
-      ctx.fill();
-      ctx.strokeStyle = rgba(pal.border, 0.85);
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      ctx.fillStyle = rgba(pal.labelFg, 0.95);
-      ctx.textAlign = 'left';
-      ctx.fillText(label, x0 + 15, y0 + 22);
-    }
   }
 
-  function drawMiniWave(canvasId, seatExpr, pal, fallbackRgb, tNow) {
-    const c = $(canvasId);
-    if (!c) return;
-    const ctx = c.getContext('2d');
-    const W = c.width, H = c.height;
+  function drawMiniWave(canvasId, seatExpr, fallbackRgb, tNow) {
+    const c = $(canvasId); if (!c) return;
+    const ctx = c.getContext('2d'), W = c.width, H = c.height;
     ctx.clearRect(0, 0, W, H);
     const tone = (seatExpr && seatExpr.tone) || [0, 0];
     const active = !!(seatExpr && seatExpr.active);
-    const col = toneColor(tone, pal, fallbackRgb);
-    const amp = active ? clamp(Math.hypot(tone[0], tone[1]) * 14, 4, 15) : 1.5;
-    const freq1 = 2.0 + Math.abs(tone[0]) * 3.0;
-    const freq2 = 1.4 + Math.abs(tone[1]) * 4.0;
+    const col = toneColor(tone, fallbackRgb);
+    const amp = active ? clamp(Math.hypot(tone[0], tone[1]) * 14, 4, 15) : 1.2;
+    const f1 = 2.0 + Math.abs(tone[0]) * 3.0, f2 = 1.4 + Math.abs(tone[1]) * 4.0;
     ctx.beginPath();
     for (let x = 0; x <= W; x += 2) {
-      const u = x / W;
-      const env = Math.sin(u * Math.PI);
-      const y = H * 0.5 + env * amp * (0.65 * Math.sin(u * Math.PI * freq1 + tNow * 5.2) + 0.35 * Math.cos(u * Math.PI * freq2 - tNow * 3.6));
+      const u = x / W, env = Math.sin(u * Math.PI);
+      const y = H * 0.5 + env * amp * (0.65 * Math.sin(u * Math.PI * f1 + tNow * 4.4) + 0.35 * Math.cos(u * Math.PI * f2 - tNow * 3.1));
       if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
-    ctx.strokeStyle = rgba(col, active ? 0.92 : 0.32);
-    ctx.lineWidth = active ? 2.4 : 1.5;
+    ctx.strokeStyle = rgba(col, active ? 0.90 : 0.28);
+    ctx.lineWidth = active ? 2.2 : 1.3;
     ctx.stroke();
   }
 
@@ -725,305 +568,120 @@
     if (snap && snap.views && snap.views.truth) {
       const pal = palette();
       const tNow = ts / 1000;
-      const isAgents = !snap.human_seat;
-      const verA = (snap.seat_versions && snap.seat_versions.A) || 'from-0';
-      const verB = (snap.seat_versions && snap.seat_versions.B) || 'from-0';
-      const lblA = isAgents ? `Omi A (${verA})` : 'Your Sight';
-      const lblB = `Omi B (${verB})`;
-
       if (lens === 'split') {
-        const gap = 16;
-        const side = Math.min(Math.floor((W - gap) / 2), H - 8, 420);
-        const totalW = side * 2 + gap;
-        const xLeft = Math.floor((W - totalW) / 2);
+        const gap = 18;
+        const side = Math.min(Math.floor((W - gap) / 2), H - 8, 450);
+        const xLeft = Math.floor((W - (side * 2 + gap)) / 2);
         const yTop = Math.floor((H - side) / 2);
-        drawPanel(ctx, 'A', xLeft, yTop, side, pal, lblA, tNow);
-        drawPanel(ctx, 'B', xLeft + side + gap, yTop, side, pal, lblB, tNow);
+        drawPanel(ctx, 'A', xLeft, yTop, side, pal, tNow);
+        drawPanel(ctx, 'B', xLeft + side + gap, yTop, side, pal, tNow);
         panelRects.push({ seat: 'A', x: xLeft, y: yTop, side });
       } else {
-        const side = Math.min(W - 8, H - 8, 445);
+        const side = Math.min(W - 8, H - 8, 500);
         const x0 = Math.floor((W - side) / 2);
         const y0 = Math.floor((H - side) / 2);
-        drawPanel(ctx, 'A', x0, y0, side, pal, lblA, tNow);
+        drawPanel(ctx, 'A', x0, y0, side, pal, tNow);
         panelRects.push({ seat: 'A', x: x0, y: y0, side });
       }
-
       const seatsExpr = (snap.expression && snap.expression.seats) || {};
-      drawMiniWave('waveA', seatsExpr.A, pal, pal.youAccent, tNow);
-      drawMiniWave('waveB', seatsExpr.B, pal, pal.omi, tNow);
+      drawMiniWave('waveA', seatsExpr.A, pal.youRing, tNow);
+      drawMiniWave('waveB', seatsExpr.B, pal.omi, tNow);
     }
     requestAnimationFrame(renderFrame);
-  }
-
-  function syncLegend() {
-    if (!snap || !snap.views || !snap.views.truth) return;
-    const pal = palette();
-    const viewA = snap.views.A || {};
-    const disc = viewA.discovered || {};
-    const isAgents = !snap.human_seat;
-    const chars = ['●', '▲', '⬡'];
-    const items = [
-      `<span class="leg-item"><span style="display:inline-block;width:9px;height:9px;border-radius:99px;background:${rgba(pal.you,1)};border:1.5px solid ${rgba(pal.youAccent,0.9)}"></span>${isAgents ? 'Omi A' : 'You'}</span>`,
-      `<span class="leg-item"><span style="display:inline-block;width:9px;height:9px;border-radius:99px;background:${rgba(pal.omiFill,1)};border:2px solid ${rgba(pal.omi,1)}"></span>Omi (arc=g_peer)</span>`,
-    ];
-    if (snap.seats && snap.seats.includes('C')) {
-      items.push(`<span class="leg-item"><span style="display:inline-block;width:9px;height:9px;transform:rotate(45deg);background:${rgba(pal.otherFill,1)};border:1.8px solid ${rgba(pal.other,1)}"></span>3rd Agent</span>`);
-    }
-    const seenGlyphIds = new Set((viewA.nodes || []).map((n) => n.glyph_id));
-    for (const gid of [...seenGlyphIds].sort()) {
-      const col = pal.glyphs[gid % pal.glyphs.length].fg;
-      const known = disc[String(gid)];
-      const tag = known ? (ROLE_TAG[known] || known) : '?';
-      items.push(`<span class="leg-item" style="color:${rgba(col,1)}">${chars[gid % 3]} ${tag}</span>`);
-    }
-    if (snap.views.truth.walls && snap.views.truth.walls.length) {
-      items.push(`<span class="leg-item"><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${rgba(pal.wallFill,1)}"></span>Wall</span>`);
-      items.push(`<span class="leg-item"><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${rgba(pal.memFloor,1)};border:1px solid ${rgba(pal.border,0.9)}"></span>Remembered</span>`);
-    }
-    $('legendStrip').innerHTML = items.join('');
-  }
-
-  function applyStanceBadge(el, stance) {
-    el.textContent = stance || 'still';
-    el.className = 'stance-tag';
-    if (stance === 'push' || stance === 'siphoned') el.classList.add('clash');
-    else if (stance === 'share' || stance === 'warm') el.classList.add('share');
-    else if (stance === 'brace') el.classList.add('brace');
   }
 
   function syncUI() {
     if (!snap) return;
     const isAgents = !snap.human_seat;
     const paused = !!snap.is_paused;
-    $('stateLabel').textContent = busyMind ? 'Training…' : (paused ? 'Paused (idle)' : 'Live');
-    $('stateDot').style.opacity = paused ? '0.32' : '0.92';
-    $('depthLbl').textContent = `Room ${snap.depth}`;
+    $('stateDot').style.opacity = busyMind ? '0.5' : (paused ? '0.26' : '0.92');
+    $('depthLbl').textContent = `${snap.depth}`;
 
-    for (const btn of $('clockSeg').querySelectorAll('button')) {
-      btn.classList.toggle('active', btn.dataset.clock === snap.clock_mode);
-    }
-    for (const btn of $('playSeg').querySelectorAll('button')) {
-      btn.classList.toggle('active', (btn.dataset.play === 'agents') === isAgents);
-    }
-    for (const btn of $('worldSeg').querySelectorAll('button')) {
-      btn.classList.toggle('active', btn.dataset.world === snap.backend);
-    }
-    for (const btn of $('lensSeg').querySelectorAll('button')) {
-      btn.classList.toggle('active', btn.dataset.lens === lens);
-    }
-    $('sightLensBtn').textContent = isAgents ? 'Omi A' : 'My Sight';
-    for (const btn of $('mindSeg').querySelectorAll('button')) {
-      btn.classList.toggle('active', btn.dataset.mind === snap.mind_mode);
-    }
-
-    const es = snap.energies || {};
-    const nameA = isAgents ? 'Omi A' : 'You';
-    const cStr = (snap.seats && snap.seats.includes('C')) ? ` · C ${Math.round(es.C || 0)}%` : '';
-    const clashes = Object.values(snap.clashes || {}).reduce((a, b) => a + b, 0);
-    const shares = Math.floor(Object.values(snap.shares || {}).reduce((a, b) => a + b, 0) / 2);
-    $('vitalityLine').textContent =
-      `Room ${snap.depth} (#${snap.room_seed}) · Cleared ${snap.rooms_cleared} · ${nameA} ${Math.round(es.A || 0)}% · Omi ${Math.round(es.B || 0)}%${cStr} · Clashes ${clashes} · Shares ${shares}`;
-
-    const upd = (snap.agents && snap.agents.B && snap.agents.B.updates) || 0;
-    const expr = snap.expression || {};
-    const gPeer = typeof expr.gate_peer === 'number' ? expr.gate_peer : 0.5;
-    const bkLbl = snap.backend === 'mujoco' ? 'MuJoCo Twin' : 'Discrete Grid';
-    $('learnLine').textContent = `${bkLbl} · g_peer ${gPeer.toFixed(2)} · Surprise ${(snap.surprise || 0).toFixed(2)} · Updates ${upd}`;
-
-    // Update symmetric non-verbal Reciprocal Expression Strip
-    const sa = (expr.seats && expr.seats.A) || {};
-    const sb = (expr.seats && expr.seats.B) || {};
-    $('exprNameA').textContent = nameA;
-    $('exprNameB').textContent = `Omi (${(snap.seat_versions && snap.seat_versions.B) || 'from-0'})`;
-    applyStanceBadge($('stanceA'), sa.stance);
-    applyStanceBadge($('stanceB'), sb.stance);
-    $('cntA').textContent = `${sa.emits || 0}`;
-    $('cntB').textContent = `${sb.emits || 0}`;
-    const att = typeof expr.attunement === 'number' ? expr.attunement : 0;
-    $('attuneVal').textContent = `${att >= 0 ? '+' : ''}${att.toFixed(2)}`;
-    const bal = typeof expr.balance === 'number' ? expr.balance : 0;
-    $('balDot').style.left = `${clamp(50 + bal * 44, 6, 94)}%`;
-    $('trustFill').style.width = `${clamp(gPeer * 100, 4, 100)}%`;
-
+    for (const btn of $('clockSeg').querySelectorAll('button')) btn.classList.toggle('active', btn.dataset.clock === snap.clock_mode);
+    for (const btn of $('playSeg').querySelectorAll('button')) btn.classList.toggle('active', (btn.dataset.play === 'agents') === isAgents);
+    for (const btn of $('worldSeg').querySelectorAll('button')) btn.classList.toggle('active', btn.dataset.world === snap.backend);
+    for (const btn of $('lensSeg').querySelectorAll('button')) btn.classList.toggle('active', btn.dataset.lens === lens);
+    for (const btn of $('mindSeg').querySelectorAll('button')) btn.classList.toggle('active', btn.dataset.mind === snap.mind_mode);
     $('gestureBar').classList.toggle('hidden', isAgents);
-    $('watchCue').classList.toggle('hidden', !isAgents);
-    if (isAgents) {
-      const va = (snap.seat_versions && snap.seat_versions.A) || 'from-0';
-      const vb = (snap.seat_versions && snap.seat_versions.B) || 'from-0';
-      $('watchText').textContent = `Watching Omi A (${va}) ↔ Omi B (${vb}) — switch to You ↔ Omi anytime.`;
-    }
-    syncLegend();
+    $('braceBtn').classList.toggle('active-hold', holdingStill);
   }
 
   async function refreshState() {
-    try {
-      snap = await api('/api/state');
-      syncUI();
-    } catch (_) {}
+    try { snap = await api('/api/state'); syncUI(); } catch (_) {}
   }
 
   function pushForce(breath = false) {
     if (!snap || !snap.human_seat) return;
     let fx = 0, fy = 0;
-    if (heldKeys.has('KeyA') || heldKeys.has('ArrowLeft')) fx -= 1;
-    if (heldKeys.has('KeyD') || heldKeys.has('ArrowRight')) fx += 1;
-    if (heldKeys.has('KeyW') || heldKeys.has('ArrowUp')) fy -= 1;
-    if (heldKeys.has('KeyS') || heldKeys.has('ArrowDown')) fy += 1;
+    if (!holdingStill) {
+      if (heldKeys.has('KeyA') || heldKeys.has('ArrowLeft')) fx -= 1;
+      if (heldKeys.has('KeyD') || heldKeys.has('ArrowRight')) fx += 1;
+      if (heldKeys.has('KeyW') || heldKeys.has('ArrowUp')) fy -= 1;
+      if (heldKeys.has('KeyS') || heldKeys.has('ArrowDown')) fy += 1;
+    }
     const sig = `${fx},${fy},${holdingStill ? 1 : 0},${breath ? 1 : 0}`;
     if (sig === lastForceSig && !breath) return;
     lastForceSig = sig;
     api('/api/force', { force: [fx, fy], holding_still: holdingStill, breath }).catch(() => {});
   }
 
-  $('clockSeg').addEventListener('click', async (e) => {
-    const b = e.target.closest('button[data-clock]');
-    if (!b) return;
-    snap = await api('/api/clock', { clock_mode: b.dataset.clock });
-    syncUI();
-  });
-
+  $('clockSeg').addEventListener('click', async (e) => { const b = e.target.closest('button[data-clock]'); if (!b) return; snap = await api('/api/clock', { clock_mode: b.dataset.clock }); syncUI(); });
   $('playSeg').addEventListener('click', async (e) => {
-    const b = e.target.closest('button[data-play]');
-    if (!b) return;
+    const b = e.target.closest('button[data-play]'); if (!b) return;
     const isAgents = b.dataset.play === 'agents';
     if (isAgents) lens = 'split';
     snap = await api('/api/seat', { human_seat: isAgents ? null : 'A' });
     syncUI();
   });
-
-  $('depthDecBtn').addEventListener('click', async () => {
-    const next = Math.max(1, ((snap && snap.depth) || 1) - 1);
-    snap = await api('/api/depth', { depth: next });
-    syncUI();
-  });
-
-  $('depthIncBtn').addEventListener('click', async () => {
-    const next = ((snap && snap.depth) || 1) + 1;
-    snap = await api('/api/depth', { depth: next });
-    syncUI();
-  });
-
-  $('newRoomBtn').addEventListener('click', async () => {
-    snap = await api('/api/new_room', {});
-    syncUI();
-  });
-
-  $('worldSeg').addEventListener('click', async (e) => {
-    const b = e.target.closest('button[data-world]');
-    if (!b) return;
-    snap = await api('/api/backend', { backend: b.dataset.world });
-    syncUI();
-  });
-
-  $('lensSeg').addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-lens]');
-    if (!b) return;
-    lens = b.dataset.lens;
-    syncUI();
-  });
-
+  $('depthDecBtn').addEventListener('click', async () => { snap = await api('/api/depth', { depth: Math.max(1, ((snap && snap.depth) || 1) - 1) }); syncUI(); });
+  $('depthIncBtn').addEventListener('click', async () => { snap = await api('/api/depth', { depth: ((snap && snap.depth) || 1) + 1 }); syncUI(); });
+  $('newRoomBtn').addEventListener('click', async () => { snap = await api('/api/new_room', {}); syncUI(); });
+  $('worldSeg').addEventListener('click', async (e) => { const b = e.target.closest('button[data-world]'); if (!b) return; snap = await api('/api/backend', { backend: b.dataset.world }); syncUI(); });
+  $('lensSeg').addEventListener('click', (e) => { const b = e.target.closest('button[data-lens]'); if (!b) return; lens = b.dataset.lens; syncUI(); });
   $('mindSeg').addEventListener('click', async (e) => {
-    const b = e.target.closest('button[data-mind]');
-    if (!b || busyMind) return;
-    busyMind = true;
-    syncUI();
-    try {
-      snap = await api('/api/mind', { mode: b.dataset.mind, train_steps: 1024 });
-    } finally {
-      busyMind = false;
-      syncUI();
-    }
+    const b = e.target.closest('button[data-mind]'); if (!b || busyMind) return;
+    busyMind = true; syncUI();
+    try { snap = await api('/api/mind', { mode: b.dataset.mind, train_steps: 1024 }); }
+    finally { busyMind = false; syncUI(); }
   });
-
-  $('themeBtn').addEventListener('click', () => {
-    isDark = !isDark;
-    document.documentElement.classList.toggle('dark', isDark);
-    $('themeBtn').textContent = isDark ? 'Light' : 'Dark';
-    syncLegend();
-  });
+  $('themeBtn').addEventListener('click', () => { isDark = !isDark; document.documentElement.classList.toggle('dark', isDark); });
 
   $('callBtn').addEventListener('click', async () => { snap = await api('/api/ping', { preset: 'call', emit_immediately: true }); syncUI(); });
   $('echoBtn').addEventListener('click', async () => { snap = await api('/api/ping', { preset: 'echo', emit_immediately: true }); syncUI(); });
   $('guardBtn').addEventListener('click', async () => { snap = await api('/api/ping', { preset: 'guard', emit_immediately: true }); syncUI(); });
-
-  $('braceBtn').addEventListener('pointerdown', () => { holdingStill = true; pushForce(true); });
-  $('braceBtn').addEventListener('pointerup', () => { holdingStill = false; pushForce(false); });
-  $('braceBtn').addEventListener('pointerleave', () => { if (holdingStill) { holdingStill = false; pushForce(false); } });
-
-  $('sayForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const txt = $('sayInput').value.trim();
-    if (!txt) return;
-    $('sayInput').value = '';
-    snap = await api('/api/ping', { text: txt, emit_immediately: true });
-    syncUI();
-  });
+  $('braceBtn').addEventListener('pointerdown', () => { holdingStill = true; pushForce(true); syncUI(); });
+  $('braceBtn').addEventListener('pointerup', () => { holdingStill = false; pushForce(false); syncUI(); });
+  $('braceBtn').addEventListener('pointerleave', () => { if (holdingStill) { holdingStill = false; pushForce(false); syncUI(); } });
 
   $('roomCanvas').addEventListener('pointerdown', async (e) => {
     if (!snap || !snap.human_seat || !panelRects.length) return;
     const rect = $('roomCanvas').getBoundingClientRect();
-    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
-    const pr = panelRects[0];
+    const mx = e.clientX - rect.left, my = e.clientY - rect.top, pr = panelRects[0];
     if (mx < pr.x || mx > pr.x + pr.side || my < pr.y || my > pr.y + pr.side) return;
     const N = snap.size || 7;
     const gx = Math.floor(((mx - pr.x) / pr.side) * N);
     const gy = Math.floor(((my - pr.y) / pr.side) * N);
-    const me = snap.views.truth.beings[snap.human_seat];
-    if (!me) return;
+    const me = snap.views.truth.beings[snap.human_seat]; if (!me) return;
     const dx = gx - me.tile[0], dy = gy - me.tile[1];
-    if (dx === 0 && dy === 0) {
-      snap = await api('/api/step', { force: [0, 0] });
-    } else {
-      const fx = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : 0;
-      const fy = Math.abs(dy) > Math.abs(dx) ? Math.sign(dy) : 0;
-      snap = await api('/api/step', { force: [fx, fy] });
-    }
+    if (dx === 0 && dy === 0) snap = await api('/api/step', { force: [0, 0] });
+    else snap = await api('/api/step', { force: [Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : 0, Math.abs(dy) > Math.abs(dx) ? Math.sign(dy) : 0] });
     syncUI();
   });
 
   window.addEventListener('keydown', async (e) => {
-    if (document.activeElement === $('sayInput')) return;
-    if (e.code === 'Space') {
-      e.preventDefault();
-      snap = await api('/api/ping', { preset: 'call', emit_immediately: true });
-      syncUI();
-      return;
-    }
-    if (e.code === 'KeyE') {
-      e.preventDefault();
-      snap = await api('/api/ping', { preset: 'echo', emit_immediately: true });
-      syncUI();
-      return;
-    }
-    if (e.code === 'KeyP') {
-      e.preventDefault();
-      const nextMode = (snap && snap.clock_mode === 'live') ? 'presence' : 'live';
-      snap = await api('/api/clock', { clock_mode: nextMode });
-      syncUI();
-      return;
-    }
-    if (e.key === 'Shift') {
-      holdingStill = true;
-      pushForce(true);
-      return;
-    }
+    if (e.code === 'Space') { e.preventDefault(); snap = await api('/api/ping', { preset: 'call', emit_immediately: true }); syncUI(); return; }
+    if (e.code === 'KeyE') { e.preventDefault(); snap = await api('/api/ping', { preset: 'echo', emit_immediately: true }); syncUI(); return; }
+    if (e.code === 'KeyP') { e.preventDefault(); snap = await api('/api/clock', { clock_mode: (snap && snap.clock_mode === 'live') ? 'presence' : 'live' }); syncUI(); return; }
+    if (e.key === 'Shift') { holdingStill = true; pushForce(true); syncUI(); return; }
     if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
-      e.preventDefault();
-      heldKeys.add(e.code);
-      pushForce(true);
+      e.preventDefault(); heldKeys.add(e.code); pushForce(true);
     }
   });
-
   window.addEventListener('keyup', (e) => {
-    if (e.key === 'Shift') { holdingStill = false; pushForce(false); return; }
+    if (e.key === 'Shift') { holdingStill = false; pushForce(false); syncUI(); return; }
     if (heldKeys.delete(e.code)) pushForce(false);
   });
-
-  window.addEventListener('blur', () => {
-    heldKeys.clear();
-    holdingStill = false;
-    pushForce(false);
-  });
+  window.addEventListener('blur', () => { heldKeys.clear(); holdingStill = false; pushForce(false); syncUI(); });
 
   refreshState();
   setInterval(refreshState, 220);

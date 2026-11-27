@@ -1,4 +1,4 @@
-"""Omi 7.0 MuJoCoTwinWorld: exact continuous rigid-body MuJoCo twin of every unbounded procedural room + contact physics."""
+"""Omi 8.0 MuJoCoTwinWorld: exact continuous rigid-body MuJoCo twin of every pure-physics procedural room."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ def _build_mjcf(size: int, seats: tuple[str, ...], active_walls: list[tuple[int,
     <motor name="{s}_fy" joint="{s}_y" gear="26.0" ctrllimited="true" ctrlrange="-1 1"/>"""
         for s in seats
     )
-    return f"""<mujoco model="omi_expressive_twin_mujoco">
+    return f"""<mujoco model="omi_pure_physics_mujoco">
   <option timestep="0.02" gravity="0 0 -9.81" integrator="Euler"/>
   <worldbody>
     <light pos="{half:.2f} {half:.2f} 8" dir="0 0 -1" diffuse="0.85 0.85 0.85"/>
@@ -59,7 +59,7 @@ def _build_mjcf(size: int, seats: tuple[str, ...], active_walls: list[tuple[int,
 
 
 class MuJoCoTwinWorld(ProceduralGridWorld):
-    """Exact continuous rigid-body MuJoCo twin sharing identical walls, hinged gates, nodes, sight & contact clash/share."""
+    """Exact continuous rigid-body MuJoCo twin sharing identical pure-physics walls, gates, sight & contact clash/share."""
 
     def __init__(self, config: WorldConfig | None = None, kernel_cfg: KernelConfig | None = None, frame_skip: int = 10) -> None:
         cfg = config or WorldConfig(backend="mujoco")
@@ -108,7 +108,7 @@ class MuJoCoTwinWorld(ProceduralGridWorld):
 
         if self.outcome_cooldown > 0:
             self.outcome_cooldown -= 1
-            self.last_popups = []
+            self.last_fx = []
             if self.outcome_cooldown == 0:
                 self.round_count += 1
                 if self.rules.outcome and self.rules.outcome.get("kind") == "joint":
@@ -116,7 +116,7 @@ class MuJoCoTwinWorld(ProceduralGridWorld):
                 self.reset(seed=None)
             obs = {s: self.get_obs(s) for s in self.seats}
             zeros = {s: 0.0 for s in self.seats}
-            return obs, zeros, False, False, self._build_info(r_partner=zeros, r_rival=zeros, ended=False)
+            return obs, zeros, False, False, self._build_info(ended=False)
 
         prev_pos = {s: self.pos_cont[s].copy() for s in self.seats}
         ctrl_vec: dict[str, tuple[float, float]] = {}
@@ -153,7 +153,6 @@ class MuJoCoTwinWorld(ProceduralGridWorld):
             moved[s] = (dx * dx + dy * dy) > 0.015
             self._sync_norm_pos(s)
 
-        # Detect physical sphere-sphere clashes away from Joint Resonance tiles (matching Grid clash/siphon 1-to-1!)
         joint_nodes = [nd for nd in self.nodes if nd.role == "joint" and not nd.consumed]
         clash_pairs: list[tuple[str, str]] = []
         seats = list(self.seats)
@@ -171,7 +170,6 @@ class MuJoCoTwinWorld(ProceduralGridWorld):
                     if near_joint:
                         continue
                     inv = 1.0 / max(1e-5, dist)
-                    # Determine who drove aggressively into the other!
                     a_drive = ctrl_vec[sa][0] * (dx * inv) + ctrl_vec[sa][1] * (dy * inv)
                     b_drive = ctrl_vec[sb][0] * (-dx * inv) + ctrl_vec[sb][1] * (-dy * inv)
                     if a_drive > 0.35:

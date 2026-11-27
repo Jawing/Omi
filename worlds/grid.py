@@ -1,4 +1,4 @@
-"""Omi 7.0 ProceduralGridWorld: 4 irreducible physical laws, embodied push/siphon vs brace/share & unbounded depth."""
+"""Omi 8.0 ProceduralGridWorld: pure-physics 4 laws, unbounded procedural rooms & zero external reward table."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ import numpy as np
 from config import KernelConfig, WorldConfig
 from kernel.bus import SharedField
 from worlds.rules import (
-    ALL_SEATS,
     GLYPH_SPECS,
     OBS_DIM,
     GlyphNode,
@@ -44,7 +43,7 @@ def _vec_to_cardinal(raw: Any) -> tuple[int, int]:
 
 
 class ProceduralGridWorld:
-    """Unified unbounded procedural world built strictly from 4 irreducible physical laws (exact twin of MuJoCoTwinWorld)."""
+    """Pure-physics unbounded procedural world (exact twin of MuJoCoTwinWorld; emits 0.0 external reward)."""
 
     def __init__(self, config: WorldConfig | None = None, kernel_cfg: KernelConfig | None = None) -> None:
         self.config = config or WorldConfig(backend="grid")
@@ -79,7 +78,7 @@ class ProceduralGridWorld:
         self.rooms_cleared: int = 0
         self.round_count: int = 1
         self.room_seed: int = 0
-        self.last_popups: list[dict[str, Any]] = []
+        self.last_fx: list[dict[str, Any]] = []
         self.outcome_cooldown: int = 0
         self.last_event_kind: str = ""
 
@@ -93,6 +92,11 @@ class ProceduralGridWorld:
     def energies(self) -> dict[str, float]:
         emax = max(1.0, float(self.config.energy_max))
         return {s: float(self.rules.energies.get(s, 0.0)) / emax for s in self.seats}
+
+    @property
+    def prev_energies(self) -> dict[str, float]:
+        emax = max(1.0, float(self.config.energy_max))
+        return {s: float(self.rules.prev_energies.get(s, 0.0)) / emax for s in self.seats}
 
     def _rebuild_wall_set(self) -> None:
         self.walls = set(self.wall_list)
@@ -111,8 +115,6 @@ class ProceduralGridWorld:
         tx = int(np.clip(math.floor(cx), 0, self.size - 1))
         ty = int(np.clip(math.floor(cy), 0, self.size - 1))
         self.tile[seat] = (tx, ty)
-
-    # --- Pure Natural Geometry Occlusion ---
 
     def has_line_of_sight(self, eye_seat: str, tx: float, ty: float, target_seat: str | None = None) -> bool:
         if not self.alive.get(eye_seat, False):
@@ -193,15 +195,12 @@ class ProceduralGridWorld:
 
         self.step_count = 0
         self.outcome_cooldown = 0
-        self.last_popups = []
+        self.last_fx = []
         self.last_event_kind = ""
         self.update_spatial_memories()
 
         obs = {s: self.get_obs(s) for s in self.seats}
-        zeros = {s: 0.0 for s in self.seats}
-        return obs, self._build_info(r_partner=zeros, r_rival=zeros, ended=False)
-
-    # --- Unified 32-Dim Zero-Cheat Observation ---
+        return obs, self._build_info(ended=False)
 
     def get_obs(self, seat: str) -> np.ndarray:
         if not self.alive.get(seat, False):
@@ -266,7 +265,7 @@ class ProceduralGridWorld:
             attuned_ping=attuned_ping,
             clash_pairs=clash_pairs,
         )
-        self.last_popups = list(res["popups"])
+        self.last_fx = list(res["fx"])
         self.last_event_kind = ""
 
         for wx, wy, gid, role in res["witnessed"]:
@@ -287,18 +286,17 @@ class ProceduralGridWorld:
                 self.rooms_cleared += 1
                 self.last_event_kind = "joint"
                 if self.config.continuous_flow:
-                    self.outcome_cooldown = 8
+                    self.outcome_cooldown = 5
             elif kind == "depleted":
                 self.last_event_kind = "depleted"
                 if self.config.continuous_flow:
-                    self.outcome_cooldown = 6
+                    self.outcome_cooldown = 4
 
         self.update_spatial_memories()
         obs = {s: self.get_obs(s) for s in self.seats}
         term = (not self.config.continuous_flow) and bool(res["ended"])
         trunc = (not self.config.continuous_flow) and (self.step_count >= self.config.max_steps)
-        info = self._build_info(r_partner=res["r_partner"], r_rival=res["r_rival"], ended=bool(res["ended"]))
-        return obs, res["rewards"], term, trunc, info
+        return obs, res["rewards"], term, trunc, self._build_info(ended=bool(res["ended"]))
 
     def step(
         self,
@@ -311,10 +309,9 @@ class ProceduralGridWorld:
         p_map = pinged or {}
         at_map = attuned_ping or {}
 
-        # Unbounded continuous-flow progression (no artificial room cap!)
         if self.outcome_cooldown > 0:
             self.outcome_cooldown -= 1
-            self.last_popups = []
+            self.last_fx = []
             if self.outcome_cooldown == 0:
                 self.round_count += 1
                 if self.rules.outcome and self.rules.outcome.get("kind") == "joint":
@@ -322,7 +319,7 @@ class ProceduralGridWorld:
                 self.reset(seed=None)
             obs = {s: self.get_obs(s) for s in self.seats}
             zeros = {s: 0.0 for s in self.seats}
-            return obs, zeros, False, False, self._build_info(r_partner=zeros, r_rival=zeros, ended=False)
+            return obs, zeros, False, False, self._build_info(ended=False)
 
         alive = self.alive_seats
         intent: dict[str, tuple[int, int]] = {}
@@ -332,8 +329,6 @@ class ProceduralGridWorld:
             intent[s] = (dx, dy)
             braced[s] = (dx == 0 and dy == 0)
 
-        # Embodied Contact Physics: moving directly into another agent's tile -> Push + Siphon!
-        # (Except on Joint Resonance tiles where 2 bodies peacefully meet together!)
         joint_tiles = {nd.pos for nd in self.nodes if nd.role == "joint" and not nd.consumed}
         clash_pairs: list[tuple[str, str]] = []
         knockback: dict[str, tuple[int, int]] = {}
@@ -349,11 +344,9 @@ class ProceduralGridWorld:
             if self.is_wall(nx, ny):
                 proposed[s] = (tx, ty, 0, 0)
                 continue
-            # Check if moving directly into another living agent's current tile (adversarial push/siphon!)
             target = next((o for o in alive if o != s and self.tile[o] == (nx, ny)), None)
             if target is not None and (nx, ny) not in joint_tiles:
                 clash_pairs.append((s, target))
-                # If target is NOT braced (wasn't holding still), knock target back 1 tile if open!
                 if not braced.get(target, False):
                     kx, ky = nx + dx, ny + dy
                     if not self.is_wall(kx, ky) and all(self.tile[o] != (kx, ky) for o in alive if o != target):
@@ -362,17 +355,14 @@ class ProceduralGridWorld:
                     else:
                         proposed[s] = (tx, ty, 0, 0)
                 else:
-                    # Braced target holds its ground — attacker cannot shove through!
                     proposed[s] = (tx, ty, 0, 0)
             else:
                 proposed[s] = (nx, ny, dx, dy)
 
-        # Apply knockbacks from successful shoves
         for tgt, (kx, ky) in knockback.items():
             ox, oy = self.tile[tgt]
             proposed[tgt] = (kx, ky, kx - ox, ky - oy)
 
-        # Resolve head-on swap collisions onto the exact same non-joint floor tile
         for i in range(len(alive)):
             for j in range(i + 1, len(alive)):
                 sa, sb = alive[i], alive[j]
@@ -393,7 +383,7 @@ class ProceduralGridWorld:
 
         return self._finalize_step(moved=moved, braced=braced, pinged=p_map, attuned_ping=at_map, clash_pairs=clash_pairs)
 
-    def _build_info(self, *, r_partner: dict[str, float], r_rival: dict[str, float], ended: bool) -> dict[str, Any]:
+    def _build_info(self, *, ended: bool) -> dict[str, Any]:
         return {
             "step": self.step_count,
             "depth": self.depth,
@@ -409,23 +399,22 @@ class ProceduralGridWorld:
             "rooms_cleared": self.rooms_cleared,
             "round_count": self.round_count,
             "energies": {s: round(float(self.rules.energies.get(s, 0.0)), 1) for s in self.seats},
+            "energy_norm": self.energies,
+            "prev_energy_norm": self.prev_energies,
             "delta_energies": {s: round(float(self.rules.delta_energies.get(s, 0.0)), 2) for s in self.seats},
             "braced": {s: bool(self.rules.braced.get(s, False)) for s in self.seats},
             "contact": {s: float(self.rules.last_contact.get(s, 0.0)) for s in self.seats},
-            "r_partner": {s: round(float(r_partner.get(s, 0.0)), 4) for s in self.seats},
-            "r_rival": {s: round(float(r_rival.get(s, 0.0)), 4) for s in self.seats},
             "solo_taken": {s: int(self.rules.solo_taken.get(s, 0)) for s in self.seats},
             "clashes": {s: int(self.rules.clashes.get(s, 0)) for s in self.seats},
             "shares": {s: int(self.rules.shares.get(s, 0)) for s in self.seats},
             "gate_toggles": int(self.rules.gate_toggles),
-            "popups": list(self.last_popups),
+            "fx": list(self.last_fx),
         }
-
-    # --- Compact Occluded Views & ANSI Render ---
 
     def get_seat_view(self, seat: str, *, include_memory: bool = False) -> dict[str, Any]:
         tx, ty = self.tile[seat]
         cx, cy = float(self.pos_cont[seat][0]), float(self.pos_cont[seat][1])
+        emax = max(1.0, float(self.config.energy_max))
         peers: dict[str, Any] = {}
         for o in self.seats:
             if o == seat or not self.alive.get(o, False):
@@ -435,7 +424,9 @@ class ProceduralGridWorld:
                 peers[o] = {
                     "tile": list(self.tile[o]),
                     "pos": [round(ox, 3), round(oy, 3)],
+                    "energy_norm": round(float(self.rules.energies.get(o, 0.0)) / emax, 3),
                     "braced": bool(self.rules.braced.get(o, False)),
+                    "contact": float(self.rules.last_contact.get(o, 0.0)),
                 }
 
         seen = self.mem_seen[seat]
@@ -464,6 +455,7 @@ class ProceduralGridWorld:
             "tile": [tx, ty],
             "pos": [round(cx, 3), round(cy, 3)],
             "energy": round(float(self.rules.energies.get(seat, 0.0)), 1),
+            "energy_norm": round(float(self.rules.energies.get(seat, 0.0)) / emax, 3),
             "delta_energy": round(float(self.rules.delta_energies.get(seat, 0.0)), 2),
             "braced": bool(self.rules.braced.get(seat, False)),
             "contact": float(self.rules.last_contact.get(seat, 0.0)),
@@ -483,6 +475,7 @@ class ProceduralGridWorld:
         return out
 
     def get_views(self) -> dict[str, Any]:
+        emax = max(1.0, float(self.config.energy_max))
         views: dict[str, Any] = {s: self.get_seat_view(s, include_memory=True) for s in self.seats}
         views["truth"] = {
             "backend": self.config.backend,
@@ -513,6 +506,7 @@ class ProceduralGridWorld:
                     "pos": [round(float(self.pos_cont[s][0]), 3), round(float(self.pos_cont[s][1]), 3)],
                     "norm": [round(float(self.pos[s][0]), 3), round(float(self.pos[s][1]), 3)],
                     "energy": round(float(self.rules.energies.get(s, 0.0)), 1),
+                    "energy_norm": round(float(self.rules.energies.get(s, 0.0)) / emax, 3),
                     "braced": bool(self.rules.braced.get(s, False)),
                     "contact": float(self.rules.last_contact.get(s, 0.0)),
                 }
@@ -522,7 +516,7 @@ class ProceduralGridWorld:
         return views
 
     def render_ansi(self, eye_seat: str | None = None) -> str:
-        lines = [f"omi [{self.config.backend} · Room {self.depth} #{self.room_seed} · t={self.step_count}]"]
+        lines = [f"omi [{self.config.backend} · {self.depth} #{self.room_seed} · t={self.step_count}]"]
         node_map = {nd.pos: GLYPH_SPECS[nd.glyph_id]["char"] for nd in self.nodes if nd.active}
         for y in range(self.size):
             row: list[str] = []
@@ -553,11 +547,10 @@ def step_room(
     actions: dict[str, Any],
     emitted_pings: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, np.ndarray], dict[str, float], bool, bool, dict[str, Any]]:
-    """Advance world + compact PingBus together, detecting reciprocal harmonic attunement between peers."""
+    """Advance pure-physics world + compact 4D tone bus, detecting reciprocal harmonic attunement."""
     emitted_seats: set[str] = set()
     attuned_ping: dict[str, bool] = {}
 
-    # Check if an emitted tone harmonically echoes a currently active peer ping (cos > 0.5 -> lower ping cost!)
     active_before = field.active_waves()
     for p in emitted_pings or []:
         sender = str(p["sender"])

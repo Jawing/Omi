@@ -1,4 +1,4 @@
-"""Continual & self-play BPTT PPO meta-RL policy for Omi 6.0 (exact 0-KL, 1D Peer Gate & forward-dynamics surprise)."""
+"""Omi 8.0 AgenticOmi: Agent-internal Homeostatic RL (zero world reward table), latent JEPA surprise & 0-KL BPTT PPO."""
 
 from __future__ import annotations
 
@@ -18,6 +18,30 @@ from kernel.trace import get_logger
 logger = get_logger("agents.policy")
 
 
+def homeostatic_drive(energy_norm: float, setpoint: float = 0.85) -> float:
+    """Convex physiological drive potential D(E) minimized at healthy set-point E* (Keramati & Gutkin 2014 / HRRL 2025)."""
+    e = float(np.clip(energy_norm, 0.0, 1.0))
+    diff = float(setpoint) - e
+    return float(diff * diff) if diff >= 0.0 else float(0.15 * diff * diff)
+
+
+def homeostatic_reward(
+    prev_energy: float,
+    new_energy: float,
+    *,
+    alive_after: bool = True,
+    setpoint: float = 0.85,
+    scale: float = 4.0,
+) -> float:
+    """Pure agent-internal drive reduction r_t = scale * (D(E_t) - D(E_{t+1})) - I[dissolved]. Zero predefined event weights."""
+    d_prev = homeostatic_drive(prev_energy, setpoint=setpoint)
+    d_new = homeostatic_drive(new_energy, setpoint=setpoint)
+    r = float(scale) * (d_prev - d_new)
+    if (not alive_after) or float(new_energy) <= 1e-6:
+        r -= 1.0
+    return float(r)
+
+
 class RunningNormalizer:
     def __init__(self, eps: float = 1e-4) -> None:
         self.mean = 0.0
@@ -34,7 +58,7 @@ class RunningNormalizer:
 
 
 class AgenticOmi:
-    """Lean recurrent meta-RL mind: 1D Peer Trust Gate, compact 2D ping tone, exact 0-KL BPTT PPO & world surprise."""
+    """Minimally general recurrent mind: internal Homeostatic RL + latent JEPA surprise + persistent cross-room 0-KL BPTT PPO."""
 
     def __init__(
         self,
@@ -62,10 +86,11 @@ class AgenticOmi:
             silence_init_bias=self.config.silence_init_bias,
         ).to(self.device)
 
+        # Latent JEPA-style predictor: predicts LayerNorm'd next GRU latent sg(h_{t+1})!
         self.predictor = EnsembleWorldPredictor(
             hidden_dim=self.config.hidden_dim,
             tone_dim=self.tone_dim,
-            target_dim=self.obs_dim + self.msg_dim,
+            target_dim=self.config.hidden_dim,
             ensemble_size=self.config.ensemble_size,
         ).to(self.device)
 
@@ -93,7 +118,7 @@ class AgenticOmi:
         self,
         *,
         carry_memory: bool = False,
-        decay: float = 0.82,
+        decay: float = 0.85,
         energy: float | None = None,
         alive: bool = True,
     ) -> None:
@@ -113,6 +138,19 @@ class AgenticOmi:
     def clone_weights_from(self, other: AgenticOmi, label: str | None = None) -> None:
         self.core.load_state_dict({k: v.detach().clone() for k, v in other.core.state_dict().items()})
         self.predictor.load_state_dict({k: v.detach().clone() for k, v in other.predictor.state_dict().items()})
+        if label is not None:
+            self.checkpoint_label = label
+
+    def export_state_dict(self) -> dict[str, Any]:
+        return {
+            "core": {k: v.detach().cpu().clone() for k, v in self.core.state_dict().items()},
+            "pred": {k: v.detach().cpu().clone() for k, v in self.predictor.state_dict().items()},
+        }
+
+    def load_state_bundle(self, bundle: dict[str, Any], label: str | None = None) -> None:
+        self.core.load_state_dict(bundle["core"])
+        if "pred" in bundle:
+            self.predictor.load_state_dict(bundle["pred"])
         if label is not None:
             self.checkpoint_label = label
 
@@ -217,6 +255,7 @@ class AgenticOmi:
         decision: dict[str, Any],
         reward: float,
         done: bool,
+        room_done: bool = False,
     ) -> dict[str, Any]:
         return {
             "obs": np.asarray(obs, dtype=np.float32).copy(),
@@ -233,7 +272,17 @@ class AgenticOmi:
             "value": float(decision["value"]),
             "reward": float(reward),
             "done": bool(done),
+            "room_done": bool(room_done or done),
         }
+
+    def compute_homeostatic_reward(self, prev_energy: float, new_energy: float, *, alive_after: bool = True) -> float:
+        return homeostatic_reward(
+            prev_energy,
+            new_energy,
+            alive_after=alive_after,
+            setpoint=self.config.homeo_setpoint,
+            scale=self.config.homeo_scale,
+        )
 
     def learn_from_transition(
         self,
@@ -243,26 +292,34 @@ class AgenticOmi:
         decision: dict[str, Any],
         next_obs: np.ndarray,
         next_msg_vec: np.ndarray,
-        ext_reward: float,
         new_energy: float,
         alive_after: bool,
         done: bool,
+        room_done: bool = False,
+        ext_reward: float | None = None,
         online_learn: bool = True,
     ) -> dict[str, float]:
+        prev_energy = float(decision["energy_norm"])
         self.budget.sync_from(energy=new_energy, alive=alive_after)
         self.total_ticks += 1
 
+        # 1. Agent-internal Homeostatic Drive Reduction (purely interoceptive; ext_reward defaults to None/0!)
+        r_homeo = self.compute_homeostatic_reward(prev_energy, new_energy, alive_after=alive_after)
+        base_r = r_homeo if ext_reward is None else (r_homeo + float(ext_reward))
+
+        # 2. Latent JEPA-style Forward Dynamics Predictor: predict stop-gradient sg(h_{t+1})!
         h_t = torch.as_tensor(decision["h_out"], dtype=torch.float32, device=self.device).unsqueeze(0)
         f_t = torch.as_tensor(decision["force_action"], dtype=torch.float32, device=self.device).unsqueeze(0)
         em_t = torch.tensor([[1.0 if decision["emitted"] else 0.0]], dtype=torch.float32, device=self.device)
         tn_t = torch.as_tensor(decision["tone"], dtype=torch.float32, device=self.device).unsqueeze(0)
-        target = torch.as_tensor(
-            np.concatenate([np.asarray(next_obs, dtype=np.float32), np.asarray(next_msg_vec, dtype=np.float32)]),
-            dtype=torch.float32,
-            device=self.device,
-        ).unsqueeze(0)
 
-        pred_loss, pred_error, epistemic = self.predictor.predict_stats(h_t, f_t, em_t, tn_t, target)
+        next_obs_t = torch.as_tensor(next_obs, dtype=torch.float32, device=self.device).unsqueeze(0)
+        next_msg_t = torch.as_tensor(next_msg_vec, dtype=torch.float32, device=self.device).unsqueeze(0)
+        next_e_t = torch.tensor([[float(np.clip(new_energy, 0.0, 1.0))]], dtype=torch.float32, device=self.device)
+        next_still_t = torch.tensor([[float(decision["still_norm"])]], dtype=torch.float32, device=self.device)
+        target_h_next = self.core.encode_latent(next_obs_t, next_msg_t, h_t, energy=next_e_t, still_norm=next_still_t)
+
+        pred_loss, pred_error, epistemic = self.predictor.predict_stats(h_t, f_t, em_t, tn_t, target_h_next)
         self.pred_opt.zero_grad()
         pred_loss.backward()
         nn.utils.clip_grad_norm_(self.predictor.parameters(), self.config.max_grad_norm)
@@ -280,11 +337,11 @@ class AgenticOmi:
         self.last_pred_error = pred_error
         self.last_epistemic = epistemic
         self.last_learning_progress = lp
-        total_r = float(ext_reward) + intrinsic
+        total_r = base_r + intrinsic
 
         if online_learn:
             self._online_buf.append(
-                self.make_transition(obs=obs, msg_vec=msg_vec, decision=decision, reward=total_r, done=done)
+                self.make_transition(obs=obs, msg_vec=msg_vec, decision=decision, reward=total_r, done=done, room_done=room_done)
             )
             if len(self._online_buf) >= self.config.online_update_every or (done and len(self._online_buf) >= 4):
                 self.ppo_update(self._online_buf, next_value=0.0, epochs=2, seq_len=min(8, len(self._online_buf)))
@@ -294,6 +351,7 @@ class AgenticOmi:
             "pred_error": pred_error,
             "epistemic": epistemic,
             "learning_progress": lp,
+            "homeostatic_reward": r_homeo,
             "intrinsic_reward": intrinsic,
             "total_reward": total_r,
         }
@@ -367,6 +425,7 @@ class AgenticOmi:
         if adv_np.size > 1:
             adv_np = (adv_np - adv_np.mean()) / (adv_np.std() + 1e-8)
 
+        # Split chunks at L, trial done, OR room_done so carried-memory h_in stays exact 0-KL!
         chunks: list[list[dict[str, Any]]] = []
         chunk_idx: list[list[int]] = []
         cur_c: list[dict[str, Any]] = []
@@ -374,7 +433,7 @@ class AgenticOmi:
         for idx, tr in enumerate(rollout):
             cur_c.append(tr)
             cur_i.append(idx)
-            if len(cur_c) >= L or tr["done"]:
+            if len(cur_c) >= L or tr["done"] or tr.get("room_done", False):
                 chunks.append(cur_c)
                 chunk_idx.append(cur_i)
                 cur_c, cur_i = [], []

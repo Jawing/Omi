@@ -1,4 +1,4 @@
-"""Single source of truth for Omi 7.0: 4 irreducible physical laws, unbounded procedural rooms, 360-deg sight & contact physics."""
+"""Pure-physics single source of truth for Omi 8.0: zero reward tables, 4 physical laws, unbounded rooms & 360-deg sight."""
 
 from __future__ import annotations
 
@@ -14,8 +14,7 @@ from config import WorldConfig
 ALL_SEATS: tuple[str, ...] = ("A", "B", "C")
 OBS_DIM = 32  # 24d gapless 8-sector sight + 7d proprio/contact/felt-ΔE + 1d resonance pulse
 
-# Three calm, visually distinct, semantically NEUTRAL mineral tokens (randomly mapped to hidden roles every room!)
-# Zero artificial Mirage or Control-Shift props — only real physical elements: Joint Source, Finite Solo Seed, Gate Plate.
+# Three calm, visually distinct, semantically NEUTRAL mineral tokens (randomly mapped to hidden roles every room)
 GLYPH_SPECS: tuple[dict[str, Any], ...] = (
     {"id": 0, "shape": "circle",   "char": "●", "sig": 0.33, "name": "amber"},
     {"id": 1, "shape": "triangle", "char": "▲", "sig": 0.66, "name": "terracotta"},
@@ -34,7 +33,7 @@ RAY_DIRS: tuple[tuple[float, float], ...] = (
 )
 
 
-# --- Pure Natural Geometry Occlusion (ZERO circular FOV cutoff, ZERO fading ghost!) ---
+# --- Pure Natural Geometry Occlusion (ZERO circular FOV cutoff, ZERO fading ghost) ---
 
 
 def seg_hits_box(ax: float, ay: float, bx: float, by: float, cx: float, cy: float, half: float = 0.48) -> bool:
@@ -81,18 +80,18 @@ def grid_to_norm(gx: float, gy: float, size: int) -> tuple[float, float]:
     return ((gx / float(size)) * 2.0 - 1.0, (gy / float(size)) * 2.0 - 1.0)
 
 
-# --- Unbounded Procedural Connected World Generator (Zero Room Cap, Zero Synthetic Props!) ---
+# --- Unbounded Procedural Connected World Generator (Zero Room Cap) ---
 
 
 @dataclass
 class GlyphNode:
     """Neutral in-world physical node whose role ('joint' | 'solo' | 'gate') is discovered purely through interaction."""
 
-    glyph_id: int              # Visual appearance (0..2) — randomly shuffled every room!
+    glyph_id: int              # Visual appearance (0..2) — randomly shuffled every room
     role: str                  # "joint" | "solo" | "gate"
     pos: tuple[int, int]
     cooldown: int = 0
-    consumed: bool = False     # True once finite 1x Solo Seed is taken -> impossible to farm!
+    consumed: bool = False     # True once finite 1x Solo Seed is taken
 
     @property
     def active(self) -> bool:
@@ -143,18 +142,12 @@ def generate_procedural_room(
     n_agents: int | None = None,
     seed_used: int = 0,
 ) -> ProceduralRoomLayout:
-    """Unbounded procedural room generator scaling smoothly with depth (1, 2, 3, ... -> ∞).
-
-    - Depth 1: open 7x7 space, 2 agents, 2 shuffled physical nodes (Joint Source + finite 1x Solo Seed).
-    - Depth 2: 8x8 space with procedural connected walls + hinged corridor gate walls + Gate Plate, Joint & Solo.
-    - Depth 3+: 9x9 space (10x10 at Depth 6+) with richer connected corridors, gates, and 3rd Agent joining at Depth 4+.
-    """
+    """Unbounded procedural room generator scaling smoothly with depth (1, 2, 3, ...)."""
     d = max(1, int(depth))
     size = 7 if d == 1 else (8 if d == 2 else (9 if d <= 5 else 10))
     n_ag = (3 if d >= 4 else 2) if n_agents is None else int(np.clip(n_agents, 2, 3))
     seats = ALL_SEATS[:n_ag]
 
-    # 1. Procedural connected walls scaling smoothly without arbitrary cap
     walls: set[tuple[int, int]] = set()
     target_walls = 0 if d == 1 else min(int((size * size) * 0.22), 5 + d * 2)
     if target_walls > 0:
@@ -176,7 +169,6 @@ def generate_procedural_room(
                 if _is_connected(size, cand):
                     walls = cand
 
-    # 2. Hinged Gate Wall tiles (Depth >= 2): stepping on the Gate Plate opens/closes them to help OR restrict a peer!
     gate_walls: list[tuple[int, int]] = []
     if d >= 2:
         n_gates = 2 if d <= 3 else 3
@@ -212,13 +204,12 @@ def generate_procedural_room(
         return free_tiles[0]
 
     starts: dict[str, tuple[int, int]] = {s: _pick_spaced(2.6) for s in seats}
-
-    # 3. Only irreducible physical roles (randomly shuffled across the 3 neutral mineral tokens!)
     roles = ["joint", "solo"] if d == 1 else ["joint", "solo", "gate"]
     glyph_perm = [int(g) for g in rng.permutation(len(GLYPH_SPECS))]
-    nodes: list[GlyphNode] = []
-    for i, role in enumerate(roles):
-        nodes.append(GlyphNode(glyph_id=glyph_perm[i], role=role, pos=_pick_spaced(2.0), cooldown=0, consumed=False))
+    nodes: list[GlyphNode] = [
+        GlyphNode(glyph_id=glyph_perm[i], role=role, pos=_pick_spaced(2.0), cooldown=0, consumed=False)
+        for i, role in enumerate(roles)
+    ]
 
     return ProceduralRoomLayout(
         depth=d,
@@ -252,7 +243,7 @@ def cast_sight_rays_8(
     nodes: list[GlyphNode],
     other_beings: list[tuple[float, float]],
 ) -> list[float]:
-    """Full 360-degree 8-sector natural sight (ZERO blind pie-slices, strictly blocked by walls & bodies!)."""
+    """Full 360-degree 8-sector natural sight (strictly blocked by walls & bodies, zero blind pie-slices)."""
     max_r = float(size) * 1.42
     wall_dists = [max_r] * 8
     ent_sig = [0.0] * 8
@@ -342,11 +333,15 @@ def build_obs_32d(
     return np.clip(np.asarray(vec, dtype=np.float32), -1.0, 1.0)
 
 
-# --- Embodied Vitality, Clash/Siphon vs. Still-Brace/Share & Gate Engine ---
+# --- Pure-Physics Vitality & Contact Engine (ZERO Predefined Reward Tables!) ---
 
 
 class VitalityRules:
-    """Physical vitality & embodied co-op/adversarial interaction laws shared identically by Grid & MuJoCo."""
+    """Pure physical vitality & embodied contact engine shared identically by Grid & MuJoCo.
+
+    Outputs ZERO extrinsic reward scalars: every agent computes its own internal drive
+    strictly from physical interoceptive vitality transitions (Homeostatic RL).
+    """
 
     def __init__(self, seats: tuple[str, ...], config: WorldConfig) -> None:
         self.seats = tuple(seats)
@@ -355,9 +350,10 @@ class VitalityRules:
 
     def reset(self) -> None:
         self.energies: dict[str, float] = {s: float(self.config.energy_init) for s in self.seats}
+        self.prev_energies: dict[str, float] = {s: float(self.config.energy_init) for s in self.seats}
         self.delta_energies: dict[str, float] = {s: 0.0 for s in self.seats}
         self.last_touched_sig: dict[str, float] = {s: 0.0 for s in self.seats}
-        self.last_contact: dict[str, float] = {s: 0.0 for s in self.seats}   # +1 pushed, -1 siphoned, +0.5 shared
+        self.last_contact: dict[str, float] = {s: 0.0 for s in self.seats}  # +1 pushed, -1 siphoned, +0.5 shared
         self.braced: dict[str, bool] = {s: False for s in self.seats}
         self.shared_holder: str | None = None
         self.shared_warmth: int = 0
@@ -378,16 +374,14 @@ class VitalityRules:
         braced: dict[str, bool],
         pinged: dict[str, bool],
         attuned_ping: dict[str, bool],
-        clash_pairs: list[tuple[str, str]],  # (attacker, target) who attempted physical push/siphon!
+        clash_pairs: list[tuple[str, str]],
     ) -> dict[str, Any]:
         cfg = self.config
-        prev_e = dict(self.energies)
+        self.prev_energies = dict(self.energies)
         self.last_touched_sig = {s: 0.0 for s in self.seats}
         self.last_contact = {s: 0.0 for s in self.seats}
         self.braced = {s: bool(braced.get(s, False)) for s in self.seats}
-        r_partner: dict[str, float] = {}
-        r_rival: dict[str, float] = {}
-        popups: list[dict[str, Any]] = []
+        events_fx: list[dict[str, Any]] = []
         witnessed_events: list[tuple[int, int, int, str]] = []
         ended = False
         trigger_gate = False
@@ -396,19 +390,16 @@ class VitalityRules:
             if nd.cooldown > 0:
                 nd.cooldown -= 1
 
-        # 1. Steady vitality clock + ping cost (halved when reciprocally attuned with partner's tone!)
+        # 1. Steady metabolic clock (1 tick = 1 unit of life) + honest signal cost (55% off when harmonically attuned)
         for s in self.seats:
             drain = float(cfg.step_drain)
             if moved.get(s, False):
                 drain += float(cfg.move_drain)
             if pinged.get(s, False):
-                p_cost = float(cfg.ping_drain) * (0.45 if attuned_ping.get(s, False) else 1.0)
-                drain += p_cost
+                drain += float(cfg.ping_drain) * (0.45 if attuned_ping.get(s, False) else 1.0)
             self.energies[s] = max(0.0, self.energies[s] - drain)
-            r_partner[s] = -drain / 30.0
-            r_rival[s] = -drain / 30.0
 
-        # 2. Embodied Adversarial Contact: Moving directly into another body -> Push + Siphon vitality!
+        # 2. Embodied Adversarial Contact: Push + Siphon (thermodynamically closed: 25% dissipates as clash heat)
         clashed_seats: set[str] = set()
         for atk, tgt in clash_pairs:
             if atk not in self.energies or tgt not in self.energies:
@@ -423,17 +414,17 @@ class VitalityRules:
             self.last_contact[tgt] = -1.0
             clashed_seats.add(atk)
             clashed_seats.add(tgt)
-            # Partner reward penalizes harming a peer; Rival reward rewards net energy dominance!
-            r_partner[atk] += (gain - dmg * 0.85) / 14.0
-            r_partner[tgt] -= dmg / 14.0
-            r_rival[atk] += (gain + dmg * 0.65) / 10.0
-            r_rival[tgt] -= dmg / 10.0
-            tx, ty = beings_tile[tgt]
-            lbl = "braced!" if self.braced.get(tgt, False) else f"−{int(round(dmg))} siphon"
-            popups.append({"x": tx, "y": ty, "text": lbl, "kind": "clash"})
+            events_fx.append(
+                {
+                    "kind": "clash",
+                    "from": list(beings_tile[tgt]),
+                    "to": list(beings_tile[atk]),
+                    "braced": bool(self.braced.get(tgt, False)),
+                    "amount": round(dmg, 1),
+                }
+            )
 
-        # 3. Embodied Cooperative Stillness: Two adjacent agents BOTH holding still -> Mutual Share (conservation-clean!)
-        # Transfers vitality from stronger -> weaker body & eases clock drain (< step_drain, so impossible to farm forever!)
+        # 3. Embodied Cooperative Stillness: Mutual Share (transfers vitality stronger -> weaker + sub-step_drain relief)
         seats_list = list(self.seats)
         for i in range(len(seats_list)):
             for j in range(i + 1, len(seats_list)):
@@ -448,8 +439,7 @@ class VitalityRules:
                 )
                 if da <= 1.25:
                     ea, eb = self.energies[sa], self.energies[sb]
-                    diff = ea - eb
-                    transfer = float(np.clip(diff * 0.30, -4.0, 4.0))
+                    transfer = float(np.clip((ea - eb) * 0.30, -4.0, 4.0))
                     relief = min(float(cfg.mutual_share_gain), float(cfg.step_drain) * 0.65)
                     self.energies[sa] = min(float(cfg.energy_max), max(0.0, ea - transfer + relief))
                     self.energies[sb] = min(float(cfg.energy_max), max(0.0, eb + transfer + relief))
@@ -457,15 +447,16 @@ class VitalityRules:
                     self.last_contact[sb] = 0.5
                     self.shares[sa] += 1
                     self.shares[sb] += 1
-                    # Reward genuine rescue/sharing without ever allowing stillness farming to beat Joint Resonance
-                    if self.shares[sa] <= 3 and abs(transfer) >= 0.8:
-                        bonus_r = min(0.12, abs(transfer) / 25.0)
-                        r_partner[sa] += bonus_r
-                        r_partner[sb] += bonus_r
-                    ax, ay = beings_tile[sa]
-                    popups.append({"x": ax, "y": ay, "text": "share", "kind": "share"})
+                    events_fx.append(
+                        {
+                            "kind": "share",
+                            "a": list(beings_tile[sa]),
+                            "b": list(beings_tile[sb]),
+                            "transfer": round(transfer, 1),
+                        }
+                    )
 
-        # 4. Resolve physical node interactions (Joint Source, 1x Solo Seed, Gate Plate)
+        # 4. Physical node interactions (Joint Resonance, 1x finite Solo Seed, Gate Plate)
         for nd in nodes:
             if not nd.active:
                 continue
@@ -498,8 +489,7 @@ class VitalityRules:
                         if who not in self.shared_touched:
                             self.shared_touched.add(who)
                             self.energies[who] = min(float(cfg.energy_max), self.energies[who] + 6.0)
-                            r_partner[who] += 0.50
-                            popups.append({"x": nx, "y": ny, "text": "1/2 warm", "kind": "joint"})
+                            events_fx.append({"kind": "warm", "pos": [nx, ny]})
                 elif self.shared_warmth > 0:
                     self.shared_warmth -= 1
                     if self.shared_warmth == 0:
@@ -510,52 +500,41 @@ class VitalityRules:
                     for s in unlockers:
                         self.last_touched_sig[s] = nd.sig
                         self.energies[s] = min(float(cfg.energy_max), self.energies[s] + float(cfg.shared_gain))
-                        r_partner[s] += 5.0
-                        r_rival[s] += 1.0
-                    popups.append({"x": nx, "y": ny, "text": "+energy · open!", "kind": "joint"})
+                    events_fx.append({"kind": "joint", "pos": [nx, ny]})
                     self.outcome = {"kind": "joint", "unlockers": unlockers, "glyph_id": nd.glyph_id}
                     ended = True
 
             elif nd.role == "solo" and on_node and not ended:
                 claimer = on_node[0]
                 self.energies[claimer] = min(float(cfg.energy_max), self.energies[claimer] + float(cfg.solo_gain))
-                r_partner[claimer] += 0.50
-                r_rival[claimer] += 1.60
                 nd.consumed = True
                 self.solo_taken[claimer] += 1
                 witnessed_events.append((nx, ny, nd.glyph_id, "solo"))
-                popups.append({"x": nx, "y": ny, "text": "+seed (1x)", "kind": "solo"})
+                events_fx.append({"kind": "solo", "pos": [nx, ny]})
 
             elif nd.role == "gate" and on_node and not ended:
                 nd.cooldown = int(cfg.plate_cooldown)
                 self.gate_toggles += 1
                 trigger_gate = True
                 witnessed_events.append((nx, ny, nd.glyph_id, "gate"))
-                popups.append({"x": nx, "y": ny, "text": "gates!", "kind": "gate"})
+                events_fx.append({"kind": "gate", "pos": [nx, ny]})
 
-        # 5. Check vitality depletion (if rival drains target to 0%, rival wins dominance!)
+        # 5. Physical vitality dissolution (E <= 0)
         if not ended and any(self.energies[s] <= 0.0 for s in self.seats):
             depleted = [s for s in self.seats if self.energies[s] <= 0.0]
             survivors = [s for s in self.seats if self.energies[s] > 0.0]
-            for s in depleted:
-                r_partner[s] -= 1.8
-                r_rival[s] -= 2.0
-            for s in survivors:
-                r_rival[s] += 3.5
             self.outcome = {"kind": "depleted", "seats": depleted, "survivors": survivors}
             ended = True
 
         for s in self.seats:
-            self.delta_energies[s] = self.energies[s] - prev_e[s]
+            self.delta_energies[s] = self.energies[s] - self.prev_energies[s]
 
-        rewards = dict(r_rival) if cfg.reward_mode == "rival" else dict(r_partner)
+        # Pure physics: world emits ZERO extrinsic reward weights!
         return {
-            "rewards": rewards,
-            "r_partner": r_partner,
-            "r_rival": r_rival,
+            "rewards": {s: 0.0 for s in self.seats},
             "ended": ended,
             "outcome": self.outcome,
-            "popups": popups,
+            "fx": events_fx,
             "witnessed": witnessed_events,
             "trigger_gate": trigger_gate,
         }

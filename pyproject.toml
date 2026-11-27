@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "omi-ai"
-version = "7.0.0"
-description = "Omi 7.0 — 4 irreducible physical laws (Discrete Grid + exact continuous MuJoCo twin): solid walls/gates, finite vitality, embodied push/siphon vs brace/share & reciprocal non-verbal expression."
+version = "8.0.0"
+description = "Omi 8.0 — Pure-physics unbounded rooms (Grid + exact MuJoCo twin), agent-internal Homeostatic RL, latent JEPA predictor, checkpoint-pool self-play & minimal diegetic UI."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
