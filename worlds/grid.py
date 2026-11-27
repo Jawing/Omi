@@ -1,4 +1,4 @@
-"""Omi 8.0 ProceduralGridWorld: pure-physics 4 laws, unbounded procedural rooms & zero external reward table."""
+"""Omi 8.5 ProceduralGridWorld: meaningful chamber-partitioning gates, continuous play, mutual threshold & revive."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def _vec_to_cardinal(raw: Any) -> tuple[int, int]:
 
 
 class ProceduralGridWorld:
-    """Pure-physics unbounded procedural world (exact twin of MuJoCoTwinWorld; emits 0.0 external reward)."""
+    """Pure-physics continuous procedural world with real chamber-dividing gates & mutual readiness threshold."""
 
     def __init__(self, config: WorldConfig | None = None, kernel_cfg: KernelConfig | None = None) -> None:
         self.config = config or WorldConfig(backend="grid")
@@ -62,6 +62,8 @@ class ProceduralGridWorld:
         self.gates_closed: bool = False
         self.walls: set[tuple[int, int]] = set()
         self.nodes: list[GlyphNode] = []
+        self.threshold_pos: tuple[int, int] = (0, 0)
+        self.challenge_kind: str = "open"
 
         self.seats: tuple[str, ...] = ("A", "B")
         self.alive: dict[str, bool] = {}
@@ -177,6 +179,8 @@ class ProceduralGridWorld:
         self._rebuild_wall_set()
         self.nodes = list(self.layout.nodes)
         self.seats = tuple(self.layout.seats)
+        self.threshold_pos = self.layout.threshold_pos
+        self.challenge_kind = self.layout.challenge_kind
 
         self.rules = VitalityRules(self.seats, self.config)
         self.alive = {s: True for s in self.seats}
@@ -201,6 +205,33 @@ class ProceduralGridWorld:
 
         obs = {s: self.get_obs(s) for s in self.seats}
         return obs, self._build_info(ended=False)
+
+    def _relocate_nodes_after_joint(self) -> None:
+        """Keep the room continuously alive: relocate Joint & sprout a fresh 1x Solo Seed elsewhere in the room."""
+        blocked = set(self.wall_list) | set(self.gate_walls) | {self.threshold_pos} | set(self.tile.values())
+        other_pos = {nd.pos for nd in self.nodes if nd.role == "gate"}
+        free = [(x, y) for y in range(self.size) for x in range(self.size) if (x, y) not in blocked and (x, y) not in other_pos]
+        if not free:
+            return
+        perm = self.rng.permutation(len(free))
+        used: set[tuple[int, int]] = set()
+        for nd in self.nodes:
+            if nd.role == "joint":
+                for idx in perm:
+                    cand = free[int(idx)]
+                    if cand != nd.pos and cand not in used:
+                        nd.pos = cand
+                        used.add(cand)
+                        break
+            elif nd.role == "solo" and nd.consumed:
+                for idx in perm:
+                    cand = free[int(idx)]
+                    if cand not in used:
+                        nd.pos = cand
+                        nd.consumed = False
+                        nd.cooldown = 0
+                        used.add(cand)
+                        break
 
     def get_obs(self, seat: str) -> np.ndarray:
         if not self.alive.get(seat, False):
@@ -231,6 +262,7 @@ class ProceduralGridWorld:
 
         e_norm = float(self.rules.energies.get(seat, 0.0)) / max(1.0, float(self.config.energy_max))
         de_norm = float(np.clip(self.rules.delta_energies.get(seat, 0.0) / 15.0, -1.0, 1.0))
+        res_sig = 1.0 if self.rules.shared_warmth > 0 else (0.5 if self.rules.threshold_open else 0.0)
 
         return build_obs_32d(
             rays_24=rays_24,
@@ -240,7 +272,7 @@ class ProceduralGridWorld:
             braced=1.0 if self.rules.braced.get(seat, False) else 0.0,
             contact_event=float(self.rules.last_contact.get(seat, 0.0)),
             actual_delta=(float(self.actual_delta[seat][0]), float(self.actual_delta[seat][1])),
-            room_resonance=1.0 if self.rules.shared_warmth > 0 else 0.0,
+            room_resonance=res_sig,
         )
 
     def _on_gates_toggled(self) -> None:
@@ -264,6 +296,7 @@ class ProceduralGridWorld:
             pinged=pinged,
             attuned_ping=attuned_ping,
             clash_pairs=clash_pairs,
+            threshold_pos=self.threshold_pos,
         )
         self.last_fx = list(res["fx"])
         self.last_event_kind = ""
@@ -273,20 +306,24 @@ class ProceduralGridWorld:
                 if self.has_line_of_sight(s, wx + 0.5, wy + 0.5):
                     self.discovered[s][gid] = role
 
+        if res["relocate_joint"]:
+            self._relocate_nodes_after_joint()
+            self.last_event_kind = "joint"
         if res["trigger_gate"] and self.gate_walls:
             self.gates_closed = not self.gates_closed
             self._on_gates_toggled()
-            self.last_event_kind = "gate"
-        elif clash_pairs:
+            if not self.last_event_kind:
+                self.last_event_kind = "gate"
+        if clash_pairs and not self.last_event_kind:
             self.last_event_kind = "clash"
 
         if res["ended"] and res["outcome"]:
             kind = res["outcome"].get("kind")
-            if kind == "joint":
+            if kind == "threshold":
                 self.rooms_cleared += 1
-                self.last_event_kind = "joint"
+                self.last_event_kind = "threshold"
                 if self.config.continuous_flow:
-                    self.outcome_cooldown = 5
+                    self.outcome_cooldown = 4
             elif kind == "depleted":
                 self.last_event_kind = "depleted"
                 if self.config.continuous_flow:
@@ -314,7 +351,7 @@ class ProceduralGridWorld:
             self.last_fx = []
             if self.outcome_cooldown == 0:
                 self.round_count += 1
-                if self.rules.outcome and self.rules.outcome.get("kind") == "joint":
+                if self.rules.outcome and self.rules.outcome.get("kind") == "threshold":
                     self.config.depth = self.depth + 1
                 self.reset(seed=None)
             obs = {s: self.get_obs(s) for s in self.seats}
@@ -325,11 +362,18 @@ class ProceduralGridWorld:
         intent: dict[str, tuple[int, int]] = {}
         braced: dict[str, bool] = {}
         for s in alive:
-            dx, dy = _vec_to_cardinal(actions.get(s))
-            intent[s] = (dx, dy)
-            braced[s] = (dx == 0 and dy == 0)
+            if self.rules.dormant.get(s, False):
+                intent[s] = (0, 0)
+                braced[s] = True
+            else:
+                dx, dy = _vec_to_cardinal(actions.get(s))
+                intent[s] = (dx, dy)
+                braced[s] = (dx == 0 and dy == 0)
 
-        joint_tiles = {nd.pos for nd in self.nodes if nd.role == "joint" and not nd.consumed}
+        peaceful_tiles = {nd.pos for nd in self.nodes if nd.role == "joint" and nd.active}
+        if self.rules.threshold_open:
+            peaceful_tiles.add(self.threshold_pos)
+
         clash_pairs: list[tuple[str, str]] = []
         knockback: dict[str, tuple[int, int]] = {}
         proposed: dict[str, tuple[int, int, int, int]] = {}
@@ -345,7 +389,7 @@ class ProceduralGridWorld:
                 proposed[s] = (tx, ty, 0, 0)
                 continue
             target = next((o for o in alive if o != s and self.tile[o] == (nx, ny)), None)
-            if target is not None and (nx, ny) not in joint_tiles:
+            if target is not None and (nx, ny) not in peaceful_tiles:
                 clash_pairs.append((s, target))
                 if not braced.get(target, False):
                     kx, ky = nx + dx, ny + dy
@@ -367,7 +411,7 @@ class ProceduralGridWorld:
             for j in range(i + 1, len(alive)):
                 sa, sb = alive[i], alive[j]
                 pa, pb = proposed[sa], proposed[sb]
-                if (pa[0], pa[1]) == (pb[0], pb[1]) and (pa[0], pa[1]) not in joint_tiles:
+                if (pa[0], pa[1]) == (pb[0], pb[1]) and (pa[0], pa[1]) not in peaceful_tiles:
                     clash_pairs.append((sa, sb))
                     clash_pairs.append((sb, sa))
                     proposed[sa] = (self.tile[sa][0], self.tile[sa][1], 0, 0)
@@ -390,7 +434,12 @@ class ProceduralGridWorld:
             "room_seed": self.room_seed,
             "backend": self.config.backend,
             "size": self.size,
+            "challenge_kind": self.challenge_kind,
             "gates_closed": self.gates_closed,
+            "threshold_pos": list(self.threshold_pos),
+            "threshold_open": self.rules.threshold_open,
+            "ready_seats": sorted(self.rules.ready_seats),
+            "joints_completed": self.rules.joints_completed,
             "ended": ended,
             "outcome": self.rules.outcome,
             "event_kind": self.last_event_kind,
@@ -402,6 +451,7 @@ class ProceduralGridWorld:
             "energy_norm": self.energies,
             "prev_energy_norm": self.prev_energies,
             "delta_energies": {s: round(float(self.rules.delta_energies.get(s, 0.0)), 2) for s in self.seats},
+            "dormant": {s: bool(self.rules.dormant.get(s, False)) for s in self.seats},
             "braced": {s: bool(self.rules.braced.get(s, False)) for s in self.seats},
             "contact": {s: float(self.rules.last_contact.get(s, 0.0)) for s in self.seats},
             "solo_taken": {s: int(self.rules.solo_taken.get(s, 0)) for s in self.seats},
@@ -425,6 +475,7 @@ class ProceduralGridWorld:
                     "tile": list(self.tile[o]),
                     "pos": [round(ox, 3), round(oy, 3)],
                     "energy_norm": round(float(self.rules.energies.get(o, 0.0)) / emax, 3),
+                    "dormant": bool(self.rules.dormant.get(o, False)),
                     "braced": bool(self.rules.braced.get(o, False)),
                     "contact": float(self.rules.last_contact.get(o, 0.0)),
                 }
@@ -450,15 +501,20 @@ class ProceduralGridWorld:
                     }
                 )
 
+        thx, thy = self.threshold_pos
+        th_live = self.has_line_of_sight(seat, thx + 0.5, thy + 0.5)
+        th_mem = bool(seen[thy, thx])
         out: dict[str, Any] = {
             "seat": seat,
             "tile": [tx, ty],
             "pos": [round(cx, 3), round(cy, 3)],
             "energy": round(float(self.rules.energies.get(seat, 0.0)), 1),
             "energy_norm": round(float(self.rules.energies.get(seat, 0.0)) / emax, 3),
+            "dormant": bool(self.rules.dormant.get(seat, False)),
             "delta_energy": round(float(self.rules.delta_energies.get(seat, 0.0)), 2),
             "braced": bool(self.rules.braced.get(seat, False)),
             "contact": float(self.rules.last_contact.get(seat, 0.0)),
+            "threshold": {"pos": [thx, thy], "open": self.rules.threshold_open, "live": th_live} if (th_live or th_mem or self.rules.threshold_open) else None,
             "peers": peers,
             "nodes": visible_nodes,
             "discovered": {str(k): v for k, v in disc.items()},
@@ -482,9 +538,13 @@ class ProceduralGridWorld:
             "depth": self.depth,
             "room_seed": self.room_seed,
             "size": self.size,
+            "challenge_kind": self.challenge_kind,
             "walls": [list(w) for w in self.wall_list],
             "gate_walls": [list(w) for w in self.gate_walls],
             "gates_closed": self.gates_closed,
+            "threshold_pos": list(self.threshold_pos),
+            "threshold_open": self.rules.threshold_open,
+            "ready_seats": sorted(self.rules.ready_seats),
             "shared_warmth": self.rules.shared_warmth,
             "shared_holder": self.rules.shared_holder,
             "outcome": self.rules.outcome,
@@ -502,6 +562,7 @@ class ProceduralGridWorld:
             "beings": {
                 s: {
                     "alive": bool(self.alive[s]),
+                    "dormant": bool(self.rules.dormant.get(s, False)),
                     "tile": list(self.tile[s]),
                     "pos": [round(float(self.pos_cont[s][0]), 3), round(float(self.pos_cont[s][1]), 3)],
                     "norm": [round(float(self.pos[s][0]), 3), round(float(self.pos[s][1]), 3)],
@@ -516,7 +577,7 @@ class ProceduralGridWorld:
         return views
 
     def render_ansi(self, eye_seat: str | None = None) -> str:
-        lines = [f"omi [{self.config.backend} · {self.depth} #{self.room_seed} · t={self.step_count}]"]
+        lines = [f"omi [{self.config.backend} · {self.depth} #{self.room_seed} · {self.challenge_kind} · t={self.step_count}]"]
         node_map = {nd.pos: GLYPH_SPECS[nd.glyph_id]["char"] for nd in self.nodes if nd.active}
         for y in range(self.size):
             row: list[str] = []
@@ -529,6 +590,8 @@ class ProceduralGridWorld:
                     row.append(occ)
                 elif (x, y) in self.walls:
                     row.append("#")
+                elif (x, y) == self.threshold_pos and self.rules.threshold_open:
+                    row.append("◎")
                 elif (x, y) in node_map:
                     row.append(node_map[(x, y)])
                 else:

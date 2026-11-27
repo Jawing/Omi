@@ -1,4 +1,4 @@
-"""Omi 8.0 MuJoCoTwinWorld: exact continuous rigid-body MuJoCo twin of every pure-physics procedural room."""
+"""Omi 8.5 MuJoCoTwinWorld: exact continuous rigid-body MuJoCo twin of every chamber-partitioned continuous room."""
 
 from __future__ import annotations
 
@@ -12,9 +12,9 @@ from config import KernelConfig, WorldConfig
 from worlds.grid import ProceduralGridWorld
 
 SEAT_COLORS = {
-    "A": "0.11 0.12 0.13",
-    "B": "0.13 0.46 0.43",
-    "C": "0.60 0.24 0.42",
+    "A": "0.83 0.61 0.10",
+    "B": "0.48 0.30 0.79",
+    "C": "0.69 0.35 0.56",
 }
 
 
@@ -23,7 +23,7 @@ def _build_mjcf(size: int, seats: tuple[str, ...], active_walls: list[tuple[int,
     half = s_f * 0.5
     wall_xml = "\n".join(
         f'    <geom name="wall_{i}" type="box" pos="{wx + 0.5:.2f} {wy + 0.5:.2f} 0.30" '
-        f'size="0.47 0.47 0.30" rgba="0.36 0.34 0.32 1" friction="0.4 0.01 0.01"/>'
+        f'size="0.47 0.47 0.30" rgba="0.33 0.34 0.39 1" friction="0.4 0.01 0.01"/>'
         for i, (wx, wy) in enumerate(active_walls)
     )
     body_xml = "\n".join(
@@ -39,15 +39,15 @@ def _build_mjcf(size: int, seats: tuple[str, ...], active_walls: list[tuple[int,
     <motor name="{s}_fy" joint="{s}_y" gear="26.0" ctrllimited="true" ctrlrange="-1 1"/>"""
         for s in seats
     )
-    return f"""<mujoco model="omi_pure_physics_mujoco">
+    return f"""<mujoco model="omi_continuous_mujoco">
   <option timestep="0.02" gravity="0 0 -9.81" integrator="Euler"/>
   <worldbody>
     <light pos="{half:.2f} {half:.2f} 8" dir="0 0 -1" diffuse="0.85 0.85 0.85"/>
-    <geom name="floor" type="plane" pos="{half:.2f} {half:.2f} 0" size="{half + 4.0:.2f} {half + 4.0:.2f} 0.1" rgba="0.97 0.96 0.94 1" friction="0.3 0.01 0.01"/>
-    <geom name="border_n" type="box" pos="{half:.2f} -0.15 0.30" size="{half + 0.30:.2f} 0.15 0.30" rgba="0.36 0.34 0.32 1"/>
-    <geom name="border_s" type="box" pos="{half:.2f} {s_f + 0.15:.2f} 0.30" size="{half + 0.30:.2f} 0.15 0.30" rgba="0.36 0.34 0.32 1"/>
-    <geom name="border_w" type="box" pos="-0.15 {half:.2f} 0.30" size="0.15 {half + 0.30:.2f} 0.30" rgba="0.36 0.34 0.32 1"/>
-    <geom name="border_e" type="box" pos="{s_f + 0.15:.2f} {half:.2f} 0.30" size="0.15 {half + 0.30:.2f} 0.30" rgba="0.36 0.34 0.32 1"/>
+    <geom name="floor" type="plane" pos="{half:.2f} {half:.2f} 0" size="{half + 4.0:.2f} {half + 4.0:.2f} 0.1" rgba="0.97 0.96 0.98 1" friction="0.3 0.01 0.01"/>
+    <geom name="border_n" type="box" pos="{half:.2f} -0.15 0.30" size="{half + 0.30:.2f} 0.15 0.30" rgba="0.33 0.34 0.39 1"/>
+    <geom name="border_s" type="box" pos="{half:.2f} {s_f + 0.15:.2f} 0.30" size="{half + 0.30:.2f} 0.15 0.30" rgba="0.33 0.34 0.39 1"/>
+    <geom name="border_w" type="box" pos="-0.15 {half:.2f} 0.30" size="0.15 {half + 0.30:.2f} 0.30" rgba="0.33 0.34 0.39 1"/>
+    <geom name="border_e" type="box" pos="{s_f + 0.15:.2f} {half:.2f} 0.30" size="0.15 {half + 0.30:.2f} 0.30" rgba="0.33 0.34 0.39 1"/>
 {wall_xml}
 {body_xml}
   </worldbody>
@@ -59,7 +59,7 @@ def _build_mjcf(size: int, seats: tuple[str, ...], active_walls: list[tuple[int,
 
 
 class MuJoCoTwinWorld(ProceduralGridWorld):
-    """Exact continuous rigid-body MuJoCo twin sharing identical pure-physics walls, gates, sight & contact clash/share."""
+    """Exact continuous rigid-body MuJoCo twin sharing identical chamber walls, hinged doors, threshold & contact physics."""
 
     def __init__(self, config: WorldConfig | None = None, kernel_cfg: KernelConfig | None = None, frame_skip: int = 10) -> None:
         cfg = config or WorldConfig(backend="mujoco")
@@ -111,7 +111,7 @@ class MuJoCoTwinWorld(ProceduralGridWorld):
             self.last_fx = []
             if self.outcome_cooldown == 0:
                 self.round_count += 1
-                if self.rules.outcome and self.rules.outcome.get("kind") == "joint":
+                if self.rules.outcome and self.rules.outcome.get("kind") == "threshold":
                     self.config.depth = self.depth + 1
                 self.reset(seed=None)
             obs = {s: self.get_obs(s) for s in self.seats}
@@ -123,16 +123,19 @@ class MuJoCoTwinWorld(ProceduralGridWorld):
         braced: dict[str, bool] = {}
 
         for idx, s in enumerate(self.seats):
-            raw = actions.get(s)
-            if raw is None:
+            if self.rules.dormant.get(s, False):
                 fx, fy = 0.0, 0.0
-            elif isinstance(raw, (int, np.integer)):
-                dirs = ((0.0, 0.0), (0.0, -1.0), (0.0, 1.0), (-1.0, 0.0), (1.0, 0.0))
-                fx, fy = dirs[int(raw) % 5]
             else:
-                arr = np.asarray(raw, dtype=np.float32).reshape(-1)
-                fx = float(np.clip(arr[0], -1.0, 1.0)) if arr.size >= 1 else 0.0
-                fy = float(np.clip(arr[1], -1.0, 1.0)) if arr.size >= 2 else 0.0
+                raw = actions.get(s)
+                if raw is None:
+                    fx, fy = 0.0, 0.0
+                elif isinstance(raw, (int, np.integer)):
+                    dirs = ((0.0, 0.0), (0.0, -1.0), (0.0, 1.0), (-1.0, 0.0), (1.0, 0.0))
+                    fx, fy = dirs[int(raw) % 5]
+                else:
+                    arr = np.asarray(raw, dtype=np.float32).reshape(-1)
+                    fx = float(np.clip(arr[0], -1.0, 1.0)) if arr.size >= 1 else 0.0
+                    fy = float(np.clip(arr[1], -1.0, 1.0)) if arr.size >= 2 else 0.0
             ctrl_vec[s] = (fx, fy)
             braced[s] = (max(abs(fx), abs(fy)) < 0.25)
             self.data.ctrl[idx * 2] = fx
@@ -153,7 +156,10 @@ class MuJoCoTwinWorld(ProceduralGridWorld):
             moved[s] = (dx * dx + dy * dy) > 0.015
             self._sync_norm_pos(s)
 
-        joint_nodes = [nd for nd in self.nodes if nd.role == "joint" and not nd.consumed]
+        peaceful_pts = [(nd.pos[0] + 0.5, nd.pos[1] + 0.5) for nd in self.nodes if nd.role == "joint" and nd.active]
+        if self.rules.threshold_open:
+            peaceful_pts.append((self.threshold_pos[0] + 0.5, self.threshold_pos[1] + 0.5))
+
         clash_pairs: list[tuple[str, str]] = []
         seats = list(self.seats)
         for i in range(len(seats)):
@@ -163,11 +169,7 @@ class MuJoCoTwinWorld(ProceduralGridWorld):
                 dy = float(self.pos_cont[sb][1] - self.pos_cont[sa][1])
                 dist = math.hypot(dx, dy)
                 if dist <= 0.72:
-                    near_joint = any(
-                        math.hypot(float(self.pos_cont[sa][0]) - (nd.pos[0] + 0.5), float(self.pos_cont[sa][1]) - (nd.pos[1] + 0.5)) <= 1.15
-                        for nd in joint_nodes
-                    )
-                    if near_joint:
+                    if any(math.hypot(float(self.pos_cont[sa][0]) - px, float(self.pos_cont[sa][1]) - py) <= 1.15 for px, py in peaceful_pts):
                         continue
                     inv = 1.0 / max(1e-5, dist)
                     a_drive = ctrl_vec[sa][0] * (dx * inv) + ctrl_vec[sa][1] * (dy * inv)

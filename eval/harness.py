@@ -144,7 +144,8 @@ def _run_episode(
 
     return {
         "homeo_return": homeo_ret,
-        "cleared": 1.0 if outcome_kind == "joint" else 0.0,
+        "cleared": 1.0 if (world.rules.joints_completed > 0 or outcome_kind == "threshold") else 0.0,
+        "joints": float(world.rules.joints_completed),
         "end_energy": float(world.rules.energies.get("B", 0.0)),
         "clashes_by_b": float(world.rules.clashes.get("B", 0)),
         "shares": float(world.rules.shares.get("B", 0)),

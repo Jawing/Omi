@@ -182,7 +182,7 @@ def train_self_play(
                 ep_count += 1
                 total_clashes += int(world.rules.clashes.get(me_seat, 0))
                 total_shares += int(world.rules.shares.get(me_seat, 0))
-                if info.get("outcome") and info["outcome"].get("kind") == "joint":
+                if world.rules.joints_completed > 0:
                     rooms_cleared += 1
                 cur_ret = 0.0
                 ep_idx += 1

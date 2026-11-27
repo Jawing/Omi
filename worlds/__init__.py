@@ -1,4 +1,4 @@
-"""Omi 8.0 worlds: pure-physics ProceduralGridWorld, exact MuJoCoTwinWorld, SingleAgentGymWrapper & eval probes."""
+"""Omi 8.5 worlds: pure-physics chamber-partitioned continuous ProceduralGridWorld, MuJoCoTwinWorld & Gym wrapper."""
 
 from __future__ import annotations
 
@@ -10,7 +10,16 @@ import numpy as np
 from config import KernelConfig, WorldConfig
 from worlds.grid import DiscreteGridWorld, ProceduralGridWorld, step_room
 from worlds.mujoco import MuJoCoTwinWorld
-from worlds.rules import ALL_SEATS, GLYPH_SPECS, OBS_DIM, GlyphNode, ProceduralRoomLayout, VitalityRules, generate_procedural_room
+from worlds.rules import (
+    ALL_SEATS,
+    GLYPH_SPECS,
+    OBS_DIM,
+    GlyphNode,
+    ProceduralRoomLayout,
+    VitalityRules,
+    connected_components,
+    generate_procedural_room,
+)
 from worlds.users import GridPartner, MysteryPartner
 
 
@@ -74,6 +83,7 @@ __all__ = [
     "ProceduralRoomLayout",
     "SingleAgentGymWrapper",
     "VitalityRules",
+    "connected_components",
     "generate_procedural_room",
     "make_world",
     "step_room",

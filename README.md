@@ -1,18 +1,18 @@
-# Omi 8.0
+# Omi 8.5
 
-**Pure-Physics Unbounded Rooms (Zero World Reward Tables), Agent-Internal Homeostatic RL, Latent JEPA World Prediction, Persistent Cross-Room Checkpoint-Pool Self-Play, Minimal Diegetic UI & Exact Continuous MuJoCo Twin.**
+**Signature Gold / Silver / Violet (`💛🩶💜`) Diegetic Theme, Chamber-Partitioning Hinged Doors, Continuous Non-Wiping Rooms with Dormant Revive & Mutual Readiness Threshold, Pure-Physics Zero-Reward Worlds, Agent-Internal Homeostatic RL, Latent JEPA World Prediction & Exact Continuous MuJoCo Twin.**
 
-Omi 8.0 removes every predefined reward table, every scripted training bot, every explanatory text banner, and every canned English persona line. The world simulates **only physics** (`0.0` external reward). Each agent learns **from 0** purely from its own internal homeostatic vitality drive, latent world-model curiosity, and persistent cross-room memory (`SHAPER`-style) against a growing checkpoint pool.
+Omi removes every predefined reward table, every scripted training bot, every explanatory text banner, and every canned English persona line. The world simulates **only physics** (`0.0` external reward). Each agent learns **from 0** purely from its own internal homeostatic vitality drive, latent world-model curiosity, and persistent cross-room memory (`SHAPER`-style) against a growing checkpoint pool.
 
 ---
 
 ## Architecture From First Principles
 
-### 1. Pure-Physics World (`0.0` External Reward)
+### 1. Pure-Physics Continuous World (`0.0` External Reward)
 Built from **4 irreducible physical laws** shared 1-to-1 between [`ProceduralGridWorld`](worlds/grid.py) and its live-compiled continuous rigid-body [`MuJoCoTwinWorld`](worlds/mujoco.py):
-1. **Solid Geometry & Physical Gate Plates:** Unbounded BFS-connected rooms (`Room 1 → 2 → 3 → … → ∞`), hinged corridor gates (`Depth ≥ 2`), 3rd Agent (`Depth ≥ 4`), gapless 360° 8-sector ray occlusion ([`cast_sight_rays_8`](worlds/rules.py)), and static layout memory (`mem_seen`).
-2. **Finite Vitality in Ticks of Life (`0–100`):** Starts at `65`; every tick drains `−1.0` (`move_drain = 0`). Three neutral mineral tokens (`●`, `▲`, `⬡`) shuffle every room across: **1-time Solo Seed (`+16`, consumed)**, **2-body Joint Resonance (`+40` each + unlocks `Room + 1`)**, and **Gate Plate** (`Depth ≥ 2`).
-3. **Embodied Contact Physics:** Moving into a peer (away from Joint) pushes an unbraced body back 1 tile and siphons `−12` (`+9` gained, `3` dissipated as clash heat). Holding still (`Brace`) blocks knockback and halves siphon loss (`−6 / +4.5`). Two adjacent still bodies **Share** vitality (stronger → weaker up to `4` + `0.5` relief `< 1.0` drain, strictly conservation-clean).
+1. **Chamber-Partitioning Geometry & Hinged Gate Doors:** Unbounded procedural rooms (`Room 1 → 2 → 3 → … → ∞`) with 3rd Agent (`Depth ≥ 4`), gapless 360° 8-sector ray occlusion ([`cast_sight_rays_8`](worlds/rules.py)), and static layout memory (`mem_seen`). Every `Depth ≥ 2` room builds a real partition wall with 1–2 hinged gate doors mathematically verified via [`connected_components`](worlds/rules.py) to split the room into **2 strictly disconnected chambers when closed** and **1 connected space when open**, cycling across solvable topologies (`separated` rescue, `vault` sanctuary, `split_leverage` asymmetric control).
+2. **Finite Vitality in Ticks of Life (`0–100`) & Continuous Rooms:** Starts at `65`; every tick drains `−1.0` (`move_drain = 0`). Three neutral mineral tokens (`●`, `▲`, `⬡`) shuffle every room across: **1-time Solo Seed (`+16`, regrows only after a Joint bloom)**, **2-body Joint Resonance (`+40` each, relocates continuously & awakens the perimeter Threshold Archway `◎` without wiping the room)**, and **Gate Plate** (`Depth ≥ 2`). Rooms advance to `Depth + 1` **only when all awake agents gather ready together at the awakened Threshold Archway**.
+3. **Embodied Contact Physics & Dormant Revive:** Moving into a peer (away from Joint / Threshold) pushes an unbraced body back 1 tile and siphons `−12` (`+9` gained, `3` dissipated as clash heat). Holding still (`Brace`) blocks knockback and halves siphon loss (`−6 / +4.5`). Two adjacent still bodies **Share** vitality (stronger → weaker up to `4` + `0.5` relief `< 1.0` drain, strictly conservation-clean). In continuous flow, a single depleted body (`E = 0`) becomes **dormant** instead of rebooting the room, and an adjacent braced partner can **revive** them (`−8` donor → `10` revived).
 4. **Unlabeled 2D Reciprocal Tone (`tone ∈ [-1, 1]^2`):** Crosses walls (`−1.0` life; `−0.45` when harmonically echoing an active peer tone, `cos > 0.50`).
 
 ### 2. Minimally General From-0 Learning
@@ -21,9 +21,9 @@ Built from **4 irreducible physical laws** shared 1-to-1 between [`ProceduralGri
 - **Latent JEPA-Style Predictor ([`EnsembleWorldPredictor`](agents/core.py)):** Predicts the next LayerNorm-stabilized latent GRU state $\text{sg}(h_{t+1}) \in \mathbb{R}^{64}$ (TD-JEPA / MA-JEPA 2026) rather than raw sensor rays, producing bounded epistemic curiosity.
 - **Zero-Bot Checkpoint-Pool Self-Play + Persistent Cross-Room Context ([`eval/train.py`](eval/train.py)):** Trains strictly against a growing pool of past snapshots (`pool_max = 12`, geometric recency decay) across `3`-room persistent-memory trials (`SHAPER`-style, `carry_memory = True`, exact 0-KL BPTT across room boundaries).
 
-### 3. Minimal Diegetic UI & Human Pace
-- **Calm Human Timing:** `~480 ms/tick` in `You` mode (~2 ticks/s so you can perceive & react naturally with `Shift` brace or `E` echo), switching automatically to `~210 ms/tick` in `Auto` watch mode.
-- **Zero Text Clutter:** No instruction paragraphs, stat dashboards, legends, or text popups. Vitality is rendered directly as a **radial energy ring & core fullness** on each body, Omi's live trust (`g_peer`) as her **outer aperture arc**, stillness as a dashed **brace ring**, sharing/siphoning as directional energy tethers, and tones as expanding ripples + two quiet mirrored waveforms.
+### 3. Signature `💛🩶💜` Minimal Diegetic UI & Human Pace
+- **Meaningful Distinct Colors (Light & Dark):** Warm **Gold (`💛`)** for You, vitality warmth & Joint bloom; Mineral **Silver-Grey (`🩶`)** for stone partitions, live/remembered/unseen sight & Brace shields; Royal **Amethyst Violet (`💜`)** for Omi, her `g_peer` trust aperture, metallic hinged Gate Doors & the awakened Threshold Archway (`◎` with live gold readiness pips); Crimson-Magenta for Push/Siphon; Rose-Orchid for the 3rd Agent.
+- **Calm Human Timing & Zero Text Clutter:** `~480 ms/tick` in `You` mode (`~210 ms/tick` in `Auto` watch mode). No instruction paragraphs, stat dashboards, legends, or text popups — vitality, trust, dormancy, readiness, and reciprocal tones live directly on the playground canvas.
 
 ---
 
@@ -32,7 +32,7 @@ Built from **4 irreducible physical laws** shared 1-to-1 between [`ProceduralGri
 ```bash
 pip install -e ".[dev]"
 
-# Launch the Omi 8.0 Minimal Diegetic Studio (Grid & MuJoCo Twin, human-paced ~480 ms)
+# Launch the Omi 8.5 Minimal Diegetic Studio (Grid & MuJoCo Twin, human-paced ~480 ms)
 omi serve
 
 # Play in the minimal terminal room
@@ -44,7 +44,7 @@ omi train --world grid --depth 0 --steps 6144 --out runs/pool
 # Evaluate zero-shot on HELD-OUT unseen procedural seeds (5000+) & unseen partners (Grid + MuJoCo)
 omi eval --checkpoint runs/pool/latest.pt
 
-# Run full test suite (25 tests)
+# Run full test suite (29 tests)
 pytest -v
 ```
 
