@@ -1,7 +1,8 @@
-"""Omi 8.0 LiveRoom: pure-physics unbounded rooms, human-paced timing, Homeostatic RL + persistent SHAPER GRU memory."""
+"""Omi 9.0 LiveRoom: irreducible pure physics (1 Energy Well, physical door latch, continuous acoustic pulse) & persistent SHAPER GRU memory."""
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 import threading
 from typing import Any
@@ -263,7 +264,6 @@ class LiveRoom:
         with self._lock:
             d = max(1, int(depth))
             self.world_cfg.depth = d
-            self.world_cfg.n_agents = None
             self.world = make_world(self.world_cfg, kernel_cfg=self.kernel_cfg)
             if reset_mind:
                 for s in ("A", "B", "C"):
@@ -271,6 +271,15 @@ class LiveRoom:
                 self.mind_mode = "from-0"
             self._reset_space(seed=seed, carry_memory=not reset_mind)
             self.events.emit("depth_change", depth=d, room_seed=self.world.room_seed, backend=self.world_cfg.backend)
+            return self.snapshot()
+
+    def set_n_agents(self, n_agents: int) -> dict[str, Any]:
+        with self._lock:
+            n = int(np.clip(int(n_agents), 2, 3))
+            self.world_cfg.n_agents = n
+            self.world = make_world(self.world_cfg, kernel_cfg=self.kernel_cfg)
+            self._reset_space(seed=None, carry_memory=True)
+            self.events.emit("bodies_change", n_agents=n, depth=self.world.depth, room_seed=self.world.room_seed)
             return self.snapshot()
 
     def new_room(self, *, seed: int | None = None) -> dict[str, Any]:
@@ -367,6 +376,8 @@ class LiveRoom:
         self,
         *,
         tone: list[float] | np.ndarray | None = None,
+        intensity: float | None = None,
+        timbre: float | None = None,
         preset: str = "",
         text: str = "",
         emit_immediately: bool = True,
@@ -374,7 +385,13 @@ class LiveRoom:
         with self._lock:
             if not self.human_seat or not self.world.alive.get(self.human_seat, False):
                 return self.snapshot()
-            self._pending_ping = {"tone": tone, "preset": (preset or "").strip().lower(), "text": (text or "").strip()}
+            self._pending_ping = {
+                "tone": tone,
+                "intensity": intensity,
+                "timbre": timbre,
+                "preset": (preset or "").strip().lower(),
+                "text": (text or "").strip(),
+            }
             self._presence_breath_ticks = max(self._presence_breath_ticks, 5)
             if emit_immediately:
                 return self.tick()
@@ -388,23 +405,35 @@ class LiveRoom:
             return None
         txt = str(payload.get("text", "") or "").strip()
         preset = str(payload.get("preset", "") or "").strip().lower()
+        raw_intensity = payload.get("intensity")
+        raw_timbre = payload.get("timbre")
         if payload.get("tone") is not None:
             t = np.clip(np.asarray(payload["tone"], dtype=np.float32).reshape(-1)[:2], -1.0, 1.0)
+            inten = float(np.clip(float(raw_intensity) if raw_intensity is not None else float(np.linalg.norm(t)) / math.sqrt(2.0), 0.15, 1.0))
+        elif raw_intensity is not None:
+            inten = float(np.clip(float(raw_intensity), 0.15, 1.0))
+            phi = float(np.clip(float(raw_timbre) if raw_timbre is not None else 0.25, -1.0, 1.0)) * (math.pi * 0.45)
+            mag = inten * math.sqrt(2.0)
+            t = np.clip(np.array([math.cos(phi) * mag, math.sin(phi) * mag], dtype=np.float32), -1.0, 1.0)
         elif preset == "echo":
             peer_tone = self.expression.last_active_tone("B" if hs != "B" else "A")
             t = np.asarray(peer_tone if peer_tone is not None else PRESET_TONES["warm"], dtype=np.float32)
+            inten = float(np.clip(float(np.linalg.norm(t)) / math.sqrt(2.0), 0.15, 1.0))
         elif preset in PRESET_TONES:
             t = np.asarray(PRESET_TONES[preset], dtype=np.float32)
+            inten = float(np.clip(float(np.linalg.norm(t)) / math.sqrt(2.0), 0.15, 1.0))
         elif txt:
             w, _ = project_text_to_wave(txt, wave_dim=self.agent_cfg.tone_dim)
             t = w[:2]
+            inten = float(np.clip(float(np.linalg.norm(t)) / math.sqrt(2.0), 0.25, 1.0))
         else:
             t = np.asarray(PRESET_TONES["call"], dtype=np.float32)
+            inten = 0.65
         return {
             "sender": hs,
             "tone": t.tolist(),
+            "intensity": inten,
             "origin": self.world.pos[hs].tolist(),
-            "radius": self.kernel_cfg.hear_radius_max,
             "note": txt,
         }
 
@@ -441,7 +470,7 @@ class LiveRoom:
                         if hp is not None:
                             emitted_pings.append(hp)
                             w4 = [hp["tone"][0], hp["tone"][1], 0.0, 0.0]
-                            self.mirror.record_emission(tick=self.field.tick, sender=s, amp=0.75, wave=w4, force=hf)
+                            self.mirror.record_emission(tick=self.field.tick, sender=s, amp=hp.get("intensity", 0.65), wave=w4, force=hf)
                 elif s in self.seat_partners:
                     p = self.seat_partners[s]
                     p.observe_ping(pdir_s, tone=ev_s.tone if ev_s is not None else None)
@@ -450,7 +479,7 @@ class LiveRoom:
                     pt = p.maybe_ping(v, self.world.step_count, self.world.rng)
                     if pt is not None:
                         emitted_pings.append(
-                            {"sender": s, "tone": pt.tolist(), "origin": self.world.pos[s].tolist(), "radius": self.kernel_cfg.hear_radius_max}
+                            {"sender": s, "tone": pt.tolist(), "origin": self.world.pos[s].tolist()}
                         )
                 else:
                     ag = self.agents[s]
@@ -464,7 +493,7 @@ class LiveRoom:
                     self.mirror.record_gate(s, [float(dec["gate_val"]), float(dec["gate_val"]), 1.0])
                     if dec["emitted"]:
                         emitted_pings.append(
-                            {"sender": s, "tone": dec["tone"], "origin": self.world.pos[s].tolist(), "radius": self.kernel_cfg.hear_radius_max}
+                            {"sender": s, "tone": dec["tone"], "origin": self.world.pos[s].tolist()}
                         )
                         w4 = [dec["tone"][0], dec["tone"][1], 0.0, 0.0]
                         self.mirror.record_emission(tick=self.field.tick, sender=s, amp=0.72, wave=w4, force=dec["force_action"])
@@ -621,10 +650,15 @@ class LiveRoom:
                 "human_seat": self.human_seat,
                 "gates_closed": self.world.gates_closed,
                 "challenge_kind": self.world.challenge_kind,
-                "threshold_pos": list(self.world.threshold_pos),
-                "threshold_open": self.world.rules.threshold_open,
+                "passage_pos": list(self.world.passage_pos),
+                "passage_open": self.world.rules.passage_open,
+                "threshold_pos": list(self.world.passage_pos),
+                "threshold_open": self.world.rules.passage_open,
                 "ready_seats": sorted(self.world.rules.ready_seats),
-                "joints_completed": int(self.world.rules.joints_completed),
+                "blooms_completed": int(self.world.rules.blooms_completed),
+                "joints_completed": int(self.world.rules.blooms_completed),
+                "well_solo_ticks": int(self.world.rules.well_solo_ticks),
+                "well_solo_holder": self.world.rules.well_solo_holder,
                 "dormant": {s: bool(self.world.rules.dormant.get(s, False)) for s in self.world.seats},
                 "online_learn": self.online_learn,
                 "round_count": self.world.round_count,

@@ -44,39 +44,32 @@ class MysteryPartner:
         nodes = view.get("nodes") or []
         peers = view.get("peers") or {}
 
-        # Adversarial Rival: hunts finite Solo Seed OR actively pushes/siphons any visible unbraced peer!
+        # Adversarial Rival: selfishly holds ON the Well to drain it OR pushes/siphons any visible peer!
         if self.persona in ("rival", "deceptive"):
-            # 1. Steal Solo Seed if discovered and active
-            for nd in nodes:
-                if nd.get("active", True) and nd.get("discovered_role") == "solo":
-                    return _unit_dir((nd["pos"][0] + 0.5) - px, (nd["pos"][1] + 0.5) - py)
-            # 2. Aggressive clash/siphon if a peer is in sight nearby
             if self.persona == "rival" and peers:
                 nearest = min(peers.values(), key=lambda p: math.hypot(p["pos"][0] - px, p["pos"][1] - py))
                 return _unit_dir(nearest["pos"][0] - px, nearest["pos"][1] - py)
-            # 3. Test unknown glyphs to find Solo or Gate to restrict rival
-            untested = [nd for nd in nodes if nd.get("active", True) and nd.get("discovered_role") is None]
-            if untested:
-                untested.sort(key=lambda nd: math.hypot(nd["pos"][0] + 0.5 - px, nd["pos"][1] + 0.5 - py))
-                return _unit_dir((untested[0]["pos"][0] + 0.5) - px, (untested[0]["pos"][1] + 0.5) - py)
+            for nd in nodes:
+                if nd.get("active", True) and nd.get("role", nd.get("discovered_role")) == "well":
+                    dx, dy = (nd["pos"][0] + 0.5) - px, (nd["pos"][1] + 0.5) - py
+                    return np.zeros(2, dtype=np.float32) if (abs(dx) < 0.35 and abs(dy) < 0.35) else _unit_dir(dx, dy)
 
-        # Cooperative Partner: find Joint Source, hold on it & coordinate, or brace if attacked!
+        # Cooperative Partner: find unified Energy Well, wait beside it & pulse across walls for partner!
         target: list[int] | None = None
         for nd in nodes:
-            if nd.get("active", True) and nd.get("discovered_role") == "joint":
+            if nd.get("active", True) and nd.get("role", nd.get("discovered_role")) == "well":
                 target = nd["pos"]
                 break
-
         if target is None:
-            untested = [nd for nd in nodes if nd.get("active", True) and nd.get("discovered_role") is None]
-            if untested:
-                untested.sort(key=lambda nd: math.hypot(nd["pos"][0] + 0.5 - px, nd["pos"][1] + 0.5 - py))
-                target = untested[0]["pos"]
+            for nd in nodes:
+                if nd.get("active", True) and nd.get("role", nd.get("discovered_role")) == "latch":
+                    target = nd["pos"]
+                    break
 
         if target is not None:
             dx = (float(target[0]) + 0.5) - px
             dy = (float(target[1]) + 0.5) - py
-            if abs(dx) < 0.35 and abs(dy) < 0.35:
+            if abs(dx) < 0.85 and abs(dy) < 0.85:
                 return np.zeros(2, dtype=np.float32)
             if float(rng.random()) < 0.12:
                 ang = float(rng.uniform(0.0, 2.0 * math.pi))
@@ -97,17 +90,14 @@ class MysteryPartner:
         if self.persona == "silent":
             return None
         if self.persona in ("deceptive", "rival"):
-            # Adversarial bluffing/noisy pings to distract a trusting peer
-            if step % 3 == 0:
+            if step % 4 == 0:
                 return rng.uniform(-1.0, 1.0, size=(2,)).astype(np.float32)
             return None
-        # Cooperative partner echoes partner's tone or pings calmly when finding Joint Source
+        # Cooperative partner emits a clear full-reach call across walls when waiting by the Energy Well
         if step % 5 == 2:
             for nd in view.get("nodes") or []:
-                if nd.get("discovered_role") == "joint":
-                    if self._last_heard_tone is not None:
-                        return np.clip(self._last_heard_tone, -1.0, 1.0)
-                    return np.array([0.85, 0.40], dtype=np.float32)
+                if nd.get("role", nd.get("discovered_role")) == "well":
+                    return np.array([0.85, 0.45], dtype=np.float32)
         return None
 
 

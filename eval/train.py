@@ -135,13 +135,13 @@ def train_self_play(
                     acts[s] = dec_me["force_action"]
                     obs_me, msg_me = obs_s, msg_s
                     if dec_me["emitted"]:
-                        emitted.append({"sender": s, "tone": dec_me["tone"], "origin": world.pos[s].tolist(), "radius": kcfg.hear_radius_max})
+                        emitted.append({"sender": s, "tone": dec_me["tone"], "origin": world.pos[s].tolist()})
                 else:
                     peer_net.sync_vitality(world.energies[s], True)
                     dec_p = peer_net.act_and_inspect(obs_s, msg_s, silent_ticks=field.silent_since.get(s, 0))
                     acts[s] = dec_p["force_action"]
                     if dec_p["emitted"]:
-                        emitted.append({"sender": s, "tone": dec_p["tone"], "origin": world.pos[s].tolist(), "radius": kcfg.hear_radius_max})
+                        emitted.append({"sender": s, "tone": dec_p["tone"], "origin": world.pos[s].tolist()})
 
             next_obs, _, term, trunc, info = step_room(world, field, actions=acts, emitted_pings=emitted)
             room_done = bool(term or trunc)

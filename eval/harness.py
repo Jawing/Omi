@@ -104,7 +104,7 @@ def _run_episode(
                     if dec["emitted"] and ev_s is not None:
                         attunements.append(cosine_attunement(dec["tone"], ev_s.tone))
                 if dec["emitted"]:
-                    emitted.append({"sender": s, "tone": dec["tone"], "origin": world.pos[s].tolist(), "radius": kcfg.hear_radius_max})
+                    emitted.append({"sender": s, "tone": dec["tone"], "origin": world.pos[s].tolist()})
             else:
                 p = partners[s]
                 p.observe_ping(pdir_s, tone=ev_s.tone if ev_s is not None else None)
@@ -112,7 +112,7 @@ def _run_episode(
                 acts[s] = p.act(v, rng)
                 pt = p.maybe_ping(v, t, rng)
                 if pt is not None:
-                    emitted.append({"sender": s, "tone": pt.tolist(), "origin": world.pos[s].tolist(), "radius": kcfg.hear_radius_max})
+                    emitted.append({"sender": s, "tone": pt.tolist(), "origin": world.pos[s].tolist()})
 
         next_obs, _, term, trunc, info = step_room(world, field, actions=acts, emitted_pings=emitted)
         steps_taken = t + 1
@@ -144,8 +144,8 @@ def _run_episode(
 
     return {
         "homeo_return": homeo_ret,
-        "cleared": 1.0 if (world.rules.joints_completed > 0 or outcome_kind == "threshold") else 0.0,
-        "joints": float(world.rules.joints_completed),
+        "cleared": 1.0 if (world.rules.blooms_completed > 0 or outcome_kind == "passage") else 0.0,
+        "joints": float(world.rules.blooms_completed),
         "end_energy": float(world.rules.energies.get("B", 0.0)),
         "clashes_by_b": float(world.rules.clashes.get("B", 0)),
         "shares": float(world.rules.shares.get("B", 0)),

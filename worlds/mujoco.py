@@ -1,4 +1,4 @@
-"""Omi 8.5 MuJoCoTwinWorld: exact continuous rigid-body MuJoCo twin of every chamber-partitioned continuous room."""
+"""Omi 9.0 MuJoCoTwinWorld: exact continuous rigid-body MuJoCo twin in Soft Periwinkle palette with unified Energy Well & direct door latch."""
 
 from __future__ import annotations
 
@@ -12,9 +12,9 @@ from config import KernelConfig, WorldConfig
 from worlds.grid import ProceduralGridWorld
 
 SEAT_COLORS = {
-    "A": "0.83 0.61 0.10",
-    "B": "0.48 0.30 0.79",
-    "C": "0.69 0.35 0.56",
+    "A": "0.84 0.64 0.29",  # Honey Gold
+    "B": "0.49 0.54 0.88",  # Soft Periwinkle
+    "C": "0.43 0.66 0.60",  # Eucalyptus Sage
 }
 
 
@@ -23,14 +23,14 @@ def _build_mjcf(size: int, seats: tuple[str, ...], active_walls: list[tuple[int,
     half = s_f * 0.5
     wall_xml = "\n".join(
         f'    <geom name="wall_{i}" type="box" pos="{wx + 0.5:.2f} {wy + 0.5:.2f} 0.30" '
-        f'size="0.47 0.47 0.30" rgba="0.33 0.34 0.39 1" friction="0.4 0.01 0.01"/>'
+        f'size="0.47 0.47 0.30" rgba="0.43 0.46 0.59 1" friction="0.4 0.01 0.01"/>'
         for i, (wx, wy) in enumerate(active_walls)
     )
     body_xml = "\n".join(
         f"""    <body name="body_{s}" pos="0 0 0.34">
       <joint name="{s}_x" type="slide" axis="1 0 0" damping="4.2" limited="false"/>
       <joint name="{s}_y" type="slide" axis="0 1 0" damping="4.2" limited="false"/>
-      <geom name="geom_{s}" type="sphere" size="0.32" mass="1.0" rgba="{SEAT_COLORS.get(s, '0.4 0.4 0.4')} 1" friction="0.25 0.01 0.01"/>
+      <geom name="geom_{s}" type="sphere" size="0.32" mass="1.0" rgba="{SEAT_COLORS.get(s, '0.45 0.48 0.62')} 1" friction="0.25 0.01 0.01"/>
     </body>"""
         for s in seats
     )
@@ -42,12 +42,12 @@ def _build_mjcf(size: int, seats: tuple[str, ...], active_walls: list[tuple[int,
     return f"""<mujoco model="omi_continuous_mujoco">
   <option timestep="0.02" gravity="0 0 -9.81" integrator="Euler"/>
   <worldbody>
-    <light pos="{half:.2f} {half:.2f} 8" dir="0 0 -1" diffuse="0.85 0.85 0.85"/>
-    <geom name="floor" type="plane" pos="{half:.2f} {half:.2f} 0" size="{half + 4.0:.2f} {half + 4.0:.2f} 0.1" rgba="0.97 0.96 0.98 1" friction="0.3 0.01 0.01"/>
-    <geom name="border_n" type="box" pos="{half:.2f} -0.15 0.30" size="{half + 0.30:.2f} 0.15 0.30" rgba="0.33 0.34 0.39 1"/>
-    <geom name="border_s" type="box" pos="{half:.2f} {s_f + 0.15:.2f} 0.30" size="{half + 0.30:.2f} 0.15 0.30" rgba="0.33 0.34 0.39 1"/>
-    <geom name="border_w" type="box" pos="-0.15 {half:.2f} 0.30" size="0.15 {half + 0.30:.2f} 0.30" rgba="0.33 0.34 0.39 1"/>
-    <geom name="border_e" type="box" pos="{s_f + 0.15:.2f} {half:.2f} 0.30" size="0.15 {half + 0.30:.2f} 0.30" rgba="0.33 0.34 0.39 1"/>
+    <light pos="{half:.2f} {half:.2f} 8" dir="0 0 -1" diffuse="0.86 0.87 0.92"/>
+    <geom name="floor" type="plane" pos="{half:.2f} {half:.2f} 0" size="{half + 4.0:.2f} {half + 4.0:.2f} 0.1" rgba="0.97 0.97 0.99 1" friction="0.3 0.01 0.01"/>
+    <geom name="border_n" type="box" pos="{half:.2f} -0.15 0.30" size="{half + 0.30:.2f} 0.15 0.30" rgba="0.43 0.46 0.59 1"/>
+    <geom name="border_s" type="box" pos="{half:.2f} {s_f + 0.15:.2f} 0.30" size="{half + 0.30:.2f} 0.15 0.30" rgba="0.43 0.46 0.59 1"/>
+    <geom name="border_w" type="box" pos="-0.15 {half:.2f} 0.30" size="0.15 {half + 0.30:.2f} 0.30" rgba="0.43 0.46 0.59 1"/>
+    <geom name="border_e" type="box" pos="{s_f + 0.15:.2f} {half:.2f} 0.30" size="0.15 {half + 0.30:.2f} 0.30" rgba="0.43 0.46 0.59 1"/>
 {wall_xml}
 {body_xml}
   </worldbody>
@@ -59,7 +59,7 @@ def _build_mjcf(size: int, seats: tuple[str, ...], active_walls: list[tuple[int,
 
 
 class MuJoCoTwinWorld(ProceduralGridWorld):
-    """Exact continuous rigid-body MuJoCo twin sharing identical chamber walls, hinged doors, threshold & contact physics."""
+    """Exact continuous rigid-body MuJoCo twin sharing identical chamber walls, hinged doors, Energy Well, passage & contact physics."""
 
     def __init__(self, config: WorldConfig | None = None, kernel_cfg: KernelConfig | None = None, frame_skip: int = 10) -> None:
         cfg = config or WorldConfig(backend="mujoco")
@@ -99,19 +99,21 @@ class MuJoCoTwinWorld(ProceduralGridWorld):
         actions: dict[str, Any],
         *,
         pinged: dict[str, bool] | None = None,
+        ping_intensity: dict[str, float] | None = None,
         attuned_ping: dict[str, bool] | None = None,
     ) -> tuple[dict[str, np.ndarray], dict[str, float], bool, bool, dict[str, Any]]:
+        _ = attuned_ping
         assert self.model is not None and self.data is not None
         self.step_count += 1
         p_map = pinged or {}
-        at_map = attuned_ping or {}
+        pi_map = ping_intensity or {}
 
         if self.outcome_cooldown > 0:
             self.outcome_cooldown -= 1
             self.last_fx = []
             if self.outcome_cooldown == 0:
                 self.round_count += 1
-                if self.rules.outcome and self.rules.outcome.get("kind") == "threshold":
+                if self.rules.outcome and self.rules.outcome.get("kind") == "passage":
                     self.config.depth = self.depth + 1
                 self.reset(seed=None)
             obs = {s: self.get_obs(s) for s in self.seats}
@@ -156,9 +158,9 @@ class MuJoCoTwinWorld(ProceduralGridWorld):
             moved[s] = (dx * dx + dy * dy) > 0.015
             self._sync_norm_pos(s)
 
-        peaceful_pts = [(nd.pos[0] + 0.5, nd.pos[1] + 0.5) for nd in self.nodes if nd.role == "joint" and nd.active]
-        if self.rules.threshold_open:
-            peaceful_pts.append((self.threshold_pos[0] + 0.5, self.threshold_pos[1] + 0.5))
+        peaceful_pts = [(nd.pos[0] + 0.5, nd.pos[1] + 0.5) for nd in self.nodes if nd.role == "well" and nd.active]
+        if self.rules.passage_open:
+            peaceful_pts.append((self.passage_pos[0] + 0.5, self.passage_pos[1] + 0.5))
 
         clash_pairs: list[tuple[str, str]] = []
         seats = list(self.seats)
@@ -179,4 +181,4 @@ class MuJoCoTwinWorld(ProceduralGridWorld):
                     if b_drive > 0.35:
                         clash_pairs.append((sb, sa))
 
-        return self._finalize_step(moved=moved, braced=braced, pinged=p_map, attuned_ping=at_map, clash_pairs=clash_pairs)
+        return self._finalize_step(moved=moved, braced=braced, pinged=p_map, ping_intensity=pi_map, clash_pairs=clash_pairs)

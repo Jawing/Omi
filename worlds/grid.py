@@ -62,7 +62,7 @@ class ProceduralGridWorld:
         self.gates_closed: bool = False
         self.walls: set[tuple[int, int]] = set()
         self.nodes: list[GlyphNode] = []
-        self.threshold_pos: tuple[int, int] = (0, 0)
+        self.passage_pos: tuple[int, int] = (0, 0)
         self.challenge_kind: str = "open"
 
         self.seats: tuple[str, ...] = ("A", "B")
@@ -179,7 +179,7 @@ class ProceduralGridWorld:
         self._rebuild_wall_set()
         self.nodes = list(self.layout.nodes)
         self.seats = tuple(self.layout.seats)
-        self.threshold_pos = self.layout.threshold_pos
+        self.passage_pos = self.layout.passage_pos
         self.challenge_kind = self.layout.challenge_kind
 
         self.rules = VitalityRules(self.seats, self.config)
@@ -206,31 +206,24 @@ class ProceduralGridWorld:
         obs = {s: self.get_obs(s) for s in self.seats}
         return obs, self._build_info(ended=False)
 
-    def _relocate_nodes_after_joint(self) -> None:
-        """Keep the room continuously alive: relocate Joint & sprout a fresh 1x Solo Seed elsewhere in the room."""
-        blocked = set(self.wall_list) | set(self.gate_walls) | {self.threshold_pos} | set(self.tile.values())
-        other_pos = {nd.pos for nd in self.nodes if nd.role == "gate"}
+    @property
+    def threshold_pos(self) -> tuple[int, int]:
+        return self.passage_pos
+
+    def _relocate_well(self) -> None:
+        """Keep the space continuously alive: drift the Energy Well to a fresh free tile."""
+        blocked = set(self.wall_list) | set(self.gate_walls) | {self.passage_pos} | set(self.tile.values())
+        other_pos = {nd.pos for nd in self.nodes if nd.role == "latch"}
         free = [(x, y) for y in range(self.size) for x in range(self.size) if (x, y) not in blocked and (x, y) not in other_pos]
         if not free:
             return
         perm = self.rng.permutation(len(free))
-        used: set[tuple[int, int]] = set()
         for nd in self.nodes:
-            if nd.role == "joint":
+            if nd.role == "well":
                 for idx in perm:
                     cand = free[int(idx)]
-                    if cand != nd.pos and cand not in used:
+                    if cand != nd.pos:
                         nd.pos = cand
-                        used.add(cand)
-                        break
-            elif nd.role == "solo" and nd.consumed:
-                for idx in perm:
-                    cand = free[int(idx)]
-                    if cand not in used:
-                        nd.pos = cand
-                        nd.consumed = False
-                        nd.cooldown = 0
-                        used.add(cand)
                         break
 
     def get_obs(self, seat: str) -> np.ndarray:
@@ -262,7 +255,7 @@ class ProceduralGridWorld:
 
         e_norm = float(self.rules.energies.get(seat, 0.0)) / max(1.0, float(self.config.energy_max))
         de_norm = float(np.clip(self.rules.delta_energies.get(seat, 0.0) / 15.0, -1.0, 1.0))
-        res_sig = 1.0 if self.rules.shared_warmth > 0 else (0.5 if self.rules.threshold_open else 0.0)
+        res_sig = 1.0 if self.rules.shared_warmth > 0 else (0.5 if self.rules.passage_open else 0.0)
 
         return build_obs_32d(
             rays_24=rays_24,
@@ -284,7 +277,7 @@ class ProceduralGridWorld:
         moved: dict[str, bool],
         braced: dict[str, bool],
         pinged: dict[str, bool],
-        attuned_ping: dict[str, bool],
+        ping_intensity: dict[str, float] | None = None,
         clash_pairs: list[tuple[str, str]],
     ) -> tuple[dict[str, np.ndarray], dict[str, float], bool, bool, dict[str, Any]]:
         res = self.rules.resolve_step(
@@ -294,9 +287,9 @@ class ProceduralGridWorld:
             moved=moved,
             braced=braced,
             pinged=pinged,
-            attuned_ping=attuned_ping,
+            ping_intensity=ping_intensity,
             clash_pairs=clash_pairs,
-            threshold_pos=self.threshold_pos,
+            passage_pos=self.passage_pos,
         )
         self.last_fx = list(res["fx"])
         self.last_event_kind = ""
@@ -306,22 +299,22 @@ class ProceduralGridWorld:
                 if self.has_line_of_sight(s, wx + 0.5, wy + 0.5):
                     self.discovered[s][gid] = role
 
-        if res["relocate_joint"]:
-            self._relocate_nodes_after_joint()
-            self.last_event_kind = "joint"
+        if res["relocate_well"]:
+            self._relocate_well()
+            self.last_event_kind = "bloom" if any(fx.get("kind") == "bloom" for fx in self.last_fx) else "solo"
         if res["trigger_gate"] and self.gate_walls:
             self.gates_closed = not self.gates_closed
             self._on_gates_toggled()
             if not self.last_event_kind:
-                self.last_event_kind = "gate"
+                self.last_event_kind = "latch"
         if clash_pairs and not self.last_event_kind:
             self.last_event_kind = "clash"
 
         if res["ended"] and res["outcome"]:
             kind = res["outcome"].get("kind")
-            if kind == "threshold":
+            if kind == "passage":
                 self.rooms_cleared += 1
-                self.last_event_kind = "threshold"
+                self.last_event_kind = "passage"
                 if self.config.continuous_flow:
                     self.outcome_cooldown = 4
             elif kind == "depleted":
@@ -340,18 +333,20 @@ class ProceduralGridWorld:
         actions: dict[str, Any],
         *,
         pinged: dict[str, bool] | None = None,
+        ping_intensity: dict[str, float] | None = None,
         attuned_ping: dict[str, bool] | None = None,
     ) -> tuple[dict[str, np.ndarray], dict[str, float], bool, bool, dict[str, Any]]:
+        _ = attuned_ping  # Zero fake echo calorie discount in Omi 9.0
         self.step_count += 1
         p_map = pinged or {}
-        at_map = attuned_ping or {}
+        pi_map = ping_intensity or {}
 
         if self.outcome_cooldown > 0:
             self.outcome_cooldown -= 1
             self.last_fx = []
             if self.outcome_cooldown == 0:
                 self.round_count += 1
-                if self.rules.outcome and self.rules.outcome.get("kind") == "threshold":
+                if self.rules.outcome and self.rules.outcome.get("kind") == "passage":
                     self.config.depth = self.depth + 1
                 self.reset(seed=None)
             obs = {s: self.get_obs(s) for s in self.seats}
@@ -370,9 +365,9 @@ class ProceduralGridWorld:
                 intent[s] = (dx, dy)
                 braced[s] = (dx == 0 and dy == 0)
 
-        peaceful_tiles = {nd.pos for nd in self.nodes if nd.role == "joint" and nd.active}
-        if self.rules.threshold_open:
-            peaceful_tiles.add(self.threshold_pos)
+        peaceful_tiles = {nd.pos for nd in self.nodes if nd.role == "well" and nd.active}
+        if self.rules.passage_open:
+            peaceful_tiles.add(self.passage_pos)
 
         clash_pairs: list[tuple[str, str]] = []
         knockback: dict[str, tuple[int, int]] = {}
@@ -425,7 +420,7 @@ class ProceduralGridWorld:
             moved[s] = (dx != 0 or dy != 0)
             self._sync_norm_pos(s)
 
-        return self._finalize_step(moved=moved, braced=braced, pinged=p_map, attuned_ping=at_map, clash_pairs=clash_pairs)
+        return self._finalize_step(moved=moved, braced=braced, pinged=p_map, ping_intensity=pi_map, clash_pairs=clash_pairs)
 
     def _build_info(self, *, ended: bool) -> dict[str, Any]:
         return {
@@ -436,15 +431,20 @@ class ProceduralGridWorld:
             "size": self.size,
             "challenge_kind": self.challenge_kind,
             "gates_closed": self.gates_closed,
-            "threshold_pos": list(self.threshold_pos),
-            "threshold_open": self.rules.threshold_open,
+            "passage_pos": list(self.passage_pos),
+            "passage_open": self.rules.passage_open,
+            "threshold_pos": list(self.passage_pos),
+            "threshold_open": self.rules.passage_open,
             "ready_seats": sorted(self.rules.ready_seats),
-            "joints_completed": self.rules.joints_completed,
+            "blooms_completed": self.rules.blooms_completed,
+            "joints_completed": self.rules.blooms_completed,
             "ended": ended,
             "outcome": self.rules.outcome,
             "event_kind": self.last_event_kind,
             "shared_warmth": self.rules.shared_warmth,
             "shared_holder": self.rules.shared_holder,
+            "well_solo_ticks": self.rules.well_solo_ticks,
+            "well_solo_holder": self.rules.well_solo_holder,
             "rooms_cleared": self.rooms_cleared,
             "round_count": self.round_count,
             "energies": {s: round(float(self.rules.energies.get(s, 0.0)), 1) for s in self.seats},
@@ -493,17 +493,19 @@ class ProceduralGridWorld:
                 visible_nodes.append(
                     {
                         "glyph_id": nd.glyph_id,
+                        "role": nd.role,
                         "shape": nd.shape,
                         "pos": [nx, ny],
                         "live": is_live,
                         "active": nd.active if is_live else True,
-                        "discovered_role": disc.get(nd.glyph_id),
+                        "discovered_role": nd.role,
                     }
                 )
 
-        thx, thy = self.threshold_pos
-        th_live = self.has_line_of_sight(seat, thx + 0.5, thy + 0.5)
-        th_mem = bool(seen[thy, thx])
+        px, py = self.passage_pos
+        p_live = self.has_line_of_sight(seat, px + 0.5, py + 0.5)
+        p_mem = bool(seen[py, px])
+        passage_info = {"pos": [px, py], "open": self.rules.passage_open, "live": p_live} if (p_live or p_mem or self.rules.passage_open) else None
         out: dict[str, Any] = {
             "seat": seat,
             "tile": [tx, ty],
@@ -514,7 +516,8 @@ class ProceduralGridWorld:
             "delta_energy": round(float(self.rules.delta_energies.get(seat, 0.0)), 2),
             "braced": bool(self.rules.braced.get(seat, False)),
             "contact": float(self.rules.last_contact.get(seat, 0.0)),
-            "threshold": {"pos": [thx, thy], "open": self.rules.threshold_open, "live": th_live} if (th_live or th_mem or self.rules.threshold_open) else None,
+            "passage": passage_info,
+            "threshold": passage_info,
             "peers": peers,
             "nodes": visible_nodes,
             "discovered": {str(k): v for k, v in disc.items()},
@@ -542,15 +545,20 @@ class ProceduralGridWorld:
             "walls": [list(w) for w in self.wall_list],
             "gate_walls": [list(w) for w in self.gate_walls],
             "gates_closed": self.gates_closed,
-            "threshold_pos": list(self.threshold_pos),
-            "threshold_open": self.rules.threshold_open,
+            "passage_pos": list(self.passage_pos),
+            "passage_open": self.rules.passage_open,
+            "threshold_pos": list(self.passage_pos),
+            "threshold_open": self.rules.passage_open,
             "ready_seats": sorted(self.rules.ready_seats),
             "shared_warmth": self.rules.shared_warmth,
             "shared_holder": self.rules.shared_holder,
+            "well_solo_ticks": self.rules.well_solo_ticks,
+            "well_solo_holder": self.rules.well_solo_holder,
             "outcome": self.rules.outcome,
             "nodes": [
                 {
                     "glyph_id": nd.glyph_id,
+                    "role": nd.role,
                     "shape": nd.shape,
                     "pos": [nd.pos[0], nd.pos[1]],
                     "cooldown": nd.cooldown,
@@ -590,8 +598,8 @@ class ProceduralGridWorld:
                     row.append(occ)
                 elif (x, y) in self.walls:
                     row.append("#")
-                elif (x, y) == self.threshold_pos and self.rules.threshold_open:
-                    row.append("◎")
+                elif (x, y) == self.passage_pos and self.rules.passage_open:
+                    row.append("○")
                 elif (x, y) in node_map:
                     row.append(node_map[(x, y)])
                 else:
@@ -610,36 +618,30 @@ def step_room(
     actions: dict[str, Any],
     emitted_pings: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, np.ndarray], dict[str, float], bool, bool, dict[str, Any]]:
-    """Advance pure-physics world + compact 4D tone bus, detecting reciprocal harmonic attunement."""
+    """Advance pure-physics world + intensity-scaled continuous acoustic wave bus (zero fake echo bonus)."""
     emitted_seats: set[str] = set()
-    attuned_ping: dict[str, bool] = {}
+    ping_intensity: dict[str, float] = {}
 
-    active_before = field.active_waves()
     for p in emitted_pings or []:
         sender = str(p["sender"])
         emitted_seats.add(sender)
         tone = np.asarray(p.get("tone") or [0.0, 0.0], dtype=np.float32).reshape(-1)[:2]
         tn = float(np.linalg.norm(tone))
-        is_attuned = False
-        if tn > 1e-4:
-            for prev in active_before:
-                if prev.get("sender") == sender:
-                    continue
-                pt = np.asarray(prev.get("tone") or [0.0, 0.0], dtype=np.float32).reshape(-1)[:2]
-                pn = float(np.linalg.norm(pt))
-                if pn > 1e-4 and float(np.dot(tone, pt) / (tn * pn)) > 0.50:
-                    is_attuned = True
-                    break
-        attuned_ping[sender] = is_attuned
+        raw_i = p.get("intensity")
+        intensity = float(np.clip(float(raw_i) if raw_i is not None else (tn / math.sqrt(2.0)), 0.15, 1.0))
+        ping_intensity[sender] = intensity
+        radius = p.get("radius")
+        if radius is None:
+            radius = field.r_min + intensity * (field.r_max - field.r_min)
         field.emit(
             sender=sender,
             tone=tone.tolist(),
             origin=p.get("origin"),
-            radius=p.get("radius"),
+            radius=float(radius),
             note=str(p.get("note", "")),
         )
 
     ping_map = {s: (s in emitted_seats) for s in world.seats}
-    obs, rewards, term, trunc, info = world.step(actions, pinged=ping_map, attuned_ping=attuned_ping)
+    obs, rewards, term, trunc, info = world.step(actions, pinged=ping_map, ping_intensity=ping_intensity)
     field.advance_tick(emitted_seats=emitted_seats)
     return obs, rewards, term, trunc, info

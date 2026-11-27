@@ -1,4 +1,4 @@
-"""Central configuration for Omi 8.0: pure-physics world (zero reward table), Homeostatic RL, latent JEPA & human-paced UI."""
+"""Central configuration for Omi 9.0: irreducible pure physics (1 Energy Well, physical door latch, continuous acoustic pulse), Homeostatic RL & Soft Periwinkle diegetic UI."""
 
 from __future__ import annotations
 
@@ -11,14 +11,14 @@ ClockMode = Literal["live", "presence", "step", "async", "sync"]
 
 @dataclass
 class KernelConfig:
-    """Human-paced living clock (~480 ms/tick for You <-> Omi, brisker in Auto), 4D tone bus & persistent memory."""
+    """Human-paced living clock (~480 ms/tick for You <-> Omi, brisker in Auto), continuous 4D acoustic bus & persistent memory."""
 
     clock_mode: ClockMode = "live"
     tick_interval_ms: int = 480         # Calm human reaction window (~2 ticks/s)
     auto_tick_interval_ms: int = 210    # Brisker pace when watching Agent <-> Agent
     ripple_ttl: int = 7
-    hear_radius_min: float = 0.85
-    hear_radius_max: float = 2.80
+    hear_radius_min: float = 0.65       # Soft short tap -> local intimate reach
+    hear_radius_max: float = 2.90       # Long deep hold -> crosses every stone wall across the full room
     carry_memory: bool = True           # SHAPER-style persistent cross-room GRU context for same peer!
     memory_decay: float = 0.85
     log_dir: str | None = "runs/sessions"
@@ -35,8 +35,8 @@ class KernelConfig:
     move_cost: float = 0.0
     listen_cost: float = 0.001
     contact_cost: float = 0.02
-    emit_cost_min: float = 0.0045
-    emit_cost_max: float = 0.010
+    emit_cost_min: float = 0.0035
+    emit_cost_max: float = 0.014
 
     @property
     def energy_max(self) -> float:
@@ -48,18 +48,22 @@ class KernelConfig:
 
 @dataclass
 class WorldConfig:
-    """Pure-physics unbounded procedural world (ZERO reward table — world simulates only physical vitality & contact).
+    """Pure-physics irreducible world (ZERO reward table, ZERO fake echo bonus, ZERO 3-symbol shell game).
 
-    4 Irreducible Physical Laws (Grid primary + exact rigid-body MuJoCo twin):
-      1. Solid Geometry & Physical Gate Plates: BFS-connected walls + hinged doors; pure ray occlusion & static memory.
-      2. Finite Vitality Scarcity (Ticks of Life, 0..100): 1 tick = -1 life; 1x Solo Seed (+16) vs 2-body Joint (+40 + next room).
-      3. Embodied Contact: Move into peer -> Push + Siphon (-12 / +9, 25% heat loss); Stop -> Brace (halves loss) + Mutual Share.
-      4. Unlabeled 2D Reciprocal Tone: crosses walls; harmonic echo (cos > 0.50) cuts signal cost by 55%.
+    3 Irreducible Physical Laws + 1 Living Resource (Grid primary + exact rigid-body MuJoCo twin):
+      1. Finite Vitality (Ticks of Life, 0..100) & 1 Unified Energy Well:
+         - Alone: warming (+4 once) -> holding alone for 3 ticks drains it selfishly (+10 more, drifts away — scarcity).
+         - Together: 2+ bodies resonate for a Bloom (+40 each, opens seamless outer-wall passage, Well drifts — abundance).
+      2. Embodied Contact (Move vs. Still) & Dormant Revive:
+         - Move into peer -> Push + Siphon (-12 / +9, 25% clash heat); Still -> Brace (halves loss), Mutual Share, or Revive dormant peer (-8 -> 10).
+      3. Solid Stone Geometry, Direct Physical Door Latch & Continuous Acoustic Pulse:
+         - 360-deg ray occlusion; Depth >= 2 strictly splits into 2 chambers with hinged doors & adjacent physical latch.
+         - Continuous voice pulse crosses walls for true acoustic localization; cost & reach scale honestly with intensity (0.35..1.40).
     """
 
     backend: WorldBackend = "grid"
-    depth: int = 1                      # Unbounded procedural complexity depth (1, 2, 3, ...)
-    n_agents: int | None = None         # None -> auto from depth (2 for depth 1-3, 3 for depth 4+)
+    depth: int = 1                      # 1 = open space, >= 2 = chamber-partitioned hinged doors (unbounded)
+    n_agents: int | None = None         # Explicit 2 or 3 bodies toggle (None -> 2 for depth 1-3, 3 for depth 4+)
     max_steps: int = 56
     continuous_flow: bool = True
     seed: int | None = None
@@ -69,15 +73,19 @@ class WorldConfig:
     energy_max: float = 100.0
     step_drain: float = 1.0             # 1 tick = 1 unit of life (intuitive mental math, never freezes when still)
     move_drain: float = 0.0
-    ping_drain: float = 1.0             # Cut to 0.45 when harmonically attuned with peer's active tone
-    shared_gain: float = 40.0           # 2-body Joint Resonance vitality surge + unlocks Room depth + 1
-    shared_warmth_ticks: int = 6
-    solo_gain: float = 16.0             # Strictly finite 1-time consumed seed (zero-sum scarce resource)
+    ping_cost_min: float = 0.35         # Soft short tap cost (strictly physical breath, zero fake echo refund!)
+    ping_cost_max: float = 1.40         # Full-room deep call cost (scales reach across stone walls!)
+    ping_drain: float = 1.0             # Back-compat nominal pulse cost
+    shared_gain: float = 40.0           # 2-body Energy Well Resonance Bloom (+40 each)
+    shared_warmth_ticks: int = 6        # Warm window after 1st touch so partner can arrive to resonate
+    well_warm_gain: float = 4.0         # Gentle first-touch warmth while waiting/calling
+    well_solo_ticks: int = 3            # Holding alone on Well for 3 ticks drains it selfishly (+10 more, drifts)
+    solo_gain: float = 10.0             # Finite solitary drain bonus (total +14 with initial warm — scarcity vs +40 bloom!)
     siphon_damage: float = 12.0         # Vitality drained when pushing into an unbraced peer (halved if braced)
     siphon_gain_ratio: float = 0.75     # Attacker absorbs 75% (+9.0); 25% dissipates as clash heat
     brace_mitigation: float = 0.50      # Holding still blocks knockback & halves siphon loss (-6.0 / +4.5)
     mutual_share_gain: float = 0.50     # Mutual stillness eases drain (< step_drain!) & transfers vitality stronger -> weaker
-    plate_cooldown: int = 5
+    plate_cooldown: int = 4
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

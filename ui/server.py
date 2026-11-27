@@ -94,11 +94,18 @@ def create_app(
         return jsonify(
             room.emit_human_ping(
                 tone=b.get("tone"),
+                intensity=b.get("intensity"),
+                timbre=b.get("timbre"),
                 preset=str(b.get("preset", "")),
                 text=str(b.get("text", "")),
                 emit_immediately=bool(b.get("emit_immediately", True)),
             )
         )
+
+    @app.post("/api/bodies")
+    def post_bodies() -> Any:
+        b = request.get_json(silent=True) or {}
+        return jsonify(room.set_n_agents(int(b.get("n_agents", 2))))
 
     @app.post("/api/depth")
     def post_depth() -> Any:
