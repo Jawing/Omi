@@ -1,24 +1,24 @@
-"""From-0 Recurrent Relational Core (OmiChatMind) with Plastic Sensory Gate & Exact 0-KL BPTT PPO.
+"""From-0 Recurrent Relational Core (OmiChatMind) — Pure Basis Action + Exact 0-KL BPTT PPO.
 
-Zero Predefinition:
-  - Action modes: {0: hold_silence, 1: express_outward, 2: internal_self_play}.
-  - Continuous unlabeled expressive latent z_act in R^8 (zero personality labels, zero-initialized mean!).
-  - Metabolic substrate choice over registered World Norm substrates.
-  - Plastic Beta sensory gate g_peer in (0, 1): naturally closes toward noise/contradictions and stays
-    stochastically openable so sandboxed branches can organically un-wirehead without hardcoded bandaids.
+Pure First-Principles Architecture (Zero artificial g_peer head, Zero persona labels):
+  - Native GRUCell update/reset gates learn sensory sensitivity organically; effective openness to any peer
+    is measured directly by Massey's Reverse Directed Information I(Peer -> Omi | W).
+  - Unconstrained action basis: {0: hold_silence, 1: express_outward, 2: internal_self_play}
+    + unlabeled continuous expressive vector z_act in R^8 (zero-initialized mean)
+    + optional metabolic substrate choice (masked cleanly out of PPO logp when a single substrate is active).
+  - Genuine internal mental rehearsal during internal_self_play (burns real compute, mints 0 external I_rel).
   - Exact 0-KL recurrent BPTT PPO optimizing J_t = I_rel - beta * c(a_t).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
 
 import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from torch.distributions import Beta, Categorical, Normal
+from torch.distributions import Categorical, Normal
 
 from config import ChatPhysicsConfig, RLConfig
 
@@ -37,12 +37,10 @@ class MindAction:
     mode_probs: list[float]
     z_act: np.ndarray
     substrate_idx: int
-    gate_val: float
-    gate_mean: float
     logp: float
     value: float
     ci_peer_to_omi: float
-    action_feat: torch.Tensor  # [12] = [mode_onehot(3), z_act(8), gate_val(1)]
+    action_feat: torch.Tensor  # [11] = [mode_onehot(3), z_act(8)]
 
 
 @dataclass
@@ -52,7 +50,7 @@ class _RolloutStep:
     mode: int
     z_act: torch.Tensor
     sub_idx: int
-    gate: float
+    route_substrate: bool
     logp: float
     value: float
     reward: float = 0.0
@@ -120,21 +118,12 @@ class OmiChatMind(nn.Module):
         self.hidden_dim = int(self.physics.hidden_dim)
         self.n_substrates = max(1, int(n_substrates))
         self.obs_dim = self.latent_dim + 1 + 4 + 4  # 41d
-        self.action_feat_dim = 3 + self.action_latent_dim + 1  # 12d
+        self.action_feat_dim = 3 + self.action_latent_dim  # 11d
 
         if seed is not None:
             torch.manual_seed(int(seed))
 
-        # 1. Plastic Sensory Gate g_peer ~ Beta(alpha, beta), initialized neutrally around 0.5
-        self.gate_net = nn.Sequential(
-            nn.Linear(self.hidden_dim + self.obs_dim, 32),
-            nn.SiLU(),
-            nn.Linear(32, 2),
-        )
-        nn.init.zeros_(self.gate_net[-1].weight)
-        nn.init.zeros_(self.gate_net[-1].bias)  # softplus(0)+1.31 ~ 2.0 -> symmetric Beta(2, 2) mean 0.5!
-
-        # 2. Recurrent Relational Core
+        # 1. Native Recurrent Relational Core (GRUCell's own learned gates modulate incoming signals organically!)
         self.in_proj = nn.Sequential(
             nn.Linear(self.obs_dim, self.hidden_dim),
             nn.LayerNorm(self.hidden_dim),
@@ -143,10 +132,10 @@ class OmiChatMind(nn.Module):
         self.gru = nn.GRUCell(self.hidden_dim, self.hidden_dim)
         self.h_norm = nn.LayerNorm(self.hidden_dim)
 
-        # 3. Unconstrained Emergent Action Heads (strictly neutral zero-initialized outputs!)
+        # 2. Unconstrained Emergent Action Heads (strictly neutral zero-initialized outputs!)
         self.mode_head = nn.Linear(self.hidden_dim, 3)
         self.z_mean_head = nn.Linear(self.hidden_dim, self.action_latent_dim)
-        self.z_log_std = nn.Parameter(torch.full((self.action_latent_dim,), -0.65))  # std ~ 0.52
+        self.z_log_std = nn.Parameter(torch.full((self.action_latent_dim,), -0.65))
         self.sub_head = nn.Linear(self.hidden_dim, self.n_substrates)
         self.value_head = nn.Linear(self.hidden_dim, 1)
 
@@ -156,10 +145,8 @@ class OmiChatMind(nn.Module):
 
         self.optimizer = torch.optim.Adam(self.parameters(), lr=float(self.rl.lr_policy))
 
-        # Live recurrent state & rollout buffer
         self.h: torch.Tensor = torch.zeros(self.hidden_dim, dtype=torch.float32)
         self.last_action_feat: torch.Tensor = torch.zeros(self.action_feat_dim, dtype=torch.float32)
-        self.last_gate_val: float = 0.5
         self.last_z_act: np.ndarray = np.zeros(self.action_latent_dim, dtype=np.float32)
         self.last_mode_probs: list[float] = [1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0]
         self.last_ci_peer_to_omi: float = 0.0
@@ -169,6 +156,7 @@ class OmiChatMind(nn.Module):
             "policy_loss": 0.0,
             "value_loss": 0.0,
             "entropy": 0.0,
+            "approx_kl_epoch0": 0.0,
             "approx_kl": 0.0,
             "updates": 0,
         }
@@ -176,25 +164,13 @@ class OmiChatMind(nn.Module):
     def reset_state(self) -> None:
         self.h = torch.zeros(self.hidden_dim, dtype=torch.float32)
         self.last_action_feat = torch.zeros(self.action_feat_dim, dtype=torch.float32)
-        self.last_gate_val = 0.5
         self.last_z_act = np.zeros(self.action_latent_dim, dtype=np.float32)
         self.last_mode_probs = [1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0]
         self.last_ci_peer_to_omi = 0.0
         self.buffer.clear()
 
-    def _gate_dist(self, h_prev: torch.Tensor, obs: torch.Tensor) -> Beta:
-        raw = self.gate_net(torch.cat([h_prev, obs], dim=-1))
-        # Shift softplus so zero-init yields Beta(2.0, 2.0) -> clean neutral mean 0.50
-        alpha = F.softplus(raw[..., 0]) + 1.30685
-        beta = F.softplus(raw[..., 1]) + 1.30685
-        return Beta(alpha, beta)
-
-    def _recurrence(self, obs: torch.Tensor, gate: torch.Tensor, h_prev: torch.Tensor) -> torch.Tensor:
-        # Gate smoothly modulates incoming semantic embedding (first latent_dim dims)
-        sem = obs[..., : self.latent_dim] * gate.unsqueeze(-1)
-        rest = obs[..., self.latent_dim :]
-        gated_obs = torch.cat([sem, rest], dim=-1)
-        x = self.in_proj(gated_obs)
+    def _recurrence(self, obs: torch.Tensor, h_prev: torch.Tensor) -> torch.Tensor:
+        x = self.in_proj(obs)
         if x.dim() == 1:
             h_next = self.gru(x.unsqueeze(0), h_prev.unsqueeze(0)).squeeze(0)
         else:
@@ -210,11 +186,10 @@ class OmiChatMind(nn.Module):
         return mode_logits, z_mean, z_std, sub_logits, value
 
     @staticmethod
-    def encode_action_feat(mode: int, z_act: torch.Tensor, gate_val: float) -> torch.Tensor:
+    def encode_action_feat(mode: int, z_act: torch.Tensor) -> torch.Tensor:
         onehot = torch.zeros(3, dtype=torch.float32)
         onehot[int(np.clip(mode, 0, 2))] = 1.0
-        g_t = torch.tensor([float(gate_val)], dtype=torch.float32)
-        return torch.cat([onehot, z_act.detach().float().reshape(-1), g_t], dim=0)
+        return torch.cat([onehot, z_act.detach().float().reshape(-1)], dim=0)
 
     @torch.no_grad()
     def act(
@@ -224,21 +199,14 @@ class OmiChatMind(nn.Module):
         null_sem: np.ndarray | None = None,
         deterministic: bool = False,
         force_mode: int | None = None,
+        route_substrate: bool = False,
         record_step: bool = True,
     ) -> MindAction:
-        """Observe continuous space-time signal, modulate plastic sensory gate, and sample emergent action."""
+        """Observe continuous space-time signal and sample emergent action."""
         obs = torch.as_tensor(obs_np, dtype=torch.float32).reshape(self.obs_dim)
         h_before = self.h.detach().clone()
 
-        gate_dist = self._gate_dist(h_before, obs)
-        gate_mean = float(gate_dist.mean.item())
-        if deterministic:
-            gate_t = gate_dist.mean.clamp(1e-4, 1.0 - 1e-4)
-        else:
-            gate_t = gate_dist.sample().clamp(1e-4, 1.0 - 1e-4)
-        gate_val = float(gate_t.item())
-
-        h_next = self._recurrence(obs, gate_t, h_before)
+        h_next = self._recurrence(obs, h_before)
         mode_logits, z_mean, z_std, sub_logits, value = self._heads(h_next)
 
         mode_dist = Categorical(logits=mode_logits)
@@ -255,16 +223,12 @@ class OmiChatMind(nn.Module):
         z_t = z_mean if deterministic else z_dist.sample()
         sub_t = torch.argmax(sub_logits) if deterministic else sub_dist.sample()
 
-        logp = float(
-            (
-                gate_dist.log_prob(gate_t)
-                + mode_dist.log_prob(mode_t)
-                + z_dist.log_prob(z_t).sum()
-                + sub_dist.log_prob(sub_t)
-            ).item()
-        )
+        lp_t = mode_dist.log_prob(mode_t) + z_dist.log_prob(z_t).sum()
+        if route_substrate:
+            lp_t = lp_t + sub_dist.log_prob(sub_t)
+        logp = float(lp_t.item())
 
-        # Symmetric Reverse Causal Influence I(Peer -> Omi | W): counterfactual KL vs. neutral/null peer input
+        # Symmetric Massey Reverse Causal Influence I(Peer -> Omi | W): counterfactual KL vs. neutral/silence input
         obs_null = obs.clone()
         if null_sem is not None:
             obs_null[: self.latent_dim] = torch.as_tensor(null_sem, dtype=torch.float32).reshape(self.latent_dim)
@@ -272,7 +236,7 @@ class OmiChatMind(nn.Module):
             obs_null[: self.latent_dim].zero_()
         obs_null[self.latent_dim + 1] = 0.0  # is_peer_msg = 0
         obs_null[self.latent_dim + 3] = 1.0  # is_silence_beat = 1
-        h_null = self._recurrence(obs_null, gate_t, h_before)
+        h_null = self._recurrence(obs_null, h_before)
         m_logits_0, z_mean_0, z_std_0, _, _ = self._heads(h_null)
         p_act = F.softmax(mode_logits, dim=-1).clamp(min=1e-7)
         p_null = F.softmax(m_logits_0, dim=-1).clamp(min=1e-7)
@@ -290,12 +254,10 @@ class OmiChatMind(nn.Module):
 
         mode_int = int(mode_t.item())
         sub_int = int(sub_t.item())
-        act_feat = self.encode_action_feat(mode_int, z_t, gate_val)
+        act_feat = self.encode_action_feat(mode_int, z_t)
 
-        # Advance live recurrent state
         self.h = h_next.detach()
         self.last_action_feat = act_feat
-        self.last_gate_val = gate_val
         self.last_z_act = z_t.cpu().numpy().astype(np.float32)
         self.last_mode_probs = [round(float(x), 4) for x in p_act.tolist()]
         self.last_ci_peer_to_omi = ci_rev
@@ -308,7 +270,7 @@ class OmiChatMind(nn.Module):
                     mode=mode_int,
                     z_act=z_t.detach().clone(),
                     sub_idx=sub_int,
-                    gate=gate_val,
+                    route_substrate=bool(route_substrate),
                     logp=logp,
                     value=float(value.item()),
                     reward=0.0,
@@ -322,13 +284,21 @@ class OmiChatMind(nn.Module):
             mode_probs=list(self.last_mode_probs),
             z_act=self.last_z_act.copy(),
             substrate_idx=sub_int,
-            gate_val=gate_val,
-            gate_mean=gate_mean,
             logp=logp,
             value=float(value.item()),
             ci_peer_to_omi=ci_rev,
             action_feat=act_feat,
         )
+
+    @torch.no_grad()
+    def rehearse_internal(self, imagined_obs_np: np.ndarray, *, blend: float = 0.25) -> float:
+        """Genuine internal mental rehearsal: roll a predicted continuation through GRU without minting external I_rel."""
+        obs = torch.as_tensor(imagined_obs_np, dtype=torch.float32).reshape(self.obs_dim)
+        h_sim = self._recurrence(obs, self.h)
+        # Softly blend imagined foresight into internal recurrent state (preserves real-world memory anchor)
+        self.h = self.h_norm((1.0 - blend) * self.h + blend * h_sim).detach()
+        _, _, _, _, v_sim = self._heads(self.h)
+        return float(v_sim.item())
 
     def assign_last_reward(self, j_reward: float, *, done: bool = False) -> None:
         if self.buffer:
@@ -338,39 +308,34 @@ class OmiChatMind(nn.Module):
     def _replay_logp_val_ent(
         self,
         steps: list[_RolloutStep],
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Exact recurrent BPTT replay from stored h_init[0], feeding stored gates -> exact 0-KL at epoch 0!"""
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Exact recurrent BPTT replay from stored h_init[0] -> exact 0-KL at epoch 0!"""
         h_curr = steps[0].h_init.detach()
         logps: list[torch.Tensor] = []
         vals: list[torch.Tensor] = []
         ents: list[torch.Tensor] = []
-        g_ents: list[torch.Tensor] = []
 
         for idx, st in enumerate(steps):
             if idx > 0 and steps[idx - 1].done:
                 h_curr = st.h_init.detach()
-            gate_dist = self._gate_dist(h_curr, st.obs)
-            gate_t = torch.tensor(st.gate, dtype=torch.float32).clamp(1e-4, 1.0 - 1e-4)
-            h_curr = self._recurrence(st.obs, gate_t, h_curr)
+            h_curr = self._recurrence(st.obs, h_curr)
             m_logits, z_mean, z_std, s_logits, val = self._heads(h_curr)
 
             m_dist = Categorical(logits=m_logits)
             z_dist = Normal(z_mean, z_std)
             s_dist = Categorical(logits=s_logits)
 
-            lp = (
-                gate_dist.log_prob(gate_t)
-                + m_dist.log_prob(torch.tensor(st.mode, dtype=torch.long))
-                + z_dist.log_prob(st.z_act).sum()
-                + s_dist.log_prob(torch.tensor(st.sub_idx, dtype=torch.long))
-            )
-            ent = m_dist.entropy() + 0.15 * z_dist.entropy().mean() + 0.25 * s_dist.entropy()
+            lp = m_dist.log_prob(torch.tensor(st.mode, dtype=torch.long)) + z_dist.log_prob(st.z_act).sum()
+            ent = m_dist.entropy() + 0.15 * z_dist.entropy().mean()
+            if st.route_substrate:
+                lp = lp + s_dist.log_prob(torch.tensor(st.sub_idx, dtype=torch.long))
+                ent = ent + 0.25 * s_dist.entropy()
+
             logps.append(lp)
             vals.append(val)
             ents.append(ent)
-            g_ents.append(gate_dist.entropy())
 
-        return torch.stack(logps), torch.stack(vals), torch.stack(ents), torch.stack(g_ents)
+        return torch.stack(logps), torch.stack(vals), torch.stack(ents)
 
     def update_ppo(self, *, epochs: int = 3, clear_buffer: bool = True) -> dict[str, float]:
         """Exact 0-KL Recurrent BPTT PPO update optimizing J_t = I_rel - beta * c(a_t)."""
@@ -384,7 +349,6 @@ class OmiChatMind(nn.Module):
         old_logps = torch.tensor([s.logp for s in steps], dtype=torch.float32)
         dones = [s.done for s in steps]
 
-        # Bootstrap GAE
         with torch.no_grad():
             _, _, _, _, next_v = self._heads(self.h)
             next_val = 0.0 if dones[-1] else float(next_v.item())
@@ -403,7 +367,7 @@ class OmiChatMind(nn.Module):
 
         p_loss_val, v_loss_val, ent_val, kl_epoch0, kl_last = 0.0, 0.0, 0.0, 0.0, 0.0
         for ep in range(max(1, int(epochs))):
-            new_logps, new_vals, ents, g_ents = self._replay_logp_val_ent(steps)
+            new_logps, new_vals, ents = self._replay_logp_val_ent(steps)
             log_ratio = new_logps - old_logps
             ratio = torch.exp(log_ratio.clamp(min=-10.0, max=10.0))
             approx_kl = float(((ratio - 1.0) - log_ratio).mean().item())
@@ -416,14 +380,8 @@ class OmiChatMind(nn.Module):
             p_loss = -torch.min(s1, s2).mean()
             v_loss = F.mse_loss(new_vals, returns)
             ent_bonus = ents.mean()
-            g_ent_bonus = g_ents.mean()
 
-            loss = (
-                p_loss
-                + self.rl.value_coef * v_loss
-                - self.rl.entropy_coef * ent_bonus
-                - self.rl.gate_entropy_coef * g_ent_bonus
-            )
+            loss = p_loss + self.rl.value_coef * v_loss - self.rl.entropy_coef * ent_bonus
             self.optimizer.zero_grad()
             loss.backward()
             nn.utils.clip_grad_norm_(self.parameters(), self.rl.max_grad_norm)

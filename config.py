@@ -1,6 +1,6 @@
 """Central pure-physics configuration for Omi Chat (Omi 11.0).
 
-Zero handcrafted reward tables, zero persona prompt adjectives, zero spatial game rules.
+Zero handcrafted reward tables, zero persona prompt adjectives, zero artificial gate heads.
 Everything reduces to one symmetric continuous-time Free-Energy law:
 
     J = (1 / T) * [ sum_j I(A_j ; B | W) - beta * integral c(a_t) dt ]
@@ -40,17 +40,17 @@ class SubstrateConfig:
 
 @dataclass
 class ChatPhysicsConfig:
-    """Irreducible Space x Time x Metabolism physics (no game board, no artificial rules)."""
+    """Irreducible Space x Time x Metabolism physics (zero artificial rules)."""
 
     latent_dim: int = 32               # Compact semantic vector projected from substrate hidden state
     action_latent_dim: int = 8         # Unlabeled continuous expressive vector z_act in R^8 (zero named traits!)
     hidden_dim: int = 64               # Recurrent GRU relational memory state h_t
     metabolic_beta: float = 0.18       # Physical compute/latency dissipation weight beta in J = I_rel - beta * C
     idle_cost_per_beat: float = 0.002  # Near-zero quiet presence metabolism
-    world_cadence_rate: float = 0.025  # Generic World Norm baseline arrival rate Lambda_P (~40s expected reply)
-    heartbeat_sec: float = 2.5         # Continuous-time background heartbeat (seconds)
+    world_cadence_rate: float = 0.025  # Generic World Norm baseline arrival rate Lambda_P (~40s median)
+    heartbeat_sec: float = 3.5         # Continuous-time autonomous background heartbeat (seconds)
     max_context_turns: int = 12        # Rolling window passed to World Norm substrate
-    n_sandboxes: int = 3               # Multi-version sandboxed Omi lineage (self-play & un-wireheading!)
+    n_sandboxes: int = 3               # Parallel sandboxed Omi versions (internal self-play & drift monitoring)
     log_dir: str | None = "runs/omi_chat"
 
     def to_dict(self) -> dict[str, Any]:
@@ -62,12 +62,11 @@ class RLConfig:
     """From-0 recurrent policy + unbiased fast supervised online MLE for residual Space-Time predictor Delta_psi."""
 
     lr_policy: float = 1.5e-3
-    lr_predictor: float = 5.0e-3       # Faster online MLE so residual Delta_psi warms cleanly from neutral 0
+    lr_predictor: float = 5.0e-3       # Fast unbiased online MLE so residual Delta_psi warms cleanly from neutral 0
     gamma: float = 0.96
     gae_lambda: float = 0.92
     clip_eps: float = 0.2
     entropy_coef: float = 0.018
-    gate_entropy_coef: float = 0.008
     value_coef: float = 0.5
     max_grad_norm: float = 0.5
     online_update_every: int = 4

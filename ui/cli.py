@@ -1,9 +1,12 @@
-"""Interactive Terminal Chat client for Omi Chat (continuous Space-Time & Glass-Box telemetry)."""
+"""Interactive Continuous-Time Terminal Chat client for Omi Chat."""
 
 from __future__ import annotations
 
+import threading
+import time
+
 from config import ChatPhysicsConfig, RLConfig, SubstrateConfig
-from core.channel import OmiChatRoom, format_duration
+from core.channel import OmiChatRoom
 
 
 def run_cli_chat(substrate: str = "hf_instruct") -> None:
@@ -11,50 +14,53 @@ def run_cli_chat(substrate: str = "hf_instruct") -> None:
         physics=ChatPhysicsConfig(),
         substrate_cfg=SubstrateConfig(active_substrate=substrate),
         rl_cfg=RLConfig(),
+        enable_heartbeat=True,
     )
-    print(f"Omi Chat (v11.0.0) · substrate={room.router.active_name}")
-    print("Commands: /warp 60 | /warp 3600 | /warp 259200 | /peer2 <msg> | /selfplay | /wirehead | /reset | /quit\n")
+    seen_ids: set[int] = set()
+    stop_evt = threading.Event()
 
-    while True:
-        try:
-            raw = input("You > ").strip()
-        except (EOFError, KeyboardInterrupt):
-            print("\nLeaving space quietly.")
-            break
-        if not raw:
-            continue
-        if raw in ("/quit", "/exit"):
-            break
-        if raw == "/reset":
-            room.reset()
-            print("— room reset to neutral birth (Delta_psi = 0.000) —")
-            continue
-        if raw.startswith("/warp "):
+    def _watch_spontaneous() -> None:
+        while not stop_evt.wait(0.8):
+            for msg in room.snapshot()["messages"]:
+                if msg["id"] not in seen_ids and msg["kind"] == "omi":
+                    seen_ids.add(msg["id"])
+                    print(f"\nOmi > {msg['text']}\nYou > ", end="", flush=True)
+
+    watcher = threading.Thread(target=_watch_spontaneous, daemon=True)
+    watcher.start()
+    print(f"Omi Chat (v11.0.0) · {room.router.active_name} · continuous time active")
+    print("Type freely (prefix with '/peer2 ' to speak as Peer 2, '/reset', or '/quit').\n")
+
+    try:
+        while True:
             try:
-                sec = float(raw.split(maxsplit=1)[1])
-            except ValueError:
-                print("Usage: /warp <seconds>")
+                raw = input("You > ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print("\nLeaving space quietly.")
+                break
+            if not raw:
                 continue
-            snap = room.warp_time(sec)
-            print(f"— warped +{format_duration(sec)} · S_Q={snap['live_sq']:.3f} vs S_P={snap['live_sp']:.3f} —")
-            continue
-        if raw == "/selfplay":
-            snap = room.run_sandbox_self_play(steps=3, inject_wirehead=False)
-            print(f"— sandbox lineage self-play (0 external I_rel minted): {snap['events'][-1]['text']} —")
-            continue
-        if raw == "/wirehead":
-            snap = room.run_sandbox_self_play(steps=3, inject_wirehead=True)
-            print(f"— wirehead probe: {snap['events'][-1]['text']} —")
-            continue
+            if raw in ("/quit", "/exit"):
+                break
+            if raw == "/reset":
+                room.reset()
+                seen_ids.clear()
+                print("— reset to neutral birth —")
+                continue
 
-        sender = "You"
-        text = raw
-        if raw.startswith("/peer2 "):
-            sender = "Peer 2"
-            text = raw[len("/peer2 ") :].strip()
+            sender = "You"
+            text = raw
+            if raw.startswith("/peer2 "):
+                sender = "Peer 2"
+                text = raw[len("/peer2 ") :].strip()
 
-        snap = room.send_message(sender, text)
-        last = snap["events"][-1]
-        m = snap["metrics"]
-        tag = f"[{last['kind']} · I_rel={m['i_rel']:+.3f} · J={m['j_net']:+.3f} · S_Q={m['sq_survival']:.2f} · g={m['g_peer']:.2f}]"
-        print(f"Omi {tag}\n  {last['text']}\n")
+            snap = room.send_message(sender, text)
+            for msg in snap["messages"]:
+                if msg["id"] not in seen_ids:
+                    seen_ids.add(msg["id"])
+                    if msg["kind"] == "omi":
+                        print(f"Omi > {msg['text']}")
+            time.sleep(0.05)
+    finally:
+        stop_evt.set()
+        room.stop_heartbeat()

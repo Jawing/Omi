@@ -16,13 +16,13 @@ def test_micro_substrate_echo_vs_novel_and_distill() -> None:
     ctx = [{"sender": "You", "text": "Let us explore shared silence across days."}]
     lp_ok, emb_ok, c1 = sub.world_log_prob("ok", ctx)
     lp_nov, emb_nov, c2 = sub.world_log_prob("Shared temporal continuity reveals genuine relational structure.", ctx)
-    assert lp_nov < lp_ok  # novel content carries higher World Norm surprise (-log P_world)
+    assert lp_nov < lp_ok
     assert np.isclose(np.linalg.norm(emb_ok), 1.0, atol=1e-4)
     assert np.isclose(np.linalg.norm(emb_nov), 1.0, atol=1e-4)
     assert c1.c_scalar > 0 and c2.c_scalar > 0
 
     z = np.array([0.4, -0.3, 0.2, 0.1, 0.0, 0.5, -0.2, 0.3], dtype=np.float32)
-    txt, emb, meta, cost = sub.generate(ctx, z, gate_val=0.7)
+    txt, emb, meta, cost = sub.generate(ctx, z)
     assert isinstance(txt, str) and len(txt) > 0
     assert emb.shape == (32,)
     assert meta["mode"] == "micro_latent_steered"
@@ -49,11 +49,9 @@ def test_http_substrate_strict_tier1_best_of_k_zero_system_prompt() -> None:
     txt, emb, meta, cost = sub.generate(
         ctx,
         np.zeros(8, dtype=np.float32),
-        gate_val=0.8,
         scorer_fn=lambda _t, e: float(np.dot(e, target_emb)),
     )
     assert len(captured_payloads) == 3
-    # Strict Zero-Persona Rule: NO system prompt ever injected!
     for msgs in captured_payloads:
         assert all(m["role"] != "system" for m in msgs)
     assert txt == canned[1]
@@ -70,24 +68,21 @@ def test_hf_open_substrate_real_smollm2_exact_logprob_steering_and_distill() -> 
     lp_gib, emb_gib, _ = sub.world_log_prob("xq9! z4m@ v2k# p8w% r3n^ b7t&", ctx)
 
     assert np.isfinite(lp_coh) and np.isfinite(lp_gib)
-    assert lp_coh > lp_gib  # coherent English has strictly higher exact token log-prob than random gibberish!
+    assert lp_coh > lp_gib
     assert emb_coh.shape == (32,) and np.isclose(np.linalg.norm(emb_coh), 1.0, atol=1e-4)
     assert c_eval.flops_m > 0 and c_eval.latency_ms > 0
 
-    # Verify zero persona system prompt in formatted prompt
     prompt_str = sub._format_context(ctx, add_gen_prompt=True)
-    assert "system" not in prompt_str.lower() or "<|im_start|>system" not in prompt_str.lower()
+    assert "<|im_start|>system" not in prompt_str.lower()
 
-    # Real middle-layer residual steering forward pass + generation
     z_act = np.array([0.5, -0.2, 0.3, 0.1, -0.4, 0.2, 0.0, 0.6], dtype=np.float32)
-    reply, reply_emb, meta, c_gen = sub.generate(ctx, z_act, gate_val=0.8, max_new_tokens=18)
+    reply, reply_emb, meta, c_gen = sub.generate(ctx, z_act, max_new_tokens=18)
     assert isinstance(reply, str) and len(reply) > 0
     assert reply_emb.shape == (32,)
     assert meta["mode"] == "whitebox_residual_steering"
     assert meta["steer_norm"] > 0.0
     assert c_gen.tokens_out > 0 and c_gen.flops_m > 0
 
-    # Verify plastic fast-weights steering distillation updates W_steer cleanly
     e1 = sub.distill_step(z_act, emb_coh, lr=0.05)
     e2 = sub.distill_step(z_act, emb_coh, lr=0.05)
     assert e1 > 0.0 and e2 < e1

@@ -53,7 +53,6 @@ class WorldNormSubstrate(ABC):
         context: list[dict[str, Any]],
         z_act: np.ndarray,
         *,
-        gate_val: float = 0.5,
         max_new_tokens: int = 48,
         scorer_fn: Callable[[str, np.ndarray], float] | None = None,
     ) -> tuple[str, np.ndarray, dict[str, Any], MetabolicCost]:

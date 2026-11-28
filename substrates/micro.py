@@ -87,11 +87,10 @@ class MicroStatisticalSubstrate(WorldNormSubstrate):
         context: list[dict[str, Any]],
         z_act: np.ndarray,
         *,
-        gate_val: float = 0.5,
         max_new_tokens: int = 48,
         scorer_fn: Callable[[str, np.ndarray], float] | None = None,
     ) -> tuple[str, np.ndarray, dict[str, Any], MetabolicCost]:
-        _ = (gate_val, max_new_tokens)
+        _ = max_new_tokens
         t0 = time.perf_counter()
         z = np.asarray(z_act, dtype=np.float32).reshape(-1)
         if z.size < 8:

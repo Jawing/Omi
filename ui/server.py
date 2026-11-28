@@ -1,4 +1,4 @@
-"""Flask Glass-Box API & Light-Only Soft Periwinkle Studio server for Omi Chat (Omi 11.0)."""
+"""Flask Glass-Box API & Autonomous Continuous-Time Omi Chat Studio Server."""
 
 from __future__ import annotations
 
@@ -18,12 +18,14 @@ def create_app(
     *,
     default_substrate: str = "hf_instruct",
     log_dir: str | None = "runs/omi_chat",
+    enable_heartbeat: bool = False,
 ) -> Flask:
     app = Flask(__name__, static_folder=STATIC_DIR)
     active_room = room or OmiChatRoom(
         physics=ChatPhysicsConfig(log_dir=log_dir),
         substrate_cfg=SubstrateConfig(active_substrate=default_substrate),
         rl_cfg=RLConfig(),
+        enable_heartbeat=enable_heartbeat,
     )
     app.config["OMI_ROOM"] = active_room
 
@@ -46,33 +48,7 @@ def create_app(
         text = str(body.get("text", "")).strip()
         if not text:
             return jsonify({"error": "Message text is required"}), 400
-        dt_override = body.get("dt_override")
-        force_mode = body.get("force_mode")
-        snap = active_room.send_message(
-            sender,
-            text,
-            dt_override=float(dt_override) if dt_override is not None else None,
-            force_mode=int(force_mode) if force_mode is not None else None,
-        )
-        return jsonify(snap)
-
-    @app.post("/api/tick")
-    def post_tick() -> Any:
-        body = request.get_json(silent=True) or {}
-        allow_spont = bool(body.get("allow_spontaneous_express", True))
-        force_mode = body.get("force_mode")
-        snap = active_room.tick_silence(
-            force_mode=int(force_mode) if force_mode is not None else None,
-            allow_spontaneous_express=allow_spont,
-        )
-        return jsonify(snap)
-
-    @app.post("/api/time_warp")
-    def post_time_warp() -> Any:
-        body = request.get_json(silent=True) or {}
-        seconds = float(body.get("seconds", 60.0))
-        allow_spont = bool(body.get("allow_spontaneous_express", False))
-        snap = active_room.warp_time(seconds, allow_spontaneous_express=allow_spont)
+        snap = active_room.send_message(sender, text)
         return jsonify(snap)
 
     @app.post("/api/substrate")
@@ -98,13 +74,6 @@ def create_app(
                 activate=activate,
             )
         )
-
-    @app.post("/api/self_play")
-    def post_self_play() -> Any:
-        body = request.get_json(silent=True) or {}
-        steps = int(body.get("steps", 3))
-        inject_wh = bool(body.get("inject_wirehead", False))
-        return jsonify(active_room.run_sandbox_self_play(steps=steps, inject_wirehead=inject_wh))
 
     @app.post("/api/physics")
     def post_physics() -> Any:
@@ -137,5 +106,8 @@ def run_server(
     substrate: str = "hf_instruct",
     log_dir: str | None = "runs/omi_chat",
 ) -> None:
-    app = create_app(default_substrate=substrate, log_dir=log_dir)
-    app.run(host=host, port=int(port), debug=False, threaded=True)
+    app = create_app(default_substrate=substrate, log_dir=log_dir, enable_heartbeat=True)
+    try:
+        app.run(host=host, port=int(port), debug=False, threaded=True)
+    finally:
+        app.config["OMI_ROOM"].stop_heartbeat()

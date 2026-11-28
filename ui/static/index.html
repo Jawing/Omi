@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Omi Chat — Continuous Space–Time Relational Studio</title>
+  <title>Omi Chat</title>
   <style>
-    /* Light-Only Soft Periwinkle OKLCH Palette — Zero Dark Mode */
+    /* Light-Only Soft Periwinkle Palette — Zero Dark Mode */
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
       height: 100%;
@@ -22,18 +22,18 @@
       overflow: hidden;
     }
 
-    /* Header */
+    /* Slim Top Bar */
     .topbar {
-      height: 56px;
+      height: 54px;
       flex-shrink: 0;
-      background: rgba(247, 248, 253, 0.92);
+      background: rgba(247, 248, 253, 0.94);
       backdrop-filter: blur(10px);
       border-bottom: 1px solid #D4DAF0;
       display: flex;
       align-items: center;
       justify-content: space-between;
       padding: 0 20px;
-      gap: 14px;
+      gap: 12px;
       z-index: 20;
     }
     .brand {
@@ -43,24 +43,25 @@
       min-width: 0;
     }
     .presence-orb {
-      width: 13px;
-      height: 13px;
+      width: 12px;
+      height: 12px;
       border-radius: 50%;
       background: #7D8AE0;
       box-shadow: 0 0 0 4px rgba(125, 138, 224, 0.22);
-      transition: transform 0.6s ease, box-shadow 0.6s ease, background-color 0.5s ease;
-      animation: breathe 4.2s ease-in-out infinite;
+      transition: background-color 0.5s ease;
+      animation: breathe 4.4s ease-in-out infinite;
       flex-shrink: 0;
     }
     @keyframes breathe {
       0%, 100% { transform: scale(1); box-shadow: 0 0 0 4px rgba(125, 138, 224, 0.20); }
-      50% { transform: scale(1.14); box-shadow: 0 0 0 8px rgba(125, 138, 224, 0.08); }
+      50% { transform: scale(1.16); box-shadow: 0 0 0 8px rgba(125, 138, 224, 0.07); }
     }
     .brand-title {
       font-size: 15px;
       font-weight: 600;
       letter-spacing: -0.015em;
       color: #2C3149;
+      line-height: 1.2;
     }
     .brand-sub {
       font-size: 12px;
@@ -68,12 +69,13 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      font-variant-numeric: tabular-nums;
     }
 
     .topbar-controls {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 7px;
       flex-shrink: 0;
     }
     select, button, input {
@@ -85,24 +87,26 @@
       background: #FFFFFF;
       border: 1px solid #D4DAF0;
       border-radius: 9px;
-      padding: 6px 10px;
+      padding: 5px 9px;
       cursor: pointer;
       outline: none;
+      max-width: 195px;
       transition: border-color 0.2s;
     }
-    .ctrl-select:focus, .ctrl-select:hover { border-color: #7D8AE0; }
+    .ctrl-select:hover, .ctrl-select:focus { border-color: #7D8AE0; }
     .btn {
       background: #FFFFFF;
       border: 1px solid #D4DAF0;
       border-radius: 9px;
-      padding: 6px 11px;
+      padding: 5px 10px;
       cursor: pointer;
       font-weight: 500;
       color: #2C3149;
       transition: background 0.18s, border-color 0.18s, color 0.18s;
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
+      white-space: nowrap;
     }
     .btn:hover { background: #F1F3FC; border-color: #7D8AE0; }
     .btn-primary {
@@ -126,7 +130,7 @@
       overflow: hidden;
     }
 
-    /* Chat Column */
+    /* Pure Conversation Column */
     .chat-pane {
       flex: 1;
       min-width: 0;
@@ -138,82 +142,37 @@
     .stream {
       flex: 1;
       width: 100%;
-      max-width: 760px;
+      max-width: 720px;
       overflow-y: auto;
-      padding: 24px 20px 18px;
+      padding: 28px 20px 18px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 14px;
       scroll-behavior: smooth;
     }
 
-    .welcome-card {
-      background: #F7F8FD;
-      border: 1px solid #D4DAF0;
-      border-radius: 16px;
-      padding: 22px 24px;
-      margin: 12px 0;
-    }
-    .welcome-card h2 {
-      font-size: 16px;
-      font-weight: 600;
-      color: #2C3149;
-      margin-bottom: 6px;
-    }
-    .welcome-card p {
-      font-size: 13.5px;
-      color: #5C6488;
-      margin-bottom: 12px;
-    }
-    .formula-pill {
-      display: inline-block;
-      background: #FFFFFF;
-      border: 1px solid #D4DAF0;
-      border-radius: 10px;
-      padding: 7px 12px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 12px;
-      color: #4854A8;
-    }
-    .starter-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 7px;
-      margin-top: 14px;
-    }
-    .chip-btn {
-      background: #FFFFFF;
-      border: 1px solid #D4DAF0;
-      border-radius: 999px;
-      padding: 5px 11px;
-      font-size: 12px;
-      color: #4854A8;
-      cursor: pointer;
-      transition: all 0.16s;
-    }
-    .chip-btn:hover { background: #ECEFFD; border-color: #7D8AE0; }
-
-    /* Silence Divider */
-    .silence-divider {
+    /* Subtle Hairline Time Divider (shown only after genuine pauses >= 60s) */
+    .time-divider {
       display: flex;
       align-items: center;
       gap: 12px;
-      margin: 4px 0;
-      color: #7A82A6;
-      font-size: 12px;
+      margin: 6px 0;
+      color: #848CAF;
+      font-size: 11.5px;
+      font-variant-numeric: tabular-nums;
     }
-    .silence-divider::before, .silence-divider::after {
+    .time-divider::before, .time-divider::after {
       content: "";
       flex: 1;
       height: 1px;
-      background: #D4DAF0;
+      background: #D8DEF2;
     }
 
-    /* Message Bubbles */
+    /* Clean Message Bubbles (zero stats underneath!) */
     .msg-row {
       display: flex;
       flex-direction: column;
-      max-width: 82%;
+      max-width: 80%;
     }
     .msg-row.peer-you { align-self: flex-end; align-items: flex-end; }
     .msg-row.peer-2 { align-self: flex-end; align-items: flex-end; }
@@ -221,11 +180,11 @@
 
     .msg-meta {
       font-size: 11.5px;
-      color: #6E769A;
-      margin-bottom: 3px;
+      color: #7981A4;
+      margin-bottom: 4px;
       display: flex;
       align-items: center;
-      gap: 7px;
+      gap: 6px;
       padding: 0 4px;
     }
     .dot-you { width: 7px; height: 7px; border-radius: 50%; background: #D6A44A; display: inline-block; }
@@ -233,9 +192,9 @@
     .dot-omi { width: 7px; height: 7px; border-radius: 50%; background: #7D8AE0; display: inline-block; }
 
     .bubble {
-      padding: 11px 15px;
-      border-radius: 15px;
-      font-size: 14px;
+      padding: 11px 16px;
+      border-radius: 16px;
+      font-size: 14.5px;
       line-height: 1.55;
       white-space: pre-wrap;
       word-break: break-word;
@@ -260,49 +219,19 @@
       box-shadow: 0 1px 2px rgba(44, 49, 73, 0.03);
     }
 
-    .msg-foot {
-      font-size: 11px;
-      color: #7981A4;
-      margin-top: 4px;
-      padding: 0 4px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    }
-
-    /* Quiet Presence & Self-Play Subtle Pills */
-    .quiet-pill {
-      align-self: flex-start;
-      background: rgba(247, 248, 253, 0.85);
-      border: 1px dashed #CBD2EC;
-      border-radius: 12px;
-      padding: 7px 12px;
-      font-size: 12px;
-      color: #5F688E;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      max-width: 90%;
-    }
-    .quiet-pill.self-play {
-      border-color: #C2DFD7;
-      background: rgba(236, 246, 243, 0.72);
-      color: #3D6B60;
-    }
-
-    /* Composer Area */
+    /* Minimal Composer (Zero puppet buttons!) */
     .composer-wrap {
       width: 100%;
-      max-width: 760px;
-      padding: 8px 20px 18px;
+      max-width: 720px;
+      padding: 8px 20px 20px;
       flex-shrink: 0;
     }
     .composer-card {
       background: #F7F8FD;
       border: 1px solid #D4DAF0;
       border-radius: 16px;
-      padding: 10px 12px;
-      box-shadow: 0 4px 18px rgba(44, 49, 73, 0.04);
-    }
-    .composer-top {
+      padding: 8px 10px;
+      box-shadow: 0 4px 16px rgba(44, 49, 73, 0.04);
       display: flex;
       align-items: center;
       gap: 8px;
@@ -330,6 +259,7 @@
 
     .composer-input {
       flex: 1;
+      min-width: 0;
       border: none;
       background: transparent;
       outline: none;
@@ -339,51 +269,17 @@
     }
     .composer-input::placeholder { color: #8D95B5; }
 
-    .composer-ribbon {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-top: 8px;
-      padding-top: 8px;
-      border-top: 1px solid #E3E7F5;
-    }
-    .ribbon-group {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      flex-wrap: wrap;
-    }
-    .ribbon-label {
-      font-size: 11px;
-      color: #7981A4;
-      margin-right: 2px;
-    }
-    .mini-btn {
-      background: #FFFFFF;
-      border: 1px solid #D4DAF0;
-      border-radius: 7px;
-      padding: 3px 8px;
-      font-size: 11.5px;
-      color: #495276;
-      cursor: pointer;
-      transition: all 0.15s;
-    }
-    .mini-btn:hover { background: #ECEFFD; border-color: #7D8AE0; color: #36418F; }
-    .mini-btn.rose:hover { background: #FCEFF2; border-color: #D67A8C; color: #9F3D52; }
-
-    /* Collapsible Glass-Box Inspector Drawer */
+    /* Collapsible Glass-Box Inspector (Collapsed by default!) */
     .inspector {
-      width: 390px;
+      width: 372px;
       flex-shrink: 0;
       background: #F7F8FD;
       border-left: 1px solid #D4DAF0;
       overflow-y: auto;
-      padding: 16px;
+      padding: 15px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 13px;
       transition: width 0.22s ease, padding 0.22s ease, opacity 0.2s ease;
     }
     .inspector.collapsed {
@@ -397,16 +293,16 @@
       background: #FFFFFF;
       border: 1px solid #D4DAF0;
       border-radius: 12px;
-      padding: 12px 13px;
+      padding: 11px 12px;
     }
     .ins-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 9px;
+      margin-bottom: 8px;
     }
     .ins-title {
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 600;
       letter-spacing: 0.02em;
       text-transform: uppercase;
@@ -424,17 +320,17 @@
     .kpi-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
+      gap: 7px;
     }
     .kpi {
       background: #F7F8FD;
       border: 1px solid #E2E6F5;
       border-radius: 9px;
-      padding: 7px 8px;
+      padding: 6px 8px;
     }
     .kpi-lbl { font-size: 10.5px; color: #6E769A; }
     .kpi-val {
-      font-size: 14px;
+      font-size: 13.5px;
       font-weight: 600;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       color: #2C3149;
@@ -446,7 +342,7 @@
 
     canvas.chart {
       width: 100%;
-      height: 116px;
+      height: 112px;
       display: block;
       background: #F7F8FD;
       border: 1px solid #E3E7F5;
@@ -461,7 +357,6 @@
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
 
-    /* Meters & Latent Bars */
     .meter-row {
       display: flex;
       align-items: center;
@@ -484,15 +379,13 @@
       transition: width 0.25s ease;
     }
     .meter-fill.gold { background: #D6A44A; }
-    .meter-fill.sage { background: #6EA89A; }
-    .meter-fill.rose { background: #D67A8C; }
 
     .z-bars {
       display: grid;
       grid-template-columns: repeat(8, 1fr);
       gap: 5px;
       align-items: end;
-      height: 54px;
+      height: 52px;
       padding: 6px 4px 2px;
       background: #F7F8FD;
       border: 1px solid #E3E7F5;
@@ -503,18 +396,11 @@
       flex-direction: column;
       align-items: center;
       height: 100%;
-      justify-content: center;
-      position: relative;
+      justify-content: flex-end;
     }
-    .z-bar {
-      width: 100%;
-      border-radius: 3px;
-      min-height: 3px;
-      transition: height 0.25s ease;
-    }
+    .z-bar { width: 100%; border-radius: 3px; min-height: 3px; transition: height 0.25s ease; }
     .z-idx { font-size: 9.5px; color: #7981A4; margin-top: 3px; font-family: monospace; }
 
-    /* Lineage & MARL */
     .branch-row {
       display: flex;
       align-items: center;
@@ -534,10 +420,8 @@
     }
     .st-coherent { background: #E7F4F0; color: #2F6E5F; }
     .st-neutral { background: #ECEFFD; color: #4A56A6; }
-    .st-wirehead_drift { background: #FCEBF0; color: #A63B51; }
-    .st-recovering { background: #FBF3E2; color: #8C6219; }
+    .st-drifting { background: #FCEBF0; color: #A63B51; }
 
-    /* Slider */
     .slider-row {
       display: flex;
       align-items: center;
@@ -545,10 +429,7 @@
       margin-top: 8px;
       font-size: 12px;
     }
-    .slider-row input[type="range"] {
-      flex: 1;
-      accent-color: #7D8AE0;
-    }
+    .slider-row input[type="range"] { flex: 1; accent-color: #7D8AE0; }
 
     /* API Modal */
     .modal-backdrop {
@@ -567,7 +448,7 @@
       border: 1px solid #D4DAF0;
       border-radius: 16px;
       padding: 20px;
-      width: 420px;
+      width: 410px;
       max-width: 92vw;
       box-shadow: 0 18px 42px rgba(44, 49, 73, 0.14);
     }
@@ -585,7 +466,7 @@
     }
     .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 
-    @media (max-width: 920px) {
+    @media (max-width: 960px) {
       .inspector { position: absolute; right: 0; top: 0; bottom: 0; z-index: 30; box-shadow: -8px 0 24px rgba(44,49,73,0.08); }
     }
   </style>
@@ -593,77 +474,45 @@
 <body>
   <header class="topbar">
     <div class="brand">
-      <div id="presenceOrb" class="presence-orb" title="Continuous-time silence continuity S_Q(t)"></div>
+      <div id="presenceOrb" class="presence-orb" title="Continuous-time presence"></div>
       <div>
         <div class="brand-title">Omi Chat</div>
-        <div id="presenceSub" class="brand-sub">Neutral birth · Δ_ψ = 0.000 · Continuous Space–Time</div>
+        <div id="presenceSub" class="brand-sub">0s</div>
       </div>
     </div>
 
     <div class="topbar-controls">
-      <select id="substrateSelect" class="ctrl-select" title="World Norm Substrate (Zero Persona Prompts)">
-        <option value="hf_instruct">SmolLM2-135M Instruct (Open)</option>
-        <option value="hf_base">SmolLM2-135M Base (Raw)</option>
-        <option value="micro">Micro Bigram (Instant)</option>
-        <option value="ollama">Ollama Local (HTTP)</option>
-        <option value="auto">Auto Metabolic Router</option>
+      <select id="substrateSelect" class="ctrl-select" title="World Norm Substrate">
+        <option value="hf_instruct">SmolLM2-135M Instruct</option>
+        <option value="hf_base">SmolLM2-135M Base</option>
+        <option value="ollama">Ollama Local</option>
+        <option value="micro">Micro (Test)</option>
+        <option value="auto">Auto Route</option>
       </select>
-      <button id="btnApi" class="btn" title="Connect OpenAI / Gemini / Anthropic / Custom HTTP World Norm">API…</button>
-      <button id="btnInspector" class="btn btn-active" title="Toggle Glass-Box Inspector (Shortcut: I)">≡ Glass Box</button>
-      <button id="btnReset" class="btn" title="Reset to unbiased Turn-0 birth (Δ_ψ = 0)">Reset</button>
+      <button id="btnApi" class="btn" type="button" title="Attach OpenAI / Gemini / Anthropic / Ollama World Norm">API</button>
+      <button id="btnInspector" class="btn" type="button" title="Glass Box Inspector (I)">≡</button>
+      <button id="btnReset" class="btn" type="button" title="Reset to neutral birth">Reset</button>
     </div>
   </header>
 
   <main class="workspace">
     <section class="chat-pane">
-      <div id="stream" class="stream">
-        <div id="welcomeCard" class="welcome-card">
-          <h2>A shared space in continuous time</h2>
-          <p>
-            Omi Chat begins unbiased at zero (<strong>Δ<sub>ψ</sub> = 0</strong>) with zero persona scripts.
-            At every moment, Omi freely chooses between <strong>holding silence</strong>, <strong>expressing outward</strong>,
-            or <strong>internal self-play</strong> under one symmetric Space–Time Free-Energy law:
-          </p>
-          <div class="formula-pill">J = (1/T) · [ Σ I(Aⱼ ; B | W) − β ∫ c(aₜ) dt ]</div>
-          <div class="starter-row">
-            <button class="chip-btn" data-prompt="Hey Omi — let's take our time and see what unfolds between us.">Start calmly</button>
-            <button class="chip-btn" data-prompt="I need some space to think. I'll be back in 3 days.">Express 3-day pause</button>
-            <button class="chip-btn" data-prompt="I am back after three days — thanks for holding space.">Return after pause</button>
-            <button class="chip-btn" data-prompt="q9x! z4m@ v2k# p8w% r3n^">Send pure noise</button>
-          </div>
-        </div>
-      </div>
+      <div id="stream" class="stream"></div>
 
       <div class="composer-wrap">
         <div class="composer-card">
-          <div class="composer-top">
-            <div class="speaker-toggle" title="Switch active human peer for Multi-User MARL">
-              <button id="spkYou" class="spk-btn active-you" type="button">You</button>
-              <button id="spkPeer2" class="spk-btn" type="button">Peer 2</button>
-            </div>
-            <input id="msgInput" class="composer-input" type="text" placeholder="Write to Omi — or let silence stretch…" autocomplete="off" />
-            <button id="btnSend" class="btn btn-primary" type="button">Send</button>
+          <div class="speaker-toggle" title="Switch active speaker">
+            <button id="spkYou" class="spk-btn active-you" type="button">You</button>
+            <button id="spkPeer2" class="spk-btn" type="button">Peer 2</button>
           </div>
-          <div class="composer-ribbon">
-            <div class="ribbon-group">
-              <span class="ribbon-label">Time-Warp:</span>
-              <button class="mini-btn" data-warp="60">+1m</button>
-              <button class="mini-btn" data-warp="3600">+1h</button>
-              <button class="mini-btn" data-warp="259200">+3d</button>
-              <button id="btnTick" class="mini-btn" title="Advance one continuous-time silence beat">Silence Beat</button>
-            </div>
-            <div class="ribbon-group">
-              <span class="ribbon-label">Lineage:</span>
-              <button id="btnSelfPlay" class="mini-btn" title="Run sandboxed sibling self-play (0 external I_rel minted)">Self-Play</button>
-              <button id="btnWirehead" class="mini-btn rose" title="Induce self-loop drift in sandboxed Omi-2 to watch I_ext → 0 & recovery">Wirehead Probe</button>
-            </div>
-          </div>
+          <input id="msgInput" class="composer-input" type="text" placeholder="Message Omi…" autocomplete="off" />
+          <button id="btnSend" class="btn btn-primary" type="button">Send</button>
         </div>
       </div>
     </section>
 
-    <aside id="inspector" class="inspector">
-      <!-- Unified Free Energy -->
+    <!-- Collapsed by default: pure read-only microscope -->
+    <aside id="inspector" class="inspector collapsed">
       <div class="ins-card">
         <div class="ins-head">
           <span class="ins-title">Space–Time Free Energy</span>
@@ -673,19 +522,18 @@
           <div class="kpi"><div class="kpi-lbl">I_space</div><div id="valISpace" class="kpi-val peri">0.000</div></div>
           <div class="kpi"><div class="kpi-lbl">I_time</div><div id="valITime" class="kpi-val sage">0.000</div></div>
           <div class="kpi"><div class="kpi-lbl">I_rel</div><div id="valIRel" class="kpi-val peri">0.000</div></div>
-          <div class="kpi"><div class="kpi-lbl">c(aₜ) burn</div><div id="valCost" class="kpi-val rose">0.000</div></div>
+          <div class="kpi"><div class="kpi-lbl">c(aₜ)</div><div id="valCost" class="kpi-val rose">0.000</div></div>
           <div class="kpi"><div class="kpi-lbl">J_net</div><div id="valJNet" class="kpi-val sage">0.000</div></div>
-          <div class="kpi"><div class="kpi-lbl">S_Q(t) now</div><div id="valSQ" class="kpi-val gold">1.000</div></div>
+          <div class="kpi"><div class="kpi-lbl">S_Q(t)</div><div id="valSQ" class="kpi-val gold">1.000</div></div>
         </div>
       </div>
 
-      <!-- Silence Continuity Analytical Curve -->
       <div class="ins-card">
         <div class="ins-head">
-          <span class="ins-title">Silence Continuity S_Q(t) vs S_P(t)</span>
+          <span class="ins-title">Silence Continuity S_Q(t)</span>
           <span id="badgeWait" class="ins-badge">E[Δt] 40s</span>
         </div>
-        <canvas id="survivalCanvas" class="chart" width="340" height="116"></canvas>
+        <canvas id="survivalCanvas" class="chart" width="332" height="112"></canvas>
         <div class="chart-legend">
           <span style="color:#5463C7;">— Omi S_Q(t)</span>
           <span style="color:#8D95B5;">-- World S_P(t)</span>
@@ -693,13 +541,12 @@
         </div>
       </div>
 
-      <!-- Relational Trajectory -->
       <div class="ins-card">
         <div class="ins-head">
-          <span class="ins-title">Space–Time Trajectory</span>
+          <span class="ins-title">Relational Trajectory</span>
           <span id="badgeMeanJ" class="ins-badge">mean J 0.000</span>
         </div>
-        <canvas id="trajCanvas" class="chart" width="340" height="116"></canvas>
+        <canvas id="trajCanvas" class="chart" width="332" height="112"></canvas>
         <div class="chart-legend">
           <span style="color:#5463C7;">— I_rel</span>
           <span style="color:#3A7D6D;">— J_net</span>
@@ -707,10 +554,9 @@
         </div>
       </div>
 
-      <!-- Bidirectional Symmetry & Plastic Gate -->
       <div class="ins-card">
         <div class="ins-head">
-          <span class="ins-title">Massey Symmetry & Plastic Gate</span>
+          <span class="ins-title">Massey Symmetry & Policy</span>
           <span id="badgeMode" class="ins-badge">hold_silence</span>
         </div>
         <div class="meter-row">
@@ -723,11 +569,6 @@
           <div class="meter-track"><div id="barCiRev" class="meter-fill gold" style="width:0%"></div></div>
           <span id="valCiRev" style="width:42px;text-align:right;font-family:monospace;">0.00</span>
         </div>
-        <div class="meter-row">
-          <span style="width:94px;">Gate g_peer</span>
-          <div class="meter-track"><div id="barGate" class="meter-fill sage" style="width:50%"></div></div>
-          <span id="valGate" style="width:42px;text-align:right;font-family:monospace;">0.50</span>
-        </div>
         <div style="font-size:11px;color:#6E769A;margin-top:6px;display:flex;justify-content:space-between;font-family:monospace;">
           <span id="probSil">Sil 33%</span>
           <span id="probExp">Exp 33%</span>
@@ -735,50 +576,46 @@
         </div>
       </div>
 
-      <!-- Unlabeled Latent z_act -->
       <div class="ins-card">
         <div class="ins-head">
           <span class="ins-title">Unlabeled Latent z_act ∈ ℝ⁸</span>
-          <span class="ins-badge">zero persona</span>
+          <span class="ins-badge">steering</span>
         </div>
         <div id="zBars" class="z-bars"></div>
       </div>
 
-      <!-- Real Physical Metabolism -->
       <div class="ins-card">
         <div class="ins-head">
-          <span class="ins-title">Physical Metabolism & Distillation</span>
+          <span class="ins-title">Physical Metabolism</span>
           <span id="badgeDistill" class="ins-badge">distill 0</span>
         </div>
-        <div id="metaReadout" style="font-size:12px;color:#5C6488;font-family:monospace;">
-          substrate: hf_instruct · 0 ms · 0 tok
+        <div id="metaReadout" style="font-size:11.5px;color:#5C6488;font-family:monospace;">
+          0 ms · 0 tok
         </div>
         <div class="slider-row">
-          <label for="betaSlider">β weight</label>
+          <label for="betaSlider">β</label>
           <input id="betaSlider" type="range" min="0" max="1" step="0.02" value="0.18" />
           <span id="betaVal" style="width:36px;text-align:right;font-family:monospace;">0.18</span>
         </div>
       </div>
 
-      <!-- Multi-Version Sandboxed Lineage & Multi-User MARL -->
       <div class="ins-card">
         <div class="ins-head">
-          <span class="ins-title">Sandboxed Lineage & MARL</span>
+          <span class="ins-title">Parallel Branches & MARL</span>
           <span id="badgeMarl" class="ins-badge">0 peers</span>
         </div>
         <div id="branchList"></div>
         <div id="marlSummary" style="font-size:11.5px;color:#5C6488;margin-top:6px;font-family:monospace;">
-          echo risk: 0.00 · cross-peer align: 0.00
+          peers: none · H_world: 0.00
         </div>
       </div>
     </aside>
   </main>
 
-  <!-- Pluggable HTTP API Modal -->
   <div id="apiModal" class="modal-backdrop">
     <div class="modal">
-      <h3>Attach World Norm API Substrate</h3>
-      <p>Strict Tier-1 honesty: zero persona prompt adjectives. Unlabeled z_act maps to sampling entropy & Best-of-K selection.</p>
+      <h3>Connect World Norm Substrate</h3>
+      <p>Zero persona system prompts. Omi's continuous Space–Time policy steers sampling & selection organically.</p>
       <div class="field">
         <label>Provider</label>
         <select id="apiProvider">
@@ -790,19 +627,19 @@
       </div>
       <div class="field">
         <label>Model ID</label>
-        <input id="apiModel" type="text" placeholder="e.g. gpt-4o-mini, gemini-2.0-flash, qwen2.5:3b" />
+        <input id="apiModel" type="text" placeholder="gpt-4o-mini, gemini-2.0-flash, qwen2.5:3b" />
       </div>
       <div class="field">
         <label>Base URL (optional)</label>
-        <input id="apiUrl" type="text" placeholder="Leave blank for official endpoint" />
+        <input id="apiUrl" type="text" placeholder="Leave blank for default endpoint" />
       </div>
       <div class="field">
-        <label>API Key (held in memory only)</label>
+        <label>API Key (in memory only)</label>
         <input id="apiKey" type="password" placeholder="sk-... or key" />
       </div>
       <div class="modal-actions">
         <button id="btnApiCancel" class="btn" type="button">Cancel</button>
-        <button id="btnApiSave" class="btn btn-primary" type="button">Connect Substrate</button>
+        <button id="btnApiSave" class="btn btn-primary" type="button">Connect</button>
       </div>
     </div>
   </div>
@@ -811,18 +648,33 @@
     const state = {
       sender: "You",
       busy: false,
-      lastEventCount: 0,
       snap: null,
+      lastSnapAt: performance.now(),
     };
-
     const $ = (id) => document.getElementById(id);
 
     function fmtDur(sec) {
       const s = Math.max(0, Number(sec) || 0);
-      if (s < 60) return `${s.toFixed(0)}s`;
+      if (s < 60) return `${Math.floor(s)}s`;
       if (s < 3600) return `${(s / 60).toFixed(1)}m`;
       if (s < 86400) return `${(s / 3600).toFixed(1)}h`;
       return `${(s / 86400).toFixed(1)}d`;
+    }
+
+    function erfc(x) {
+      const z = Math.abs(x);
+      const t = 1.0 / (1.0 + 0.5 * z);
+      const r = t * Math.exp(
+        -z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 +
+        t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 +
+        t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277))))))))
+      );
+      return x >= 0 ? r : 2.0 - r;
+    }
+
+    function survivalAt(tSec, mu, sig) {
+      const z = (Math.log(Math.max(1e-3, tSec)) - mu) / (Math.SQRT2 * Math.max(1e-3, sig));
+      return Math.min(1 - 1e-7, Math.max(1e-7, 0.5 * erfc(z)));
     }
 
     async function api(path, method = "GET", body = null) {
@@ -836,6 +688,12 @@
       return await res.json();
     }
 
+    function liveElapsedSec() {
+      if (!state.snap) return 0;
+      const dtLocal = Math.max(0, (performance.now() - state.lastSnapAt) / 1000);
+      return (Number(state.snap.silence_elapsed_sec) || 0) + dtLocal;
+    }
+
     function drawSurvivalChart(snap) {
       const canvas = $("survivalCanvas");
       const ctx = canvas.getContext("2d");
@@ -844,7 +702,6 @@
       const padL = 28, padR = 10, padT = 10, padB = 20;
       const pw = W - padL - padR, ph = H - padT - padB;
 
-      // Grid lines
       ctx.strokeStyle = "#E1E6F4";
       ctx.lineWidth = 1;
       [0, 0.5, 1].forEach((v) => {
@@ -854,11 +711,10 @@
 
       const curve = snap.survival_curve || [];
       if (curve.length < 2) return;
-      const minLog = 0.0, maxLog = Math.log10(604800);
-      const xOf = (lg) => padL + ((Math.max(minLog, Math.min(maxLog, lg)) - minLog) / (maxLog - minLog)) * pw;
+      const maxLog = Math.log10(604800);
+      const xOf = (lg) => padL + (Math.max(0, Math.min(maxLog, lg)) / maxLog) * pw;
       const yOf = (v) => padT + (1 - Math.max(0, Math.min(1, v))) * ph;
 
-      // World Norm S_P(t) dashed
       ctx.save();
       ctx.setLineDash([4, 3]);
       ctx.strokeStyle = "#9BA3C2";
@@ -871,7 +727,6 @@
       ctx.stroke();
       ctx.restore();
 
-      // Omi S_Q(t) solid + soft fill
       ctx.beginPath();
       curve.forEach((pt, i) => {
         const x = xOf(pt.log_t), y = yOf(pt.sq);
@@ -887,17 +742,17 @@
       ctx.fillStyle = "rgba(125, 138, 224, 0.14)";
       ctx.fill();
 
-      // Live elapsed silence marker (Honey Gold)
-      const tNow = Math.max(1.0, snap.silence_elapsed_sec || 1.0);
+      const m = snap.metrics || {};
+      const tNow = Math.max(1.0, liveElapsedSec());
+      const sqNow = survivalAt(tNow, Number(m.mu_tau ?? 3.6889), Number(m.sigma_tau ?? 2.2));
       const xNow = xOf(Math.log10(tNow));
-      const yNow = yOf(snap.live_sq ?? 1.0);
+      const yNow = yOf(sqNow);
       ctx.strokeStyle = "#D6A44A";
       ctx.lineWidth = 1.4;
       ctx.beginPath(); ctx.moveTo(xNow, padT); ctx.lineTo(xNow, padT + ph); ctx.stroke();
       ctx.fillStyle = "#D6A44A";
       ctx.beginPath(); ctx.arc(xNow, yNow, 3.5, 0, Math.PI * 2); ctx.fill();
 
-      // Axis ticks
       ctx.fillStyle = "#7981A4";
       ctx.font = "10px monospace";
       [["1s", 0], ["1m", 1.78], ["1h", 3.56], ["1d", 4.94], ["7d", 5.78]].forEach(([lbl, lg]) => {
@@ -905,6 +760,7 @@
       });
       ctx.fillText("1.0", 4, padT + 6);
       ctx.fillText("0.0", 4, padT + ph + 3);
+      return sqNow;
     }
 
     function drawTrajChart(snap) {
@@ -916,7 +772,6 @@
       const pw = W - padL - padR, ph = H - padT - padB;
       const tel = snap.telemetry || [];
 
-      // Zero line
       const yMin = -1.5, yMax = 2.5;
       const yOf = (v) => padT + (1 - (Math.max(yMin, Math.min(yMax, v)) - yMin) / (yMax - yMin)) * ph;
       ctx.strokeStyle = "#D4DAF0";
@@ -929,14 +784,8 @@
       ctx.fillText("0", 12, yOf(0) + 3);
       ctx.fillText("-1", 6, padT + ph);
 
-      if (tel.length < 2) {
-        ctx.fillStyle = "#8C94B4";
-        ctx.font = "11px sans-serif";
-        ctx.fillText("Awaiting live turns…", padL + 74, H / 2);
-        return;
-      }
+      if (tel.length < 2) return;
       const xOf = (i) => padL + (i / Math.max(1, tel.length - 1)) * pw;
-
       const drawSeries = (key, color, width = 1.8) => {
         ctx.strokeStyle = color;
         ctx.lineWidth = width;
@@ -961,9 +810,8 @@
         const bar = document.createElement("div");
         bar.className = "z-bar";
         const mag = Math.min(1, Math.abs(Number(v) || 0) / 1.8);
-        bar.style.height = `${Math.max(4, Math.round(mag * 32))}px`;
+        bar.style.height = `${Math.max(4, Math.round(mag * 30))}px`;
         bar.style.background = v >= 0 ? "#7D8AE0" : "#D6A44A";
-        bar.title = `z_${idx} = ${Number(v).toFixed(3)}`;
         const lbl = document.createElement("div");
         lbl.className = "z-idx";
         lbl.textContent = `z${idx}`;
@@ -973,55 +821,24 @@
       });
     }
 
-    function renderEvents(events) {
+    function renderMessages(messages) {
       const stream = $("stream");
-      const welcome = $("welcomeCard");
-      if (events && events.length > 0 && welcome) {
-        welcome.style.display = "none";
-      } else if ((!events || events.length === 0) && welcome) {
-        welcome.style.display = "block";
-      }
-      // Rebuild cleanly when event count or latest ID changes
-      const sig = events.map((e) => `${e.id}:${e.kind}`).join(",");
+      const sig = (messages || []).map((m) => m.id).join(",");
       if (stream.dataset.sig === sig) return;
       stream.dataset.sig = sig;
+      stream.innerHTML = "";
 
-      // Remove old rendered nodes (keep welcomeCard)
-      Array.from(stream.children).forEach((ch) => {
-        if (ch.id !== "welcomeCard") ch.remove();
-      });
-
-      events.forEach((ev) => {
-        if (ev.kind === "time_warp") {
+      (messages || []).forEach((msg, idx) => {
+        if (idx > 0 && msg.dt_prev >= 60) {
           const div = document.createElement("div");
-          div.className = "silence-divider";
-          div.textContent = `${ev.text}`;
-          stream.appendChild(div);
-          return;
-        }
-        if (ev.kind === "peer" && ev.dt_prev >= 45) {
-          const div = document.createElement("div");
-          div.className = "silence-divider";
-          div.textContent = `${ev.dt_label} of shared silence · S_Q ${(ev.metrics?.sq_survival ?? 1).toFixed(2)}`;
+          div.className = "time-divider";
+          div.textContent = msg.dt_label;
           stream.appendChild(div);
         }
-        if (ev.kind === "silence" || ev.kind === "self_play") {
-          const pill = document.createElement("div");
-          pill.className = `quiet-pill ${ev.kind === "self_play" ? "self-play" : ""}`;
-          const m = ev.metrics || {};
-          const dot = document.createElement("span");
-          dot.className = ev.kind === "self_play" ? "dot-p2" : "dot-omi";
-          const txt = document.createElement("span");
-          txt.textContent = `${ev.text} · c=${(m.c_burn ?? 0).toFixed(3)} · J=${(m.j_net ?? 0).toFixed(3)}`;
-          pill.appendChild(dot);
-          pill.appendChild(txt);
-          stream.appendChild(pill);
-          return;
-        }
 
+        const isOmi = msg.kind === "omi";
+        const isPeer2 = !isOmi && msg.sender.toLowerCase() !== "you";
         const row = document.createElement("div");
-        const isOmi = ev.kind === "omi";
-        const isPeer2 = !isOmi && ev.sender.toLowerCase() !== "you";
         row.className = `msg-row ${isOmi ? "omi" : (isPeer2 ? "peer-2" : "peer-you")}`;
 
         const meta = document.createElement("div");
@@ -1029,50 +846,48 @@
         const dot = document.createElement("span");
         dot.className = isOmi ? "dot-omi" : (isPeer2 ? "dot-p2" : "dot-you");
         const who = document.createElement("span");
-        who.textContent = isOmi ? `Omi · ${ev.substrate || ""}` : ev.sender;
+        who.textContent = isOmi ? "Omi" : msg.sender;
         meta.appendChild(dot);
         meta.appendChild(who);
 
         const bub = document.createElement("div");
         bub.className = "bubble";
-        bub.textContent = ev.text;
+        bub.textContent = msg.text;
 
         row.appendChild(meta);
         row.appendChild(bub);
-
-        if (isOmi && ev.metrics) {
-          const m = ev.metrics;
-          const foot = document.createElement("div");
-          foot.className = "msg-foot";
-          foot.textContent = `I_rel ${Number(m.i_rel).toFixed(3)} · J ${Number(m.j_net).toFixed(3)} · S_Q ${Number(m.sq_survival).toFixed(2)} · g ${Number(m.g_peer).toFixed(2)}`;
-          row.appendChild(foot);
-        }
         stream.appendChild(row);
       });
 
       stream.scrollTop = stream.scrollHeight;
     }
 
+    function renderClockTick() {
+      if (!state.snap) return;
+      const el = liveElapsedSec();
+      const m = state.snap.metrics || {};
+      const sqNow = survivalAt(Math.max(1.0, el), Number(m.mu_tau ?? 3.6889), Number(m.sigma_tau ?? 2.2));
+      $("presenceSub").textContent = `${fmtDur(el)} quiet · ${state.snap.substrate_resolved}`;
+      $("presenceOrb").style.background = sqNow < 0.25 ? "#D67A8C" : (sqNow > 0.7 ? "#7D8AE0" : "#6EA89A");
+      $("valSQ").textContent = sqNow.toFixed(3);
+      if (!$("inspector").classList.contains("collapsed")) {
+        drawSurvivalChart(state.snap);
+      }
+    }
+
     function render(snap) {
       state.snap = snap;
+      state.lastSnapAt = performance.now();
       const m = snap.metrics || {};
       const tot = snap.totals || {};
 
-      // Top presence bar
-      const sqNow = Number(snap.live_sq ?? m.sq_survival ?? 1);
-      $("presenceSub").textContent = snap.step === 0
-        ? `Neutral birth · Δ_ψ = 0.000 · ${snap.substrate_resolved}`
-        : `Quiet ${snap.silence_elapsed_label} · S_Q ${sqNow.toFixed(2)} · I_rel ${(m.i_rel ?? 0).toFixed(3)} · ${snap.substrate_resolved}`;
-      $("presenceOrb").style.background = sqNow < 0.25 ? "#D67A8C" : (sqNow > 0.7 ? "#7D8AE0" : "#6EA89A");
-
-      // Ensure substrate selector reflects registered substrates
       const sel = $("substrateSelect");
       const known = new Set(Array.from(sel.options).map((o) => o.value));
       (snap.substrates || []).forEach((s) => {
         if (!known.has(s.name)) {
           const opt = document.createElement("option");
           opt.value = s.name;
-          opt.textContent = `${s.name} (${s.model_id || s.tier})`;
+          opt.textContent = s.model_id ? `${s.name} (${s.model_id})` : s.name;
           sel.appendChild(opt);
         }
       });
@@ -1080,30 +895,24 @@
         sel.value = snap.substrate_active;
       }
 
-      // KPIs
       $("badgeStep").textContent = `step ${snap.step}`;
       $("valISpace").textContent = Number(m.i_space ?? 0).toFixed(3);
       $("valITime").textContent = Number(m.i_time ?? 0).toFixed(3);
       $("valIRel").textContent = Number(m.i_rel ?? 0).toFixed(3);
       $("valCost").textContent = Number(m.c_burn ?? 0).toFixed(3);
       $("valJNet").textContent = Number(m.j_net ?? 0).toFixed(3);
-      $("valSQ").textContent = sqNow.toFixed(3);
 
       $("badgeWait").textContent = `E[Δt] ${fmtDur(m.expected_wait_sec ?? 40)}`;
       $("lblMuSig").textContent = `μ=${Number(m.mu_tau ?? 3.69).toFixed(2)} σ=${Number(m.sigma_tau ?? 2.2).toFixed(2)}`;
       $("badgeMeanJ").textContent = `mean J ${Number(tot.mean_j ?? 0).toFixed(3)}`;
 
-      // Massey symmetry & gate
       const ciFwd = Number(m.ci_omi_to_peer ?? 0);
       const ciRev = Number(m.ci_peer_to_omi ?? 0);
-      const gate = Number(m.g_peer ?? 0.5);
       $("badgeMode").textContent = m.mode || "hold_silence";
       $("valCiFwd").textContent = ciFwd.toFixed(2);
       $("valCiRev").textContent = ciRev.toFixed(2);
-      $("valGate").textContent = gate.toFixed(2);
       $("barCiFwd").style.width = `${Math.min(100, ciFwd * 45)}%`;
       $("barCiRev").style.width = `${Math.min(100, ciRev * 45)}%`;
-      $("barGate").style.width = `${Math.min(100, gate * 100)}%`;
 
       const probs = m.mode_probs || [0.33, 0.33, 0.33];
       $("probSil").textContent = `Sil ${Math.round((probs[0] || 0) * 100)}%`;
@@ -1112,49 +921,46 @@
 
       renderZBars(m.z_act);
 
-      // Metabolism
       const lc = snap.last_cost || {};
       $("badgeDistill").textContent = `distill ${tot.distill_updates || 0}`;
-      $("metaReadout").textContent = `substrate: ${lc.substrate || snap.substrate_resolved} · ${Math.round(lc.latency_ms || 0)} ms · ${lc.tokens_in || 0}/${lc.tokens_out || 0} tok · ${Number(lc.flops_m || 0).toFixed(0)} MF`;
+      $("metaReadout").textContent = `${lc.substrate || snap.substrate_resolved} · ${Math.round(lc.latency_ms || 0)} ms · ${lc.tokens_in || 0}/${lc.tokens_out || 0} tok · ${Number(lc.flops_m || 0).toFixed(0)} MF`;
       if (snap.physics && typeof snap.physics.metabolic_beta === "number") {
         $("betaSlider").value = snap.physics.metabolic_beta;
         $("betaVal").textContent = snap.physics.metabolic_beta.toFixed(2);
       }
 
-      // Sandboxed lineage + MARL
       const bl = $("branchList");
       bl.innerHTML = "";
       (snap.branches || []).forEach((b) => {
         const row = document.createElement("div");
         row.className = "branch-row";
         row.innerHTML = `
-          <div><strong>${b.branch_id}</strong> <span style="color:#6E769A;font-family:monospace;">I=${Number(b.ema_external_mi).toFixed(2)} g=${Number(b.last_gate).toFixed(2)}</span></div>
-          <span class="status-tag st-${b.status}">${b.status.replace("_", " ")}</span>
+          <div><strong>${b.branch_id}</strong> <span style="color:#6E769A;font-family:monospace;">I=${Number(b.ema_external_mi).toFixed(2)} · ${b.last_mode}</span></div>
+          <span class="status-tag st-${b.status}">${b.status}</span>
         `;
         bl.appendChild(row);
       });
       const marl = snap.marl || {};
       const peers = marl.active_peers || [];
       $("badgeMarl").textContent = `${peers.length} peer${peers.length === 1 ? "" : "s"}`;
-      $("marlSummary").textContent = `peers: ${peers.join(", ") || "none"} · echo risk: ${Number(marl.echo_collapse_risk || 0).toFixed(2)} · align: ${Number(marl.cross_peer_alignment || 0).toFixed(2)}`;
+      $("marlSummary").textContent = `peers: ${peers.join(", ") || "none"} · H_world: ${Number(marl.mean_world_entropy || 0).toFixed(2)} · align: ${Number(marl.cross_peer_alignment || 0).toFixed(2)}`;
 
-      drawSurvivalChart(snap);
       drawTrajChart(snap);
-      renderEvents(snap.events || []);
+      renderMessages(snap.messages || []);
+      renderClockTick();
     }
 
-    async function sendMsg(customText = null) {
+    async function sendMsg() {
       if (state.busy) return;
       const input = $("msgInput");
-      const text = (customText !== null ? customText : input.value).trim();
+      const text = input.value.trim();
       if (!text) return;
       state.busy = true;
       $("btnSend").disabled = true;
       $("btnSend").textContent = "…";
-      if (customText === null) input.value = "";
+      input.value = "";
       try {
-        const snap = await api("/api/message", "POST", { sender: state.sender, text });
-        render(snap);
+        render(await api("/api/message", "POST", { sender: state.sender, text }));
       } catch (e) {
         console.error(e);
       } finally {
@@ -1165,12 +971,10 @@
       }
     }
 
-    // Event bindings
-    $("btnSend").addEventListener("click", () => sendMsg());
+    $("btnSend").addEventListener("click", sendMsg);
     $("msgInput").addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMsg(); }
     });
-
     $("spkYou").addEventListener("click", () => {
       state.sender = "You";
       $("spkYou").className = "spk-btn active-you";
@@ -1181,71 +985,32 @@
       $("spkYou").className = "spk-btn";
       $("spkPeer2").className = "spk-btn active-p2";
     });
-
-    document.querySelectorAll(".chip-btn").forEach((b) => {
-      b.addEventListener("click", () => sendMsg(b.dataset.prompt));
-    });
-
-    document.querySelectorAll("[data-warp]").forEach((b) => {
-      b.addEventListener("click", async () => {
-        if (state.busy) return;
-        state.busy = true;
-        try {
-          const snap = await api("/api/time_warp", "POST", { seconds: Number(b.dataset.warp), allow_spontaneous_express: false });
-          render(snap);
-        } finally { state.busy = false; }
-      });
-    });
-
-    $("btnTick").addEventListener("click", async () => {
-      if (state.busy) return;
-      state.busy = true;
-      try { render(await api("/api/tick", "POST", { allow_spontaneous_express: true })); }
-      finally { state.busy = false; }
-    });
-
-    $("btnSelfPlay").addEventListener("click", async () => {
-      if (state.busy) return;
-      state.busy = true;
-      try { render(await api("/api/self_play", "POST", { steps: 3, inject_wirehead: false })); }
-      finally { state.busy = false; }
-    });
-
-    $("btnWirehead").addEventListener("click", async () => {
-      if (state.busy) return;
-      state.busy = true;
-      try { render(await api("/api/self_play", "POST", { steps: 3, inject_wirehead: true })); }
-      finally { state.busy = false; }
-    });
-
     $("substrateSelect").addEventListener("change", async (e) => {
       render(await api("/api/substrate", "POST", { substrate: e.target.value }));
     });
-
     $("betaSlider").addEventListener("input", (e) => {
       $("betaVal").textContent = Number(e.target.value).toFixed(2);
     });
     $("betaSlider").addEventListener("change", async (e) => {
       render(await api("/api/physics", "POST", { metabolic_beta: Number(e.target.value) }));
     });
-
     $("btnInspector").addEventListener("click", () => {
       const ins = $("inspector");
       ins.classList.toggle("collapsed");
       $("btnInspector").classList.toggle("btn-active", !ins.classList.contains("collapsed"));
+      if (!ins.classList.contains("collapsed") && state.snap) {
+        drawSurvivalChart(state.snap);
+        drawTrajChart(state.snap);
+      }
     });
-
     window.addEventListener("keydown", (e) => {
       if (e.key.toLowerCase() === "i" && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA") {
         $("btnInspector").click();
       }
     });
-
     $("btnReset").addEventListener("click", async () => {
       render(await api("/api/reset", "POST", {}));
     });
-
-    // API Config modal
     $("btnApi").addEventListener("click", () => $("apiModal").classList.add("open"));
     $("btnApiCancel").addEventListener("click", () => $("apiModal").classList.remove("open"));
     $("btnApiSave").addEventListener("click", async () => {
@@ -1260,14 +1025,14 @@
       render(snap);
     });
 
-    // Initial load & calm live poll (only refreshes clock & S_Q(t) without mutating server state!)
     async function poll() {
       if (!state.busy) {
         try { render(await api("/api/state")); } catch (_) {}
       }
     }
     poll();
-    setInterval(poll, 3500);
+    setInterval(poll, 1600);
+    setInterval(renderClockTick, 1000);
   </script>
 </body>
 </html>

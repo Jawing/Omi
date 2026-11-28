@@ -189,7 +189,6 @@ class HTTPSubstrate(WorldNormSubstrate):
         context: list[dict[str, Any]],
         z_act: np.ndarray,
         *,
-        gate_val: float = 0.5,
         max_new_tokens: int = 48,
         scorer_fn: Callable[[str, np.ndarray], float] | None = None,
     ) -> tuple[str, np.ndarray, dict[str, Any], MetabolicCost]:
@@ -204,8 +203,7 @@ class HTTPSubstrate(WorldNormSubstrate):
         top_p = float(np.clip(0.90 + 0.08 * math.tanh(z1), 0.72, 0.99))
         tok_cap = int(np.clip(round(max_new_tokens * (0.55 + 0.45 * (0.5 + 0.5 * math.tanh(z2)))), 12, max_new_tokens))
 
-        k_keep = max(2, int(round(2 + float(np.clip(gate_val, 0.0, 1.0)) * max(1, len(context) - 2))))
-        used_ctx = context[-k_keep:] if context else []
+        used_ctx = list(context) if context else []
         messages: list[dict[str, str]] = []
         for turn in used_ctx:
             role = "assistant" if turn.get("sender") == "omi" else "user"

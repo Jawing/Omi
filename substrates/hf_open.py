@@ -192,7 +192,6 @@ class HFOpenSubstrate(WorldNormSubstrate):
         context: list[dict[str, Any]],
         z_act: np.ndarray,
         *,
-        gate_val: float = 0.5,
         max_new_tokens: int = 48,
         scorer_fn: Callable[[str, np.ndarray], float] | None = None,
     ) -> tuple[str, np.ndarray, dict[str, Any], MetabolicCost]:
@@ -206,13 +205,11 @@ class HFOpenSubstrate(WorldNormSubstrate):
             z_vec = np.pad(z_vec, (0, self.action_latent_dim - z_vec.size))
         z_t = torch.from_numpy(z_vec[: self.action_latent_dim])
 
-        # Pure unlabeled middle-layer residual-stream steering! (Zero prompt personas!)
+        # Pure unlabeled middle-layer residual-stream steering (zero persona prompts!)
         steer_vec = (self.w_steer @ z_t) * float(self.steering_scale)
         steer_norm = float(torch.linalg.norm(steer_vec).item())
 
-        # Plastic context gating: gate_val determines how much recent history stays sharp in context
-        k_keep = max(2, int(round(2 + float(np.clip(gate_val, 0.0, 1.0)) * max(1, len(context) - 2))))
-        used_ctx = context[-k_keep:] if context else []
+        used_ctx = list(context) if context else []
         prompt = self._format_context(used_ctx, add_gen_prompt=True)
         inp = self.tokenizer(prompt, return_tensors="pt", truncation=True, max_length=384)
         n_in = int(inp["input_ids"].shape[1])
