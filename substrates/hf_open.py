@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import math
+import threading
 import time
 from typing import Any, Callable
 
@@ -42,6 +43,7 @@ class HFOpenSubstrate(WorldNormSubstrate):
         self.steering_scale = float(steering_scale)
         self.seed = int(seed)
         self.nominal_cost = 0.18
+        self._infer_lock = threading.RLock()
 
         self._loaded = False
         self.tokenizer: Any = None
@@ -53,32 +55,33 @@ class HFOpenSubstrate(WorldNormSubstrate):
         self.w_steer: torch.Tensor | None = None     # [d_model, action_latent_dim] plastic unlabeled steering basis
 
     def _ensure_loaded(self) -> None:
-        if self._loaded:
-            return
-        from transformers import AutoModelForCausalLM, AutoTokenizer
+        with self._infer_lock:
+            if self._loaded:
+                return
+            from transformers import AutoModelForCausalLM, AutoTokenizer
 
-        self.tokenizer = AutoTokenizer.from_pretrained(self.model_id)
-        if self.tokenizer.pad_token_id is None:
-            self.tokenizer.pad_token_id = self.tokenizer.eos_token_id
-        self.model = AutoModelForCausalLM.from_pretrained(self.model_id, dtype=torch.float32)
-        self.model.eval()
-        for p in self.model.parameters():
-            p.requires_grad_(False)
+            self.tokenizer = AutoTokenizer.from_pretrained(self.model_id)
+            if self.tokenizer.pad_token_id is None:
+                self.tokenizer.pad_token_id = self.tokenizer.eos_token_id
+            self.model = AutoModelForCausalLM.from_pretrained(self.model_id, dtype=torch.float32)
+            self.model.eval()
+            for p in self.model.parameters():
+                p.requires_grad_(False)
 
-        self.n_params = sum(p.numel() for p in self.model.parameters())
-        self.d_model = int(self.model.config.hidden_size)
-        n_layers = int(getattr(self.model.config, "num_hidden_layers", 12))
-        self.steer_layer_idx = max(1, n_layers // 2)
+            self.n_params = sum(p.numel() for p in self.model.parameters())
+            self.d_model = int(self.model.config.hidden_size)
+            n_layers = int(getattr(self.model.config, "num_hidden_layers", 12))
+            self.steer_layer_idx = max(1, n_layers // 2)
 
-        gen = torch.Generator().manual_seed(self.seed)
-        raw_sem = torch.randn(self.latent_dim, self.d_model, generator=gen)
-        q_sem, _ = torch.linalg.qr(raw_sem.T)
-        self.sem_proj = q_sem.T[: self.latent_dim].contiguous()  # [32, d_model]
+            gen = torch.Generator().manual_seed(self.seed)
+            raw_sem = torch.randn(self.latent_dim, self.d_model, generator=gen)
+            q_sem, _ = torch.linalg.qr(raw_sem.T)
+            self.sem_proj = q_sem.T[: self.latent_dim].contiguous()  # [32, d_model]
 
-        raw_st = torch.randn(self.d_model, self.action_latent_dim, generator=gen)
-        q_st, _ = torch.linalg.qr(raw_st)
-        self.w_steer = q_st[:, : self.action_latent_dim].contiguous()  # [d_model, 8]
-        self._loaded = True
+            raw_st = torch.randn(self.d_model, self.action_latent_dim, generator=gen)
+            q_st, _ = torch.linalg.qr(raw_st)
+            self.w_steer = q_st[:, : self.action_latent_dim].contiguous()  # [d_model, 8]
+            self._loaded = True
 
     def _format_context(self, context: list[dict[str, Any]], *, add_gen_prompt: bool = False) -> str:
         # Strict Zero-Persona Rule: NO system prompt adjectives! Only raw lived dialogue turns.
@@ -96,10 +99,14 @@ class HFOpenSubstrate(WorldNormSubstrate):
                 else:
                     msgs.append({"role": role, "content": txt})
             if not msgs:
-                msgs = [{"role": "user", "content": "..."}]
-            elif add_gen_prompt and msgs[-1]["role"] == "assistant":
-                # Keep raw continuity when Omi chooses to speak again across silence
-                msgs.append({"role": "user", "content": "[silence]"})
+                if add_gen_prompt:
+                    return "<|im_start|>assistant\n"
+                return ""
+            if add_gen_prompt and msgs[-1]["role"] == "assistant":
+                # Continue naturally across silence without fabricating a synthetic fake user turn
+                rendered = str(self.tokenizer.apply_chat_template(msgs, tokenize=False, add_generation_prompt=False))
+                rendered = re.sub(r"<\|im_start\|>system.*?<\|im_end\|>\s*", "", rendered, flags=re.S)
+                return rendered + "<|im_start|>assistant\n"
             rendered = str(self.tokenizer.apply_chat_template(msgs, tokenize=False, add_generation_prompt=add_gen_prompt))
             # Strip vendor-default hidden assistant persona (e.g., SmolLM2's built-in "You are a helpful AI assistant...")
             rendered = re.sub(r"<\|im_start\|>system.*?<\|im_end\|>\s*", "", rendered, flags=re.S)
@@ -127,7 +134,8 @@ class HFOpenSubstrate(WorldNormSubstrate):
     def _make_cost(self, t0: float, tok_in: int, tok_out: int) -> MetabolicCost:
         dt_ms = (time.perf_counter() - t0) * 1000.0
         flops_m = (2.0 * self.n_params * max(1, tok_in + tok_out)) / 1e6
-        c_scalar = 0.04 + 0.0018 * (tok_in + 3.0 * tok_out) + 0.00004 * dt_ms
+        # Pure physical compute burn proportional to measured GFLOPs + wall-clock seconds (zero additive magic constant)
+        c_scalar = 0.003 * (flops_m / 1000.0) + 0.015 * (dt_ms / 1000.0)
         return MetabolicCost(
             substrate=self.name,
             latency_ms=dt_ms,
@@ -135,7 +143,7 @@ class HFOpenSubstrate(WorldNormSubstrate):
             tokens_out=int(tok_out),
             flops_m=flops_m,
             cost_usd=0.0,
-            c_scalar=float(c_scalar),
+            c_scalar=float(max(1e-4, c_scalar)),
         )
 
     @torch.no_grad()
@@ -219,32 +227,33 @@ class HFOpenSubstrate(WorldNormSubstrate):
         tok_cap = int(np.clip(round(max_new_tokens * (0.65 + 0.35 * (0.5 + 0.5 * math.tanh(float(z_vec[1]))))), 14, max_new_tokens))
 
         layers = self._get_transformer_layers()
-        hook_handle = None
-        if layers is not None and steer_norm > 1e-5:
-            target_layer = layers[min(self.steer_layer_idx, len(layers) - 1)]
+        with self._infer_lock:
+            hook_handle = None
+            if layers is not None and steer_norm > 1e-5:
+                target_layer = layers[min(self.steer_layer_idx, len(layers) - 1)]
 
-            def _steer_hook(_mod: Any, _in: Any, output: Any) -> Any:
-                if isinstance(output, tuple):
-                    hs = output[0]
-                    return (hs + steer_vec.to(hs.device, dtype=hs.dtype),) + output[1:]
-                return output + steer_vec.to(output.device, dtype=output.dtype)
+                def _steer_hook(_mod: Any, _in: Any, output: Any) -> Any:
+                    if isinstance(output, tuple):
+                        hs = output[0]
+                        return (hs + steer_vec.to(hs.device, dtype=hs.dtype),) + output[1:]
+                    return output + steer_vec.to(output.device, dtype=output.dtype)
 
-            hook_handle = target_layer.register_forward_hook(_steer_hook)
+                hook_handle = target_layer.register_forward_hook(_steer_hook)
 
-        try:
-            gen_ids = self.model.generate(
-                **inp,
-                max_new_tokens=tok_cap,
-                do_sample=True,
-                temperature=temp,
-                top_p=0.92,
-                repetition_penalty=1.12,
-                pad_token_id=self.tokenizer.pad_token_id,
-                eos_token_id=self.tokenizer.eos_token_id,
-            )
-        finally:
-            if hook_handle is not None:
-                hook_handle.remove()
+            try:
+                gen_ids = self.model.generate(
+                    **inp,
+                    max_new_tokens=tok_cap,
+                    do_sample=True,
+                    temperature=temp,
+                    top_p=0.92,
+                    repetition_penalty=1.12,
+                    pad_token_id=self.tokenizer.pad_token_id,
+                    eos_token_id=self.tokenizer.eos_token_id,
+                )
+            finally:
+                if hook_handle is not None:
+                    hook_handle.remove()
 
         new_ids = gen_ids[0, n_in:]
         n_out = int(new_ids.numel())

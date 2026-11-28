@@ -1,4 +1,4 @@
-"""Tests for purified SpaceTimeResidualModel (Delta_psi=0 birth, exact telescoping invariance) & OmiChatMind (0-KL BPTT PPO, zero g_peer)."""
+"""Tests for purified SpaceTimeResidualModel (Delta_psi=0 birth, context-conditioned P_world, zero-drift telescoping) & OmiChatMind (0-KL BPTT PPO, resting-prior KL, causal credit)."""
 
 from __future__ import annotations
 
@@ -33,24 +33,23 @@ def test_exact_birth_neutrality_zero_delta_psi() -> None:
     assert abs(est_sil.i_rel) < 1e-6
 
 
-def test_exact_telescoping_tick_rate_invariance() -> None:
+def test_exact_zero_drift_telescoping_with_mid_gap_survival_updates() -> None:
     st = SpaceTimeResidualModel(hidden_dim=64, action_feat_dim=11, latent_dim=32)
     h = torch.randn(64)
     a = torch.randn(11)
     e = np.ones(32, dtype=np.float32) / math.sqrt(32.0)
     # Train slightly so Q != P
     st.update_on_arrival(h, a, e, dt_sec=86_400.0, prev_emb=e, steps=8)
+    st.begin_interval(h, a, e)
 
-    # Compare 1 single jump vs. 6 sub-beats up to 3600s + arrival at 7200s
     ticks = [30.0, 120.0, 600.0, 1800.0, 3600.0]
     sil_sum = 0.0
-    prev = 0.0
     for tk in ticks:
-        sil_sum += st.evaluate_silence(h, a, tk, prev_elapsed_sec=prev, prev_emb=e).i_time
-        prev = tk
-    arr_after_ticks = st.evaluate_arrival(h, a, e, dt_sec=7200.0, world_mean_lp=-3.5, prev_emb=e, credited_silence_sec=3600.0)
-    arr_direct = st.evaluate_arrival(h, a, e, dt_sec=7200.0, world_mean_lp=-3.5, prev_emb=e, credited_silence_sec=0.0)
-    assert abs((sil_sum + arr_after_ticks.i_time) - arr_direct.i_time_full) < 1e-4
+        sil_sum += st.evaluate_silence(h, a, tk, prev_emb=e, use_interval=True).i_time
+        # Even mutating neural weights mid-gap must NOT introduce telescoping drift!
+        st.update_on_silence(h, a, tk, prev_emb=e)
+    arr_after_ticks = st.evaluate_arrival(h, a, e, dt_sec=7200.0, world_mean_lp=-3.5, prev_emb=e, use_interval=True)
+    assert abs((sil_sum + arr_after_ticks.i_time) - arr_after_ticks.i_time_full) < 1e-4
 
 
 def test_analytical_lognormal_survival_properties() -> None:
@@ -79,7 +78,7 @@ def test_uncorrelated_white_noise_cannot_farm_positive_space_mi() -> None:
     assert float(np.mean(scores)) <= 0.15
 
 
-def test_mind_neutral_birth_zero_g_peer_and_exact_zero_kl_bptt_ppo() -> None:
+def test_mind_neutral_birth_causal_credit_and_exact_zero_kl_bptt_ppo() -> None:
     mind = OmiChatMind(ChatPhysicsConfig(), RLConfig(seed=7), n_substrates=4, seed=7)
     assert not hasattr(mind, "gate_net")
     obs = build_obs_vector(
@@ -88,7 +87,7 @@ def test_mind_neutral_birth_zero_g_peer_and_exact_zero_kl_bptt_ppo() -> None:
         is_peer_msg=True,
         is_omi_msg=False,
         is_silence_beat=False,
-        is_peer2=False,
+        is_portal_omi=False,
         last_i_space=0.0,
         last_i_time=0.0,
         last_c_burn=0.0,
@@ -105,17 +104,18 @@ def test_mind_neutral_birth_zero_g_peer_and_exact_zero_kl_bptt_ppo() -> None:
         o = build_obs_vector(
             e,
             12.0 + k,
-            is_peer_msg=True,
+            is_peer_msg=(k % 2 == 0),
             is_omi_msg=False,
             is_silence_beat=False,
-            is_peer2=(k % 2 == 1),
+            is_portal_omi=(k % 2 == 1),
             last_i_space=0.2,
             last_i_time=0.1,
             last_c_burn=0.05,
             last_sq=0.8,
         )
+        mind.credit_last_step(0.35 if k % 2 == 0 else 0.1)
         mind.act(o, force_mode=MODE_EXPRESS if k % 2 == 0 else MODE_SILENCE, route_substrate=(k % 2 == 0))
-        mind.assign_last_reward(0.4 if k % 2 == 0 else 0.1)
+        mind.assign_last_reward(-0.05)
 
     stats = mind.update_ppo(epochs=2)
     assert stats["approx_kl_epoch0"] < 1e-5

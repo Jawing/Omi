@@ -120,6 +120,12 @@
       border-color: #7D8AE0;
       color: #4854A8;
     }
+    .btn-xs {
+      padding: 3px 7px;
+      font-size: 11px;
+      border-radius: 7px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
 
     /* Main Workspace */
     .workspace {
@@ -130,7 +136,7 @@
       overflow: hidden;
     }
 
-    /* Pure Conversation Column */
+    /* Pure You <-> Your Omi Conversation Column */
     .chat-pane {
       flex: 1;
       min-width: 0;
@@ -175,7 +181,6 @@
       max-width: 80%;
     }
     .msg-row.peer-you { align-self: flex-end; align-items: flex-end; }
-    .msg-row.peer-2 { align-self: flex-end; align-items: flex-end; }
     .msg-row.omi { align-self: flex-start; align-items: flex-start; }
 
     .msg-meta {
@@ -188,7 +193,6 @@
       padding: 0 4px;
     }
     .dot-you { width: 7px; height: 7px; border-radius: 50%; background: #D6A44A; display: inline-block; }
-    .dot-p2 { width: 7px; height: 7px; border-radius: 50%; background: #6EA89A; display: inline-block; }
     .dot-omi { width: 7px; height: 7px; border-radius: 50%; background: #7D8AE0; display: inline-block; }
 
     .bubble {
@@ -205,12 +209,6 @@
       color: #2C3149;
       border-bottom-right-radius: 5px;
     }
-    .peer-2 .bubble {
-      background: #ECF6F3;
-      border: 1px solid #C2DFD7;
-      color: #2C3149;
-      border-bottom-right-radius: 5px;
-    }
     .omi .bubble {
       background: #F7F8FD;
       border: 1px solid #D4DAF0;
@@ -219,7 +217,7 @@
       box-shadow: 0 1px 2px rgba(44, 49, 73, 0.03);
     }
 
-    /* Minimal Composer (Zero puppet buttons!) */
+    /* Minimal Composer: Pure You <-> Your Omi */
     .composer-wrap {
       width: 100%;
       max-width: 720px;
@@ -230,33 +228,12 @@
       background: #F7F8FD;
       border: 1px solid #D4DAF0;
       border-radius: 16px;
-      padding: 8px 10px;
+      padding: 8px 12px;
       box-shadow: 0 4px 16px rgba(44, 49, 73, 0.04);
       display: flex;
       align-items: center;
       gap: 8px;
     }
-    .speaker-toggle {
-      display: inline-flex;
-      background: #EAEEFA;
-      border: 1px solid #D4DAF0;
-      border-radius: 9px;
-      padding: 2px;
-      flex-shrink: 0;
-    }
-    .spk-btn {
-      border: none;
-      background: transparent;
-      padding: 4px 9px;
-      border-radius: 7px;
-      font-size: 12px;
-      font-weight: 500;
-      color: #666E92;
-      cursor: pointer;
-    }
-    .spk-btn.active-you { background: #FBF4E6; color: #8B6319; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
-    .spk-btn.active-p2 { background: #ECF6F3; color: #2D6E5F; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
-
     .composer-input {
       flex: 1;
       min-width: 0;
@@ -271,7 +248,7 @@
 
     /* Collapsible Glass-Box Inspector (Collapsed by default!) */
     .inspector {
-      width: 372px;
+      width: 382px;
       flex-shrink: 0;
       background: #F7F8FD;
       border-left: 1px solid #D4DAF0;
@@ -300,6 +277,7 @@
       align-items: center;
       justify-content: space-between;
       margin-bottom: 8px;
+      gap: 6px;
     }
     .ins-title {
       font-size: 11.5px;
@@ -315,6 +293,7 @@
       color: #4854A8;
       padding: 2px 7px;
       border-radius: 999px;
+      white-space: nowrap;
     }
 
     .kpi-grid {
@@ -351,10 +330,11 @@
     .chart-legend {
       display: flex;
       justify-content: space-between;
-      font-size: 11px;
+      font-size: 10.5px;
       color: #666E92;
       margin-top: 6px;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      gap: 4px;
     }
 
     .meter-row {
@@ -380,6 +360,27 @@
     }
     .meter-fill.gold { background: #D6A44A; }
 
+    .clock-jump-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 5px;
+      margin-top: 9px;
+      padding-top: 8px;
+      border-top: 1px solid #EAEFF8;
+    }
+    .clock-jump-lbl {
+      font-size: 10.5px;
+      color: #6E769A;
+      white-space: nowrap;
+    }
+    .clock-jump-btns {
+      display: flex;
+      gap: 4px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
     .z-bars {
       display: grid;
       grid-template-columns: repeat(8, 1fr);
@@ -401,17 +402,44 @@
     .z-bar { width: 100%; border-radius: 3px; min-height: 3px; transition: height 0.25s ease; }
     .z-idx { font-size: 9.5px; color: #7981A4; margin-top: 3px; font-family: monospace; }
 
-    .branch-row {
+    .portal-node {
       display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 6px 8px;
+      flex-direction: column;
+      gap: 4px;
+      padding: 7px 9px;
       background: #F7F8FD;
       border: 1px solid #E3E7F5;
-      border-radius: 8px;
+      border-radius: 9px;
       margin-bottom: 6px;
       font-size: 12px;
     }
+    .portal-node-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .portal-feed {
+      margin-top: 8px;
+      padding-top: 7px;
+      border-top: 1px solid #EAEFF8;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      max-height: 124px;
+      overflow-y: auto;
+    }
+    .portal-ex {
+      font-size: 11px;
+      line-height: 1.4;
+      color: #4E5678;
+      background: #F7F8FD;
+      border: 1px solid #E6EAF6;
+      border-radius: 7px;
+      padding: 5px 7px;
+    }
+    .portal-ex b { color: #39448E; font-weight: 600; }
+
     .status-tag {
       font-size: 10.5px;
       font-weight: 600;
@@ -426,7 +454,7 @@
     .slider-row {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       margin-top: 8px;
       font-size: 12px;
     }
@@ -492,7 +520,7 @@
       </select>
       <button id="btnApi" class="btn" type="button" title="Attach OpenAI / Gemini / Anthropic / Ollama World Norm">API</button>
       <button id="btnInspector" class="btn" type="button" title="Glass Box Inspector (I)">≡</button>
-      <button id="btnReset" class="btn" type="button" title="Reset to neutral birth">Reset</button>
+      <button id="btnReset" class="btn" type="button" title="Reset Portal to neutral birth">Reset</button>
     </div>
   </header>
 
@@ -502,17 +530,13 @@
 
       <div class="composer-wrap">
         <div class="composer-card">
-          <div class="speaker-toggle" title="Switch active speaker">
-            <button id="spkYou" class="spk-btn active-you" type="button">You</button>
-            <button id="spkPeer2" class="spk-btn" type="button">Peer 2</button>
-          </div>
           <input id="msgInput" class="composer-input" type="text" placeholder="Message Omi…" autocomplete="off" />
           <button id="btnSend" class="btn btn-primary" type="button">Send</button>
         </div>
       </div>
     </section>
 
-    <!-- Collapsed by default: pure read-only microscope -->
+    <!-- Collapsed by default: Glass-Box Microscope + Live Portal Network + Silence Clock Step -->
     <aside id="inspector" class="inspector collapsed">
       <div class="ins-card">
         <div class="ins-head">
@@ -531,14 +555,44 @@
 
       <div class="ins-card">
         <div class="ins-head">
+          <span class="ins-title">Simulated Metabolism &amp; <span style="text-transform:none;">β</span></span>
+          <span id="badgeEnergy" class="ins-badge">E 2.00 / 4.0</span>
+        </div>
+        <div class="meter-row" style="margin-bottom:6px;">
+          <span style="width:56px;">Reserve</span>
+          <div class="meter-track"><div id="barEnergy" class="meter-fill" style="width:50%;background:#6EA89A;"></div></div>
+          <span id="valAlive" style="width:46px;text-align:right;font-family:monospace;">alive</span>
+        </div>
+        <div id="metaReadout" style="font-size:11px;color:#5C6488;font-family:monospace;">
+          rate 0.0015/s · B 0.015/s · distill 0
+        </div>
+        <div class="slider-row">
+          <button id="btnAutoBeta" class="btn btn-xs btn-active" type="button" title="Toggle Lagrangian dual-ascent auto β">Auto β</button>
+          <input id="betaSlider" type="range" min="0.05" max="3.0" step="0.05" value="0.35" />
+          <span id="betaVal" style="width:36px;text-align:right;font-family:monospace;">0.35</span>
+        </div>
+        <div class="clock-jump-row">
+          <span class="clock-jump-lbl">Silence step</span>
+          <div class="clock-jump-btns">
+            <button class="btn btn-xs clock-step" data-sec="60" type="button">+1m</button>
+            <button class="btn btn-xs clock-step" data-sec="900" type="button">+15m</button>
+            <button class="btn btn-xs clock-step" data-sec="3600" type="button">+1h</button>
+            <button class="btn btn-xs clock-step" data-sec="86400" type="button">+1d</button>
+            <button class="btn btn-xs clock-step" data-sec="259200" type="button">+3d</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="ins-card">
+        <div class="ins-head">
           <span class="ins-title">Silence Continuity S_Q(t)</span>
           <span id="badgeWait" class="ins-badge">E[Δt] 40s</span>
         </div>
-        <canvas id="survivalCanvas" class="chart" width="332" height="112"></canvas>
+        <canvas id="survivalCanvas" class="chart" width="342" height="112"></canvas>
         <div class="chart-legend">
-          <span style="color:#5463C7;">— Omi S_Q(t)</span>
-          <span style="color:#8D95B5;">-- World S_P(t)</span>
-          <span id="lblMuSig">μ=3.69 σ=2.20</span>
+          <span style="color:#5463C7;">— S_Q</span>
+          <span style="color:#8D95B5;">-- S_P(cₖ)</span>
+          <span id="lblMuSig">Q:3.69/2.2 P:3.69/2.2</span>
         </div>
       </div>
 
@@ -547,7 +601,7 @@
           <span class="ins-title">Relational Trajectory</span>
           <span id="badgeMeanJ" class="ins-badge">mean J 0.000</span>
         </div>
-        <canvas id="trajCanvas" class="chart" width="332" height="112"></canvas>
+        <canvas id="trajCanvas" class="chart" width="342" height="112"></canvas>
         <div class="chart-legend">
           <span style="color:#5463C7;">— I_rel</span>
           <span style="color:#3A7D6D;">— J_net</span>
@@ -571,9 +625,9 @@
           <span id="valCiRev" style="width:42px;text-align:right;font-family:monospace;">0.00</span>
         </div>
         <div style="font-size:11px;color:#6E769A;margin-top:6px;display:flex;justify-content:space-between;font-family:monospace;">
-          <span id="probSil">Sil 33%</span>
-          <span id="probExp">Exp 33%</span>
-          <span id="probSp">Self 33%</span>
+          <span id="probSil">Sil 84%</span>
+          <span id="probExp">Exp 8%</span>
+          <span id="probSp">Self 8%</span>
         </div>
       </div>
 
@@ -587,33 +641,14 @@
 
       <div class="ins-card">
         <div class="ins-head">
-          <span class="ins-title">Simulated Metabolism & Energy</span>
-          <span id="badgeEnergy" class="ins-badge">E 2.00 / 4.0</span>
+          <span class="ins-title">Live Omi Portal Network</span>
+          <span id="badgePortal" class="ins-badge">3/3 alive</span>
         </div>
-        <div class="meter-row" style="margin-bottom:8px;">
-          <span style="width:66px;">Reserve</span>
-          <div class="meter-track"><div id="barEnergy" class="meter-fill" style="width:50%;background:#6EA89A;"></div></div>
-          <span id="valAlive" style="width:48px;text-align:right;font-family:monospace;">alive</span>
+        <div id="portalNodes"></div>
+        <div id="portalSummary" style="font-size:11px;color:#5C6488;margin-top:5px;font-family:monospace;">
+          portal exchanges: 0 · align: 0.00
         </div>
-        <div id="metaReadout" style="font-size:11.5px;color:#5C6488;font-family:monospace;">
-          0 ms · 0 tok · distill 0
-        </div>
-        <div class="slider-row">
-          <label for="betaSlider">β</label>
-          <input id="betaSlider" type="range" min="0" max="1.5" step="0.05" value="0.35" />
-          <span id="betaVal" style="width:36px;text-align:right;font-family:monospace;">0.35</span>
-        </div>
-      </div>
-
-      <div class="ins-card">
-        <div class="ins-head">
-          <span class="ins-title">Parallel Branches & MARL</span>
-          <span id="badgeMarl" class="ins-badge">0 peers</span>
-        </div>
-        <div id="branchList"></div>
-        <div id="marlSummary" style="font-size:11.5px;color:#5C6488;margin-top:6px;font-family:monospace;">
-          peers: none · H_world: 0.00
-        </div>
+        <div id="portalFeed" class="portal-feed" style="display:none;"></div>
       </div>
     </aside>
   </main>
@@ -652,14 +687,22 @@
 
   <script>
     const state = {
-      sender: "You",
       busy: false,
-      snap: null,
-      lastSnapAt: performance.now(),
+      lastSnap: null,
+      lastSyncMs: Date.now(),
+      baseSilenceSec: 0,
+      lastRenderedMsgIds: "",
+      betaAuto: true,
     };
+
     const $ = (id) => document.getElementById(id);
 
-    function fmtDur(sec) {
+    function fmtNum(v, d = 3) {
+      const n = Number(v || 0);
+      return (n >= 0 ? "" : "") + n.toFixed(d);
+    }
+
+    function fmtDuration(sec) {
       const s = Math.max(0, Number(sec) || 0);
       if (s < 60) return `${Math.floor(s)}s`;
       if (s < 3600) return `${(s / 60).toFixed(1)}m`;
@@ -667,45 +710,65 @@
       return `${(s / 86400).toFixed(1)}d`;
     }
 
-    function erfc(x) {
-      const z = Math.abs(x);
-      const t = 1.0 / (1.0 + 0.5 * z);
-      const r = t * Math.exp(
-        -z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 +
-        t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 +
-        t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277))))))))
-      );
-      return x >= 0 ? r : 2.0 - r;
+    function setBusy(b) {
+      state.busy = b;
+      $("btnSend").disabled = b;
+      $("btnSend").textContent = b ? "…" : "Send";
     }
 
-    function survivalAt(tSec, mu, sig) {
-      const z = (Math.log(Math.max(1e-3, tSec)) - mu) / (Math.SQRT2 * Math.max(1e-3, sig));
-      return Math.min(1 - 1e-7, Math.max(1e-7, 0.5 * erfc(z)));
-    }
-
-    async function api(path, method = "GET", body = null) {
-      const opts = { method, headers: {} };
-      if (body !== null) {
-        opts.headers["Content-Type"] = "application/json";
-        opts.body = JSON.stringify(body);
-      }
-      const res = await fetch(path, opts);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    async function api(path, opts = {}) {
+      const res = await fetch(path, {
+        headers: { "Content-Type": "application/json" },
+        ...opts,
+      });
       return await res.json();
     }
 
-    function liveElapsedSec() {
-      if (!state.snap) return 0;
-      const dtLocal = Math.max(0, (performance.now() - state.lastSnapAt) / 1000);
-      return (Number(state.snap.silence_elapsed_sec) || 0) + dtLocal;
+    function renderStream(snap) {
+      const msgs = snap.messages || [];
+      const sig = msgs.map((m) => m.id).join(",");
+      if (sig === state.lastRenderedMsgIds) return;
+      state.lastRenderedMsgIds = sig;
+
+      const stream = $("stream");
+      stream.innerHTML = "";
+      msgs.forEach((m, idx) => {
+        if (idx > 0 && Number(m.dt_prev || 0) >= 60) {
+          const div = document.createElement("div");
+          div.className = "time-divider";
+          div.textContent = `${m.dt_label} quiet`;
+          stream.appendChild(div);
+        }
+
+        const row = document.createElement("div");
+        row.className = m.kind === "omi" ? "msg-row omi" : "msg-row peer-you";
+
+        const meta = document.createElement("div");
+        meta.className = "msg-meta";
+        const dot = document.createElement("span");
+        dot.className = m.kind === "omi" ? "dot-omi" : "dot-you";
+        const name = document.createElement("span");
+        name.textContent = m.kind === "omi" ? "Omi" : "You";
+        meta.appendChild(dot);
+        meta.appendChild(name);
+
+        const bub = document.createElement("div");
+        bub.className = "bubble";
+        bub.textContent = m.text;
+
+        row.appendChild(meta);
+        row.appendChild(bub);
+        stream.appendChild(row);
+      });
+      stream.scrollTop = stream.scrollHeight;
     }
 
     function drawSurvivalChart(snap) {
-      const canvas = $("survivalCanvas");
-      const ctx = canvas.getContext("2d");
-      const W = canvas.width, H = canvas.height;
+      const c = $("survivalCanvas");
+      const ctx = c.getContext("2d");
+      const W = c.width, H = c.height;
       ctx.clearRect(0, 0, W, H);
-      const padL = 28, padR = 10, padT = 10, padB = 20;
+      const padL = 26, padR = 10, padT = 10, padB = 18;
       const pw = W - padL - padR, ph = H - padT - padB;
 
       ctx.strokeStyle = "#E1E6F4";
@@ -715,44 +778,44 @@
         ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
       });
 
-      const curve = snap.survival_curve || [];
-      if (curve.length < 2) return;
+      const pts = snap.survival_curve || [];
+      if (pts.length < 2) return;
       const maxLog = Math.log10(604800);
       const xOf = (lg) => padL + (Math.max(0, Math.min(maxLog, lg)) / maxLog) * pw;
       const yOf = (v) => padT + (1 - Math.max(0, Math.min(1, v))) * ph;
 
+      // Context-conditioned World Norm S_P(t | c_k) dashed
       ctx.save();
       ctx.setLineDash([4, 3]);
       ctx.strokeStyle = "#9BA3C2";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      curve.forEach((pt, i) => {
-        const x = xOf(pt.log_t), y = yOf(pt.sp);
+      pts.forEach((p, i) => {
+        const x = xOf(p.log_t), y = yOf(p.sp);
         if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
       });
       ctx.stroke();
       ctx.restore();
 
+      // Omi S_Q(t) solid + soft fill
       ctx.beginPath();
-      curve.forEach((pt, i) => {
-        const x = xOf(pt.log_t), y = yOf(pt.sq);
+      pts.forEach((p, i) => {
+        const x = xOf(p.log_t), y = yOf(p.sq);
         if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
       });
       ctx.strokeStyle = "#7D8AE0";
       ctx.lineWidth = 2.2;
       ctx.stroke();
-
-      ctx.lineTo(xOf(curve[curve.length - 1].log_t), padT + ph);
-      ctx.lineTo(xOf(curve[0].log_t), padT + ph);
+      ctx.lineTo(xOf(pts[pts.length - 1].log_t), padT + ph);
+      ctx.lineTo(xOf(pts[0].log_t), padT + ph);
       ctx.closePath();
       ctx.fillStyle = "rgba(125, 138, 224, 0.14)";
       ctx.fill();
 
-      const m = snap.metrics || {};
-      const tNow = Math.max(1.0, liveElapsedSec());
-      const sqNow = survivalAt(tNow, Number(m.mu_tau ?? 3.6889), Number(m.sigma_tau ?? 2.2));
-      const xNow = xOf(Math.log10(tNow));
-      const yNow = yOf(sqNow);
+      // Live elapsed silence cursor
+      const elapsed = Math.max(1, state.baseSilenceSec + (Date.now() - state.lastSyncMs) / 1000);
+      const xNow = xOf(Math.log10(elapsed));
+      const yNow = yOf(snap.live_sq ?? 1);
       ctx.strokeStyle = "#D6A44A";
       ctx.lineWidth = 1.4;
       ctx.beginPath(); ctx.moveTo(xNow, padT); ctx.lineTo(xNow, padT + ph); ctx.stroke();
@@ -762,299 +825,317 @@
       ctx.fillStyle = "#7981A4";
       ctx.font = "10px monospace";
       [["1s", 0], ["1m", 1.78], ["1h", 3.56], ["1d", 4.94], ["7d", 5.78]].forEach(([lbl, lg]) => {
-        ctx.fillText(lbl, xOf(lg) - 8, H - 5);
+        ctx.fillText(lbl, xOf(lg) - 7, H - 4);
       });
-      ctx.fillText("1.0", 4, padT + 6);
-      ctx.fillText("0.0", 4, padT + ph + 3);
-      return sqNow;
+      ctx.fillText("1.0", 3, padT + 6);
+      ctx.fillText("0.0", 3, padT + ph + 2);
     }
 
     function drawTrajChart(snap) {
-      const canvas = $("trajCanvas");
-      const ctx = canvas.getContext("2d");
-      const W = canvas.width, H = canvas.height;
+      const c = $("trajCanvas");
+      const ctx = c.getContext("2d");
+      const W = c.width, H = c.height;
       ctx.clearRect(0, 0, W, H);
-      const padL = 28, padR = 10, padT = 10, padB = 14;
+      const padL = 26, padR = 10, padT = 10, padB = 12;
       const pw = W - padL - padR, ph = H - padT - padB;
-      const tel = snap.telemetry || [];
+      const yOf = (v) => padT + (1 - (Math.max(-1.5, Math.min(2.5, v)) + 1.5) / 4.0) * ph;
 
-      const yMin = -1.5, yMax = 2.5;
-      const yOf = (v) => padT + (1 - (Math.max(yMin, Math.min(yMax, v)) - yMin) / (yMax - yMin)) * ph;
       ctx.strokeStyle = "#D4DAF0";
       ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(padL, yOf(0)); ctx.lineTo(W - padR, yOf(0)); ctx.stroke();
-
       ctx.fillStyle = "#7981A4";
       ctx.font = "10px monospace";
-      ctx.fillText("+2", 6, padT + 8);
-      ctx.fillText("0", 12, yOf(0) + 3);
-      ctx.fillText("-1", 6, padT + ph);
+      ctx.fillText("+2", 4, padT + 7);
+      ctx.fillText("0", 10, yOf(0) + 3);
+      ctx.fillText("-1", 4, padT + ph);
 
+      const tel = snap.telemetry || [];
       if (tel.length < 2) return;
       const xOf = (i) => padL + (i / Math.max(1, tel.length - 1)) * pw;
-      const drawSeries = (key, color, width = 1.8) => {
+
+      const drawLine = (key, color, w) => {
         ctx.strokeStyle = color;
-        ctx.lineWidth = width;
+        ctx.lineWidth = w;
         ctx.beginPath();
         tel.forEach((p, i) => {
-          const x = xOf(i), y = yOf(Number(p[key]) || 0);
+          const x = xOf(i), y = yOf(p[key] || 0);
           if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
         });
         ctx.stroke();
       };
-      drawSeries("c_burn", "#D67A8C", 1.3);
-      drawSeries("j_net", "#6EA89A", 1.8);
-      drawSeries("i_rel", "#7D8AE0", 2.0);
+      drawLine("c_burn", "#D67A8C", 1.3);
+      drawLine("j_net", "#6EA89A", 1.8);
+      drawLine("i_rel", "#7D8AE0", 2.0);
     }
 
     function renderZBars(zArr) {
-      const wrap = $("zBars");
-      wrap.innerHTML = "";
-      (zArr || [0,0,0,0,0,0,0,0]).slice(0, 8).forEach((v, idx) => {
+      const el = $("zBars");
+      el.innerHTML = "";
+      (zArr || [0,0,0,0,0,0,0,0]).slice(0, 8).forEach((v, i) => {
         const col = document.createElement("div");
         col.className = "z-col";
         const bar = document.createElement("div");
         bar.className = "z-bar";
-        const mag = Math.min(1, Math.abs(Number(v) || 0) / 1.8);
-        bar.style.height = `${Math.max(4, Math.round(mag * 30))}px`;
-        bar.style.background = v >= 0 ? "#7D8AE0" : "#D6A44A";
-        const lbl = document.createElement("div");
-        lbl.className = "z-idx";
-        lbl.textContent = `z${idx}`;
+        bar.style.height = `${Math.max(8, Math.min(100, Math.abs(v) * 48))}%`;
+        bar.style.background = v >= 0 ? "#7D8AE0" : "#D67A8C";
+        const idx = document.createElement("div");
+        idx.className = "z-idx";
+        idx.textContent = i;
         col.appendChild(bar);
-        col.appendChild(lbl);
-        wrap.appendChild(col);
+        col.appendChild(idx);
+        el.appendChild(col);
       });
     }
 
-    function renderMessages(messages) {
-      const stream = $("stream");
-      const sig = (messages || []).map((m) => m.id).join(",");
-      if (stream.dataset.sig === sig) return;
-      stream.dataset.sig = sig;
-      stream.innerHTML = "";
+    function renderPortal(snap) {
+      const p = snap.portal || { total_nodes: 1, alive_nodes: snap.alive ? 1 : 0, exchange_count: 0, cross_omi_alignment: 0, nodes: [], recent_exchanges: [] };
+      $("badgePortal").textContent = `${p.alive_nodes}/${p.total_nodes} alive`;
+      const container = $("portalNodes");
+      container.innerHTML = "";
 
-      (messages || []).forEach((msg, idx) => {
-        if (idx > 0 && msg.dt_prev >= 60) {
-          const div = document.createElement("div");
-          div.className = "time-divider";
-          div.textContent = msg.dt_label;
-          stream.appendChild(div);
-        }
-
-        const isOmi = msg.kind === "omi";
-        const isPeer2 = !isOmi && msg.sender.toLowerCase() !== "you";
-        const row = document.createElement("div");
-        row.className = `msg-row ${isOmi ? "omi" : (isPeer2 ? "peer-2" : "peer-you")}`;
-
-        const meta = document.createElement("div");
-        meta.className = "msg-meta";
-        const dot = document.createElement("span");
-        dot.className = isOmi ? "dot-omi" : (isPeer2 ? "dot-p2" : "dot-you");
-        const who = document.createElement("span");
-        who.textContent = isOmi ? "Omi" : msg.sender;
-        meta.appendChild(dot);
-        meta.appendChild(who);
-
-        const bub = document.createElement("div");
-        bub.className = "bubble";
-        bub.textContent = msg.text;
-
-        row.appendChild(meta);
-        row.appendChild(bub);
-        stream.appendChild(row);
+      (p.nodes || []).forEach((n) => {
+        const card = document.createElement("div");
+        card.className = "portal-node";
+        const pct = Math.max(0, Math.min(100, Number(n.energy_pct || 0)));
+        const col = !n.alive ? "#9BA3C2" : (pct > 35 ? "#6EA89A" : (pct > 15 ? "#D6A44A" : "#D67A8C"));
+        card.innerHTML = `
+          <div class="portal-node-top">
+            <span><strong>${n.node_id}</strong> <span style="color:#7981A4;font-size:11px;">(${n.owner})</span></span>
+            <span style="display:flex;align-items:center;gap:6px;">
+              <span style="font-family:monospace;font-size:11px;color:#5C6488;">E=${Number(n.energy).toFixed(2)} · β=${Number(n.beta).toFixed(2)}</span>
+              <span class="status-tag st-${n.status}">${n.status}</span>
+            </span>
+          </div>
+          <div class="meter-track" style="height:5px;"><div class="meter-fill" style="width:${pct}%;background:${col};"></div></div>
+        `;
+        container.appendChild(card);
       });
 
-      stream.scrollTop = stream.scrollHeight;
-    }
+      $("portalSummary").textContent = `portal exchanges: ${p.exchange_count || 0} · align: ${Number(p.cross_omi_alignment || 0).toFixed(2)} · H_w: ${Number(snap.totals?.mean_world_entropy || 0).toFixed(2)}`;
 
-    function renderClockTick() {
-      if (!state.snap) return;
-      const alive = state.snap.alive !== false;
-      const el = liveElapsedSec();
-      const m = state.snap.metrics || {};
-      const sqNow = survivalAt(Math.max(1.0, el), Number(m.mu_tau ?? 3.6889), Number(m.sigma_tau ?? 2.2));
-      if (!alive) {
-        $("presenceSub").textContent = `halted · metabolic exhaustion · ${fmtDur(el)}`;
-        $("presenceOrb").style.background = "#B8BECD";
-        $("presenceOrb").style.animation = "none";
+      const feedEl = $("portalFeed");
+      const exs = p.recent_exchanges || [];
+      if (exs.length === 0) {
+        feedEl.style.display = "none";
       } else {
-        $("presenceSub").textContent = `${fmtDur(el)} quiet · ${state.snap.substrate_resolved}`;
-        $("presenceOrb").style.background = sqNow < 0.25 ? "#D67A8C" : (sqNow > 0.7 ? "#7D8AE0" : "#6EA89A");
-        $("presenceOrb").style.animation = "breathe 4.4s ease-in-out infinite";
-      }
-      $("valSQ").textContent = sqNow.toFixed(3);
-      if (!$("inspector").classList.contains("collapsed")) {
-        drawSurvivalChart(state.snap);
+        feedEl.style.display = "flex";
+        feedEl.innerHTML = "";
+        exs.slice().reverse().forEach((e) => {
+          const item = document.createElement("div");
+          item.className = "portal-ex";
+          const safeTxt = String(e.text || "").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+          item.innerHTML = `<b>${e.from_omi} → ${e.to_omi}</b> <span style="color:#848CAF;font-family:monospace;">(I=${Number(e.i_rel_receiver).toFixed(2)})</span><br/>${safeTxt}`;
+          feedEl.appendChild(item);
+        });
       }
     }
 
-    function render(snap) {
-      state.snap = snap;
-      state.lastSnapAt = performance.now();
+    function updatePresenceHeader(snap) {
       const m = snap.metrics || {};
-      const tot = snap.totals || {};
+      const orb = $("presenceOrb");
+      const alive = snap.alive !== false;
+      const sq = Number(snap.live_sq ?? m.sq_survival ?? 1);
+      if (!alive) {
+        orb.style.background = "#9BA3C2";
+        orb.style.animation = "none";
+      } else {
+        orb.style.animation = "breathe 4.4s ease-in-out infinite";
+        orb.style.background = sq > 0.65 ? "#7D8AE0" : (sq > 0.30 ? "#D6A44A" : "#D67A8C");
+      }
+      const elapsed = Math.max(0, state.baseSilenceSec + (Date.now() - state.lastSyncMs) / 1000);
+      $("presenceSub").textContent = alive
+        ? `${fmtDuration(elapsed)} quiet`
+        : `metabolic halt · ${fmtDuration(elapsed)}`;
+    }
+
+    function renderSnapshot(snap) {
+      state.lastSnap = snap;
+      state.lastSyncMs = Date.now();
+      state.baseSilenceSec = Number(snap.silence_elapsed_sec || 0);
+
+      const m = snap.metrics || {};
+      const alive = snap.alive !== false;
+      $("msgInput").disabled = !alive;
+      $("msgInput").placeholder = alive ? "Message Omi…" : "Omi halted (metabolic exhaustion — click Reset to restart)";
+      updatePresenceHeader(snap);
+      renderStream(snap);
 
       const sel = $("substrateSelect");
-      const known = new Set(Array.from(sel.options).map((o) => o.value));
-      (snap.substrates || []).forEach((s) => {
-        if (!known.has(s.name)) {
-          const opt = document.createElement("option");
-          opt.value = s.name;
-          opt.textContent = s.model_id ? `${s.name} (${s.model_id})` : s.name;
-          sel.appendChild(opt);
-        }
-      });
-      if (sel.value !== snap.substrate_active && Array.from(sel.options).some((o) => o.value === snap.substrate_active)) {
-        sel.value = snap.substrate_active;
+      if (snap.substrate_active && !Array.from(sel.options).some((o) => o.value === snap.substrate_active)) {
+        const opt = document.createElement("option");
+        opt.value = snap.substrate_active;
+        opt.textContent = snap.substrate_active;
+        sel.appendChild(opt);
       }
+      if (snap.substrate_active) sel.value = snap.substrate_active;
 
-      $("badgeStep").textContent = `step ${snap.step}`;
-      $("valISpace").textContent = Number(m.i_space ?? 0).toFixed(3);
-      $("valITime").textContent = Number(m.i_time ?? 0).toFixed(3);
-      $("valIRel").textContent = Number(m.i_rel ?? 0).toFixed(3);
-      $("valCost").textContent = Number(m.c_burn ?? 0).toFixed(3);
-      $("valJNet").textContent = Number(m.j_net ?? 0).toFixed(3);
+      $("badgeStep").textContent = `step ${snap.step || 0}`;
+      $("valISpace").textContent = fmtNum(m.i_space, 3);
+      $("valITime").textContent = fmtNum(m.i_time, 3);
+      $("valIRel").textContent = fmtNum(m.i_rel, 3);
+      $("valCost").textContent = fmtNum(m.c_burn, 3);
+      $("valJNet").textContent = fmtNum(m.j_net, 3);
+      $("valSQ").textContent = fmtNum(snap.live_sq ?? m.sq_survival ?? 1, 3);
 
-      $("badgeWait").textContent = `E[Δt] ${fmtDur(m.expected_wait_sec ?? 40)}`;
-      $("lblMuSig").textContent = `μ=${Number(m.mu_tau ?? 3.69).toFixed(2)} σ=${Number(m.sigma_tau ?? 2.2).toFixed(2)}`;
-      $("badgeMeanJ").textContent = `mean J ${Number(tot.mean_j ?? 0).toFixed(3)}`;
+      $("badgeWait").textContent = `E[Δt] ${fmtDuration(m.expected_wait_sec ?? 40)}`;
+      $("lblMuSig").textContent = `Q:${Number(m.mu_tau ?? 3.69).toFixed(2)}/${Number(m.sigma_tau ?? 2.2).toFixed(1)} P:${Number(m.pub_mu_tau ?? 3.69).toFixed(2)}/${Number(m.pub_sigma_tau ?? 2.2).toFixed(1)}`;
+      $("badgeMeanJ").textContent = `mean J ${fmtNum(snap.totals?.mean_j, 3)}`;
+      $("badgeMode").textContent = m.mode || "hold_silence";
 
-      const ciFwd = Number(m.ci_omi_to_peer ?? 0);
-      const ciRev = Number(m.ci_peer_to_omi ?? 0);
-      $("badgeMode").textContent = snap.alive === false ? "dead" : (m.mode || "hold_silence");
-      $("valCiFwd").textContent = ciFwd.toFixed(2);
-      $("valCiRev").textContent = ciRev.toFixed(2);
-      $("barCiFwd").style.width = `${Math.min(100, ciFwd * 45)}%`;
-      $("barCiRev").style.width = `${Math.min(100, ciRev * 45)}%`;
+      const cf = Number(m.ci_omi_to_peer || 0), cr = Number(m.ci_peer_to_omi || 0);
+      $("barCiFwd").style.width = `${Math.min(100, cf * 40)}%`;
+      $("valCiFwd").textContent = cf.toFixed(2);
+      $("barCiRev").style.width = `${Math.min(100, cr * 40)}%`;
+      $("valCiRev").textContent = cr.toFixed(2);
 
-      const probs = m.mode_probs || [0.84, 0.08, 0.08];
-      $("probSil").textContent = `Sil ${Math.round((probs[0] || 0) * 100)}%`;
-      $("probExp").textContent = `Exp ${Math.round((probs[1] || 0) * 100)}%`;
-      $("probSp").textContent = `Self ${Math.round((probs[2] || 0) * 100)}%`;
+      const mp = m.mode_probs || [0.84, 0.08, 0.08];
+      $("probSil").textContent = `Sil ${Math.round(mp[0] * 100)}%`;
+      $("probExp").textContent = `Exp ${Math.round(mp[1] * 100)}%`;
+      $("probSp").textContent = `Self ${Math.round(mp[2] * 100)}%`;
+
+      const en = Number(snap.energy ?? m.energy ?? 2.0);
+      const emax = Number(snap.energy_max ?? m.energy_max ?? 4.0);
+      const epct = Math.max(0, Math.min(100, (en / Math.max(1e-6, emax)) * 100));
+      $("badgeEnergy").textContent = `E ${en.toFixed(2)} / ${emax.toFixed(1)}`;
+      $("barEnergy").style.width = `${epct}%`;
+      $("barEnergy").style.background = !alive ? "#9BA3C2" : (epct > 35 ? "#6EA89A" : (epct > 15 ? "#D6A44A" : "#D67A8C"));
+      $("valAlive").textContent = alive ? "alive" : "dead";
+      $("valAlive").style.color = alive ? "#3A7D6D" : "#B84A60";
+
+      const crRate = Number(m.cost_rate ?? 0.0015);
+      const bRate = Number(m.power_budget ?? snap.physics?.power_budget_rate ?? 0.015);
+      $("metaReadout").textContent = `rate ${crRate.toFixed(4)}/s · B ${bRate.toFixed(3)}/s · distill ${snap.totals?.distill_updates || 0}`;
+
+      const betaNow = Number(m.beta ?? snap.physics?.metabolic_beta ?? 0.35);
+      state.betaAuto = Boolean(m.beta_auto ?? snap.physics?.beta_auto ?? true);
+      $("btnAutoBeta").classList.toggle("btn-active", state.betaAuto);
+      $("betaSlider").value = String(Math.max(0.05, Math.min(3.0, betaNow)));
+      $("betaVal").textContent = betaNow.toFixed(2);
 
       renderZBars(m.z_act);
-
-      const en = Number(snap.energy ?? 2.0);
-      const enMax = Math.max(0.1, Number(snap.energy_max ?? 4.0));
-      const enPct = Math.max(0, Math.min(100, (en / enMax) * 100));
-      $("badgeEnergy").textContent = `E ${en.toFixed(2)} / ${enMax.toFixed(1)}`;
-      $("barEnergy").style.width = `${enPct}%`;
-      $("barEnergy").style.background = !snap.alive ? "#B8BECD" : (enPct < 25 ? "#D67A8C" : "#6EA89A");
-      $("valAlive").textContent = snap.alive ? "alive" : "halted";
-      $("valAlive").style.color = snap.alive ? "#2F6E5F" : "#A63B51";
-
-      const lc = snap.last_cost || {};
-      $("metaReadout").textContent = `${lc.substrate || snap.substrate_resolved} · ${Math.round(lc.latency_ms || 0)} ms · ${lc.tokens_in || 0}/${lc.tokens_out || 0} tok · distill ${tot.distill_updates || 0}`;
-      if (snap.physics && typeof snap.physics.metabolic_beta === "number") {
-        $("betaSlider").value = snap.physics.metabolic_beta;
-        $("betaVal").textContent = snap.physics.metabolic_beta.toFixed(2);
-      }
-
-      const bl = $("branchList");
-      bl.innerHTML = "";
-      (snap.branches || []).forEach((b) => {
-        const row = document.createElement("div");
-        row.className = "branch-row";
-        row.innerHTML = `
-          <div><strong>${b.branch_id}</strong> <span style="color:#6E769A;font-family:monospace;">E=${Number(b.energy ?? 0).toFixed(2)} · I=${Number(b.ema_external_mi).toFixed(2)}</span></div>
-          <span class="status-tag st-${b.status}">${b.status}</span>
-        `;
-        bl.appendChild(row);
-      });
-      const marl = snap.marl || {};
-      const peers = marl.active_peers || [];
-      $("badgeMarl").textContent = `${peers.length} peer${peers.length === 1 ? "" : "s"}`;
-      $("marlSummary").textContent = `peers: ${peers.join(", ") || "none"} · H_world: ${Number(marl.mean_world_entropy || 0).toFixed(2)} · align: ${Number(marl.cross_peer_alignment || 0).toFixed(2)}`;
-
+      renderPortal(snap);
+      drawSurvivalChart(snap);
       drawTrajChart(snap);
-      renderMessages(snap.messages || []);
-      renderClockTick();
     }
 
-    async function sendMsg() {
-      if (state.busy) return;
-      const input = $("msgInput");
-      const text = input.value.trim();
-      if (!text) return;
-      state.busy = true;
-      $("btnSend").disabled = true;
-      $("btnSend").textContent = "…";
-      input.value = "";
+    async function sendMessage() {
+      const inp = $("msgInput");
+      const text = inp.value.trim();
+      if (!text || state.busy) return;
+      inp.value = "";
+      setBusy(true);
       try {
-        render(await api("/api/message", "POST", { sender: state.sender, text }));
-      } catch (e) {
-        console.error(e);
+        const snap = await api("/api/message", {
+          method: "POST",
+          body: JSON.stringify({ text }),
+        });
+        renderSnapshot(snap);
       } finally {
-        state.busy = false;
-        $("btnSend").disabled = false;
-        $("btnSend").textContent = "Send";
-        input.focus();
+        setBusy(false);
+        inp.focus();
       }
     }
 
-    $("btnSend").addEventListener("click", sendMsg);
-    $("msgInput").addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMsg(); }
-    });
-    $("spkYou").addEventListener("click", () => {
-      state.sender = "You";
-      $("spkYou").className = "spk-btn active-you";
-      $("spkPeer2").className = "spk-btn";
-    });
-    $("spkPeer2").addEventListener("click", () => {
-      state.sender = "Peer 2";
-      $("spkYou").className = "spk-btn";
-      $("spkPeer2").className = "spk-btn active-p2";
-    });
-    $("substrateSelect").addEventListener("change", async (e) => {
-      render(await api("/api/substrate", "POST", { substrate: e.target.value }));
-    });
-    $("betaSlider").addEventListener("input", (e) => {
-      $("betaVal").textContent = Number(e.target.value).toFixed(2);
-    });
-    $("betaSlider").addEventListener("change", async (e) => {
-      render(await api("/api/physics", "POST", { metabolic_beta: Number(e.target.value) }));
-    });
-    $("btnInspector").addEventListener("click", () => {
+    function toggleInspector() {
       const ins = $("inspector");
       ins.classList.toggle("collapsed");
       $("btnInspector").classList.toggle("btn-active", !ins.classList.contains("collapsed"));
-      if (!ins.classList.contains("collapsed") && state.snap) {
-        drawSurvivalChart(state.snap);
-        drawTrajChart(state.snap);
-      }
-    });
-    window.addEventListener("keydown", (e) => {
-      if (e.key.toLowerCase() === "i" && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA") {
-        $("btnInspector").click();
-      }
-    });
-    $("btnReset").addEventListener("click", async () => {
-      render(await api("/api/reset", "POST", {}));
-    });
-    $("btnApi").addEventListener("click", () => $("apiModal").classList.add("open"));
-    $("btnApiCancel").addEventListener("click", () => $("apiModal").classList.remove("open"));
-    $("btnApiSave").addEventListener("click", async () => {
-      const snap = await api("/api/api_config", "POST", {
-        provider: $("apiProvider").value,
-        model_id: $("apiModel").value,
-        base_url: $("apiUrl").value,
-        api_key: $("apiKey").value,
-        activate: true,
-      });
-      $("apiModal").classList.remove("open");
-      render(snap);
-    });
-
-    async function poll() {
-      if (!state.busy) {
-        try { render(await api("/api/state")); } catch (_) {}
+      if (!ins.classList.contains("collapsed") && state.lastSnap) {
+        drawSurvivalChart(state.lastSnap);
+        drawTrajChart(state.lastSnap);
       }
     }
-    poll();
-    setInterval(poll, 1600);
-    setInterval(renderClockTick, 1000);
+
+    $("btnSend").onclick = sendMessage;
+    $("msgInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+    });
+    $("btnInspector").onclick = toggleInspector;
+
+    document.addEventListener("keydown", (e) => {
+      if ((e.key === "i" || e.key === "I") && document.activeElement !== $("msgInput") && !$("apiModal").classList.contains("open")) {
+        toggleInspector();
+      }
+    });
+
+    $("btnReset").onclick = async () => {
+      if (state.busy) return;
+      setBusy(true);
+      try {
+        state.lastRenderedMsgIds = "";
+        renderSnapshot(await api("/api/reset", { method: "POST" }));
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    $("substrateSelect").onchange = async (e) => {
+      renderSnapshot(await api("/api/substrate", { method: "POST", body: JSON.stringify({ substrate: e.target.value }) }));
+    };
+
+    $("btnAutoBeta").onclick = async () => {
+      const nextAuto = !state.betaAuto;
+      renderSnapshot(await api("/api/physics", { method: "POST", body: JSON.stringify({ beta_auto: nextAuto }) }));
+    };
+
+    $("betaSlider").oninput = (e) => {
+      $("betaVal").textContent = Number(e.target.value).toFixed(2);
+    };
+    $("betaSlider").onchange = async (e) => {
+      renderSnapshot(await api("/api/physics", {
+        method: "POST",
+        body: JSON.stringify({ metabolic_beta: Number(e.target.value), beta_auto: false }),
+      }));
+    };
+
+    // Glass-Box-only Silence Clock Step buttons (+1m, +15m, +1h, +1d, +3d)
+    document.querySelectorAll(".clock-step").forEach((btn) => {
+      btn.onclick = async () => {
+        if (state.busy) return;
+        const sec = Number(btn.getAttribute("data-sec") || 60);
+        setBusy(true);
+        try {
+          renderSnapshot(await api("/api/advance_clock", { method: "POST", body: JSON.stringify({ seconds: sec }) }));
+        } finally {
+          setBusy(false);
+        }
+      };
+    });
+
+    $("btnApi").onclick = () => $("apiModal").classList.add("open");
+    $("btnApiCancel").onclick = () => $("apiModal").classList.remove("open");
+    $("btnApiSave").onclick = async () => {
+      const snap = await api("/api/api_config", {
+        method: "POST",
+        body: JSON.stringify({
+          provider: $("apiProvider").value,
+          model_id: $("apiModel").value.trim(),
+          base_url: $("apiUrl").value.trim(),
+          api_key: $("apiKey").value.trim(),
+          activate: true,
+        }),
+      });
+      $("apiModal").classList.remove("open");
+      renderSnapshot(snap);
+    };
+
+    // Live 1s quiet timer + 2.5s sync with autonomous server Portal heartbeat
+    setInterval(() => {
+      if (state.lastSnap) updatePresenceHeader(state.lastSnap);
+    }, 1000);
+
+    setInterval(async () => {
+      if (state.busy) return;
+      try {
+        const snap = await api("/api/state");
+        renderSnapshot(snap);
+      } catch (_) {}
+    }, 2500);
+
+    (async () => {
+      renderSnapshot(await api("/api/state"));
+      $("msgInput").focus();
+    })();
   </script>
 </body>
 </html>

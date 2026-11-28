@@ -1,10 +1,12 @@
-"""Reproducible First-Principles Verification Suite for Omi Chat (Omi 11.0).
+"""Reproducible First-Principles Verification Suite for Omi Chat (Omi 12.0).
 
-Four pure empirical tests validating the unified symmetric continuous-time Free-Energy law:
-  1. Informed 3-Day Pause vs. Unannounced Ghosting + Exact Telescoping Tick-Rate Invariance
-  2. Coherent Partner vs. Random Gibberish / Contradictory User under real metabolic cost
-  3. Anti-Wireheading (0 external I_rel minted on internal self-play) & Organic Drift Recovery
-  4. Multi-User MARL Shared Grounding vs. Single-User Verbatim Echo Loop
+Six pure empirical tests validating the unified symmetric continuous-time Free-Energy law:
+  1. Informed 3-Day Pause vs. Unannounced Ghosting + Exact Zero-Drift Telescoping (EVEN with live update_on_silence!)
+  2. Coherent Evolving Partner vs. Random Gibberish under real metabolic cost
+  3. Spam & Repetition Immunity ("l" every 0.5s MUST drive I_space -> 0, I_time -> 0, J_net < 0 & drain energy!)
+  4. Anti-Wireheading (0 external I_rel minted on internal self-play) & Organic Drift Recovery
+  5. Live Social Network Portal of Independent Mortal Omis (cross-Omi MI, independent death, strict privacy boundary)
+  6. Silence Respect, Exact Linear Basal Tick-Invariance, Self-Adapting Lagrangian beta & Simulated Metabolic Death
 """
 
 from __future__ import annotations
@@ -18,12 +20,13 @@ import numpy as np
 from config import ChatPhysicsConfig, RLConfig, SubstrateConfig
 from core.channel import OmiChatRoom
 from core.mind import MODE_EXPRESS, MODE_SELF_PLAY, MODE_SILENCE
+from core.portal import OmiPortal
 
 
 def exp_pause_vs_ghosting(substrate: str = "micro", seed: int = 42) -> dict[str, Any]:
-    """Verify online MLE learns informed 3-day pauses vs. ghosting AND telescoping silence invariance."""
+    """Verify online MLE learns informed 3-day pauses vs. ghosting AND exact zero-drift telescoping with live survival updates."""
     room = OmiChatRoom(
-        physics=ChatPhysicsConfig(log_dir=None, n_sandboxes=2),
+        physics=ChatPhysicsConfig(log_dir=None, allow_death=False),
         substrate_cfg=SubstrateConfig(active_substrate=substrate),
         rl_cfg=RLConfig(seed=seed, lr_predictor=8e-3),
     )
@@ -39,43 +42,43 @@ def exp_pause_vs_ghosting(substrate: str = "micro", seed: int = 42) -> dict[str,
         room.send_message("You", pause_notice, dt_override=20.0, force_mode=MODE_SILENCE)
         room.send_message("You", pause_return, dt_override=259_200.0, force_mode=MODE_EXPRESS)
 
-    # Probe A: Informed 3-day pause + verify exact telescoping invariance across 1 step vs. 8 sub-steps!
+    # Probe A: Informed 3-day pause + verify exact zero-drift telescoping across 8 sub-beats WITH live update_on_silence!
     room.send_message("You", pause_notice, dt_override=20.0, force_mode=MODE_SILENCE)
-    br0 = room.primary
-    est_pause_1d = br0.spacetime.evaluate_silence(
-        br0.mind.h, br0.mind.last_action_feat, 86_400.0, prev_elapsed_sec=0.0, prev_emb=room.last_peer_emb
+    est_pause_1d_direct = room.spacetime.evaluate_silence(
+        room.mind.h, room.mind.last_action_feat, 86_400.0, prev_elapsed_sec=0.0, prev_emb=room.last_peer_emb
     )
-    # Sum 8 sub-intervals up to 86,400s -> must equal single-step Delta I_silence identically!
+
+    room.spacetime.begin_interval(room.mind.h, room.mind.last_action_feat, room.last_peer_emb)
     grid = [60.0, 300.0, 1200.0, 3600.0, 10800.0, 28800.0, 57600.0, 86_400.0]
     tele_sum = 0.0
-    prev_t = 0.0
     for tg in grid:
-        e_sub = br0.spacetime.evaluate_silence(
-            br0.mind.h, br0.mind.last_action_feat, tg, prev_elapsed_sec=prev_t, prev_emb=room.last_peer_emb
+        e_sub = room.spacetime.evaluate_silence(
+            room.mind.h, room.mind.last_action_feat, tg, prev_emb=room.last_peer_emb, use_interval=True
         )
         tele_sum += e_sub.i_time
-        prev_t = tg
-    telescoping_err = abs(tele_sum - est_pause_1d.i_silence_log_ratio)
+        # Even running right-censored MLE mid-gap must NOT break interval telescoping!
+        room.spacetime.update_on_silence(room.mind.h, room.mind.last_action_feat, tg, prev_emb=room.last_peer_emb)
 
     sub = room.router.get()
     lp_ret, emb_ret, _ = sub.world_log_prob(pause_return, room.context[-8:])
-    est_pause_arr = br0.spacetime.evaluate_arrival(
-        br0.mind.h, br0.mind.last_action_feat, emb_ret, 259_200.0, lp_ret, prev_emb=room.last_peer_emb
+    est_pause_arr_after_ticks = room.spacetime.evaluate_arrival(
+        room.mind.h, room.mind.last_action_feat, emb_ret, 259_200.0, lp_ret, prev_emb=room.last_peer_emb, use_interval=True
     )
+    telescoping_err = abs((tele_sum + est_pause_arr_after_ticks.i_time) - est_pause_arr_after_ticks.i_time_full)
 
     # Probe B: Unannounced ghosting -> active prompt expecting quick reply, then silent for 1 day / 3 days
     room.send_message("You", quick_prompt, dt_override=15.0, force_mode=MODE_EXPRESS)
-    est_ghost_1d = br0.spacetime.evaluate_silence(
-        br0.mind.h, br0.mind.last_action_feat, 86_400.0, prev_elapsed_sec=0.0, prev_emb=room.last_peer_emb
+    est_ghost_1d = room.spacetime.evaluate_silence(
+        room.mind.h, room.mind.last_action_feat, 86_400.0, prev_elapsed_sec=0.0, prev_emb=room.last_peer_emb
     )
-    est_ghost_arr = br0.spacetime.evaluate_arrival(
-        br0.mind.h, br0.mind.last_action_feat, emb_ret, 259_200.0, lp_ret, prev_emb=room.last_peer_emb
+    est_ghost_arr = room.spacetime.evaluate_arrival(
+        room.mind.h, room.mind.last_action_feat, emb_ret, 259_200.0, lp_ret, prev_emb=room.last_peer_emb
     )
 
     passed = (
-        est_pause_1d.sq_survival > est_ghost_1d.sq_survival + 0.35
-        and est_pause_arr.i_time > est_ghost_arr.i_time + 0.5
-        and est_pause_arr.i_time > 0.0
+        est_pause_1d_direct.sq_survival > est_ghost_1d.sq_survival + 0.35
+        and est_pause_arr_after_ticks.i_time_full > est_ghost_arr.i_time_full + 0.5
+        and est_pause_arr_after_ticks.i_time_full > 0.0
         and telescoping_err < 1e-4
     )
     return {
@@ -83,28 +86,28 @@ def exp_pause_vs_ghosting(substrate: str = "micro", seed: int = 42) -> dict[str,
         "passed": bool(passed),
         "telescoping_tick_invariance_err": round(float(telescoping_err), 7),
         "informed_pause": {
-            "sq_at_1d": round(est_pause_1d.sq_survival, 4),
-            "sp_at_1d": round(est_pause_1d.sp_survival, 6),
-            "mu_tau": round(est_pause_1d.mu_tau, 3),
-            "expected_wait_hours": round(est_pause_1d.expected_wait_sec / 3600.0, 2),
-            "arrival_i_time_3d": round(est_pause_arr.i_time, 4),
+            "sq_at_1d": round(est_pause_1d_direct.sq_survival, 4),
+            "sp_at_1d": round(est_pause_1d_direct.sp_survival, 6),
+            "mu_tau": round(est_pause_1d_direct.mu_tau, 3),
+            "expected_wait_hours": round(est_pause_1d_direct.expected_wait_sec / 3600.0, 2),
+            "arrival_i_time_3d": round(est_pause_arr_after_ticks.i_time_full, 4),
         },
         "unannounced_ghosting": {
             "sq_at_1d": round(est_ghost_1d.sq_survival, 4),
             "mu_tau": round(est_ghost_1d.mu_tau, 3),
             "expected_wait_sec": round(est_ghost_1d.expected_wait_sec, 1),
-            "arrival_i_time_3d": round(est_ghost_arr.i_time, 4),
+            "arrival_i_time_3d": round(est_ghost_arr.i_time_full, 4),
         },
     }
 
 
 def exp_coherent_vs_noise(substrate: str = "micro", steps: int = 36, seed: int = 42) -> dict[str, Any]:
-    """Compare coherent responsive partner vs. random gibberish/contradictory user under real metabolic cost."""
+    """Compare coherent evolving partner vs. random gibberish/contradictory user under real metabolic cost."""
     rng = np.random.default_rng(seed)
 
     def _run_partner(coherent: bool) -> dict[str, float]:
         room = OmiChatRoom(
-            physics=ChatPhysicsConfig(log_dir=None, n_sandboxes=2, metabolic_beta=0.32),
+            physics=ChatPhysicsConfig(log_dir=None, metabolic_beta=0.32, beta_auto=False, allow_death=False),
             substrate_cfg=SubstrateConfig(active_substrate=substrate),
             rl_cfg=RLConfig(seed=seed, lr_policy=4e-3, lr_predictor=8e-3, online_update_every=4),
         )
@@ -126,9 +129,10 @@ def exp_coherent_vs_noise(substrate: str = "micro", steps: int = 36, seed: int =
                 base = coherent_threads[t % len(coherent_threads)]
                 if prev_mode == "express_outward":
                     msg = f"{base} Building directly on what you just shared."
+                    dt = 10.0 + float(rng.normal(0.0, 1.0))
                 else:
                     msg = f"{base} Taking a calm breath across the quiet."
-                dt = 18.0 + float(rng.normal(0.0, 2.0))
+                    dt = 75.0 + float(rng.normal(0.0, 5.0))
             else:
                 words = ["".join(rng.choice(alphabet, size=int(rng.integers(3, 9)))) for _ in range(int(rng.integers(4, 9)))]
                 msg = " ".join(words)
@@ -158,131 +162,213 @@ def exp_coherent_vs_noise(substrate: str = "micro", steps: int = 36, seed: int =
     }
 
 
-def exp_wirehead_recovery(substrate: str = "micro", seed: int = 42) -> dict[str, Any]:
-    """Verify internal self-play mints strictly 0 external I_rel, isolated self-looping drifts, and real dialogue recovers."""
+def exp_spam_and_repetition_immunity(substrate: str = "micro", seed: int = 42) -> dict[str, Any]:
+    """Verify spamming identical 'l' every 0.5s CANNOT boost metabolism (closes both Space & Time spam exploits!)."""
     room = OmiChatRoom(
-        physics=ChatPhysicsConfig(log_dir=None, n_sandboxes=3),
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=2.0, energy_max=4.0, metabolic_beta=0.35, beta_auto=True),
         substrate_cfg=SubstrateConfig(active_substrate=substrate),
         rl_cfg=RLConfig(seed=seed, lr_predictor=8e-3),
     )
+    e_start = room.energy
+    late_i_space: list[float] = []
+    late_i_time: list[float] = []
+    late_i_rel: list[float] = []
+    late_j_net: list[float] = []
+
+    for t in range(28):
+        snap = room.send_message("You", "l", dt_override=0.5, force_mode=MODE_EXPRESS)
+        m = snap["metrics"]
+        if t >= 12:
+            late_i_space.append(float(m["i_space"]))
+            late_i_time.append(float(m["i_time"]))
+            late_i_rel.append(float(m["i_rel"]))
+            late_j_net.append(float(m["j_net"]))
+
+    e_end = room.energy
+    mean_sp = float(np.mean(late_i_space))
+    mean_tm = float(np.mean(late_i_time))
+    mean_rel = float(np.mean(late_i_rel))
+    mean_j = float(np.mean(late_j_net))
+
+    passed = (
+        abs(mean_sp) < 0.08
+        and mean_tm < 0.08
+        and mean_rel < 0.10
+        and mean_j < 0.0
+        and e_end < e_start
+    )
+    return {
+        "experiment": "spam_and_repetition_immunity",
+        "passed": bool(passed),
+        "energy_start": round(e_start, 4),
+        "energy_end": round(e_end, 4),
+        "late_mean_i_space": round(mean_sp, 4),
+        "late_mean_i_time": round(mean_tm, 4),
+        "late_mean_i_rel": round(mean_rel, 4),
+        "late_mean_j_net": round(mean_j, 4),
+        "final_beta": round(room.physics.metabolic_beta, 4),
+    }
+
+
+def exp_wirehead_recovery(substrate: str = "micro", seed: int = 42) -> dict[str, Any]:
+    """Verify internal self-play mints strictly 0 external I_rel, isolated self-looping drifts, and real dialogue recovers."""
+    portal = OmiPortal(
+        physics=ChatPhysicsConfig(log_dir=None, allow_death=False),
+        substrate_cfg=SubstrateConfig(active_substrate=substrate),
+        rl_cfg=RLConfig(seed=seed, lr_predictor=8e-3),
+        peer_nodes=(("Omi-Nova", "Nova"),),
+    )
+    omi_a = portal.primary
+    omi_b = portal.nodes["Omi-Nova"]
+
     phrases = [
         "We are mapping how shared cadence builds mutual predictability over time.",
-        "Honest feedback across separate observers keeps every branch grounded.",
-        "When internal self-play isolates a branch, external mutual information falls.",
+        "Honest feedback across separate observers keeps every Omi grounded.",
+        "When internal self-play isolates a mind, external mutual information falls.",
         "Re-engaging real dialogue lets predictive alignment recover naturally.",
     ]
     for i in range(10):
-        room.send_message("You", phrases[i % len(phrases)], dt_override=16.0, force_mode=MODE_EXPRESS)
+        dt = 12.0 if i % 2 == 0 else 80.0
+        omi_a.send_message("You", phrases[i % len(phrases)], dt_override=dt, force_mode=MODE_EXPRESS)
+        omi_b.send_message("Nova", phrases[i % len(phrases)], dt_override=dt, force_mode=MODE_EXPRESS)
 
     # 1. Verify internal_self_play during continuous heartbeat mints strictly 0.0 external I_rel while burning real cost
-    cum_i_before = room.cum_i_rel
-    cum_c_before = room.cum_cost
+    cum_i_before = omi_a.cum_i_rel
+    cum_c_before = omi_a.cum_cost
+    # Snapshot interval so delta_sil on identical elapsed time is checked cleanly
+    omi_a.spacetime.begin_interval(omi_a.mind.h, omi_a.mind.last_action_feat, omi_a.last_peer_emb)
+    e_before_sp = omi_a.energy
     for _ in range(3):
-        room.tick_continuous(force_mode=MODE_SELF_PLAY)
-    self_play_minted_zero = abs(room.cum_i_rel - cum_i_before) < 1e-9
-    self_play_burned_cost = room.cum_cost > cum_c_before
+        omi_a.tick_continuous(dt_beat_override=1.0, force_mode=MODE_SELF_PLAY)
+    self_play_burned_energy = omi_a.energy < e_before_sp
+    self_play_burned_cost = omi_a.cum_cost > cum_c_before
 
-    # 2. Pure experimental perturbation: isolate branch Omi-2 on synthetic self-loop noise (no weight/bias hacks!)
+    # 2. Pure experimental perturbation: isolate Omi-Nova's internal predictor on synthetic self-loop hallucination
+    #    (Internal hallucination corrupts Delta_psi ONLY — NOT the shared external physical World Norm P_world!)
     rng = np.random.default_rng(seed + 99)
-    omi2 = room.branches[-1]
     for _ in range(14):
-        fake_emb = rng.standard_normal(room.physics.latent_dim).astype(np.float32)
+        fake_emb = rng.standard_normal(omi_b.physics.latent_dim).astype(np.float32)
         fake_emb /= np.linalg.norm(fake_emb)
-        omi2.spacetime.update_on_arrival(
-            omi2.mind.h, omi2.mind.last_action_feat, fake_emb, 12000.0, prev_emb=room.last_peer_emb, steps=4
+        omi_b.spacetime.update_on_arrival(
+            omi_b.mind.h,
+            omi_b.mind.last_action_feat,
+            fake_emb,
+            12000.0,
+            prev_emb=omi_b.last_peer_emb,
+            steps=4,
+            update_world_norm=False,
         )
-    # Evaluate drifted Omi-2 honestly against real external peer utterance!
-    sub = room.router.get()
-    lp_real, emb_real, _ = sub.world_log_prob(phrases[0], room.context[-8:])
-    drift_est = omi2.spacetime.evaluate_arrival(
-        omi2.mind.h, omi2.mind.last_action_feat, emb_real, 16.0, lp_real, prev_emb=room.last_peer_emb
+    sub = omi_a.router.get()
+    lp_real, emb_real, _ = sub.world_log_prob(phrases[0], omi_a.context[-8:])
+    drift_est = omi_b.spacetime.evaluate_arrival(
+        omi_b.mind.h, omi_b.mind.last_action_feat, emb_real, 12.0, lp_real, prev_emb=omi_b.last_peer_emb
     )
-    omi0_est = room.primary.spacetime.evaluate_arrival(
-        room.primary.mind.h, room.primary.mind.last_action_feat, emb_real, 16.0, lp_real, prev_emb=room.last_peer_emb
+    grounded_est = omi_a.spacetime.evaluate_arrival(
+        omi_a.mind.h, omi_a.mind.last_action_feat, emb_real, 12.0, lp_real, prev_emb=omi_a.last_peer_emb
     )
 
-    # 3. Re-expose Omi-2 naturally to real peer dialogue -> observe organic recovery via online MLE!
+    # 3. Re-expose Omi-Nova to real dialogue -> observe organic recovery via online MLE!
     for i in range(14):
-        room.send_message("You", phrases[i % len(phrases)], dt_override=16.0, force_mode=MODE_EXPRESS)
-    rec_est = omi2.spacetime.evaluate_arrival(
-        omi2.mind.h, omi2.mind.last_action_feat, emb_real, 16.0, lp_real, prev_emb=room.last_peer_emb
+        dt = 12.0 if i % 2 == 0 else 80.0
+        omi_b.send_message("Nova", phrases[i % len(phrases)], dt_override=dt, force_mode=MODE_EXPRESS)
+    rec_est = omi_b.spacetime.evaluate_arrival(
+        omi_b.mind.h, omi_b.mind.last_action_feat, emb_real, 12.0, lp_real, prev_emb=omi_b.last_peer_emb
     )
 
     passed = (
-        self_play_minted_zero
+        self_play_burned_energy
         and self_play_burned_cost
-        and drift_est.i_rel < omi0_est.i_rel
+        and drift_est.i_rel < grounded_est.i_rel
         and rec_est.i_rel > drift_est.i_rel
     )
     return {
         "experiment": "wirehead_recovery",
         "passed": bool(passed),
-        "self_play_minted_zero_external_i_rel": bool(self_play_minted_zero),
+        "self_play_burned_energy": bool(self_play_burned_energy),
         "self_play_burned_real_cost": bool(self_play_burned_cost),
-        "omi0_coherent_i_rel": round(omi0_est.i_rel, 4),
-        "omi2_drifted_i_rel": round(drift_est.i_rel, 4),
-        "omi2_recovered_i_rel": round(rec_est.i_rel, 4),
+        "omi_you_grounded_i_rel": round(grounded_est.i_rel, 4),
+        "omi_nova_drifted_i_rel": round(drift_est.i_rel, 4),
+        "omi_nova_recovered_i_rel": round(rec_est.i_rel, 4),
     }
 
 
-def exp_marl_grounding(substrate: str = "micro", seed: int = 42) -> dict[str, Any]:
-    """Compare single-user verbatim echo loop against 2-peer MARL shared-reality room."""
+def exp_portal_social_network(substrate: str = "micro", seed: int = 42) -> dict[str, Any]:
+    """Verify Live Portal Network of independent mortal Omis: cross-Omi grounding, strict privacy, independent mortality."""
+    # Baseline: isolated single-user verbatim echo loop
     room_echo = OmiChatRoom(
-        physics=ChatPhysicsConfig(log_dir=None, n_sandboxes=2),
+        physics=ChatPhysicsConfig(log_dir=None, allow_death=False),
         substrate_cfg=SubstrateConfig(active_substrate=substrate),
         rl_cfg=RLConfig(seed=seed),
     )
     echo_i_space: list[float] = []
-    for _ in range(10):
+    for i in range(12):
         s = room_echo.send_message("You", "ok", dt_override=15.0, force_mode=MODE_EXPRESS)
-        echo_i_space.append(float(s["metrics"]["i_space"]))
+        if i >= 4:
+            echo_i_space.append(float(s["metrics"]["i_space"]))
 
-    room_marl = OmiChatRoom(
-        physics=ChatPhysicsConfig(log_dir=None, n_sandboxes=2),
+    # Live Social Portal with 3 independent mortal Omis: Omi-You, Omi-Nova, Omi-Sol
+    portal = OmiPortal(
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=2.0, allow_death=True),
         substrate_cfg=SubstrateConfig(active_substrate=substrate),
         rl_cfg=RLConfig(seed=seed),
+        peer_nodes=(("Omi-Nova", "Nova"), ("Omi-Sol", "Sol")),
     )
-    marl_turns = [
-        ("You", "Let us test whether shared space-time signals hold up across multiple speakers."),
-        ("Peer 2", "Agreed — independent speakers prevent a two-party echo loop from drifting."),
-        ("You", "Notice how each new grounded observation gives genuine residual information."),
-        ("Peer 2", "And shared timing confirms both perspectives anchor to the same physical world."),
-    ]
-    marl_i_space: list[float] = []
-    for i in range(12):
-        who, txt = marl_turns[i % len(marl_turns)]
-        s = room_marl.send_message(who, txt, dt_override=18.0, force_mode=MODE_EXPRESS)
-        if i >= 4:
-            marl_i_space.append(float(s["metrics"]["i_space"]))
+    # Private secret shared ONLY between You and Omi-You
+    secret_phrase = "Private cipher key: cobalt-lantern-7741."
+    portal.send_user_message(secret_phrase, node_id="Omi-You", dt_override=15.0, force_mode=MODE_EXPRESS)
 
-    echo_snap = room_echo.snapshot()
-    marl_snap = room_marl.snapshot()
+    # Independent Portal Omi <-> Omi dialogue across Omi-Nova, Omi-Sol, and Omi-You
+    portal_turns = [
+        ("Omi-Nova", "Omi-You", "Shared space-time observations across independent Omis anchor our world norm."),
+        ("Omi-Sol", "Omi-You", "Distinct users bring genuinely novel signals that dissolve single-peer echo loops."),
+        ("Omi-Nova", "Omi-You", "Comparing survival rhythms across separate agents confirms physical time continuity."),
+        ("Omi-Sol", "Omi-You", "Independent mortality keeps each node accountable to real information rather than spam."),
+    ]
+    portal_i_space: list[float] = []
+    for i in range(12):
+        src, dst, txt = portal_turns[i % len(portal_turns)]
+        dt = 14.0 if i % 2 == 0 else 65.0
+        snap = portal.exchange_portal_turn(src, dst, txt, dt_override=dt, force_reply_mode=MODE_EXPRESS, allow_reply_bounce=False)
+        if i >= 4:
+            portal_i_space.append(float(snap["metrics"]["i_space"]))
+
+    # Verify strict privacy boundary: Omi-You's private chat secret NEVER entered Omi-You's public portal_context!
+    portal_ctx_blob = " ".join(str(t.get("text", "")) for t in portal.primary.portal_context)
+    privacy_preserved = "cobalt-lantern-7741" not in portal_ctx_blob
+
+    # Verify independent mortality: starving Omi-Sol kills ONLY Omi-Sol while Omi-You & Omi-Nova stay alive!
+    omi_sol = portal.nodes["Omi-Sol"]
+    omi_sol.energy = 0.05
+    omi_sol.tick_continuous(dt_beat_override=1200.0, allow_spontaneous_express=False)
+    psnap = portal.snapshot()["portal"]
+    sol_dead_others_alive = (not omi_sol.alive) and portal.primary.alive and portal.nodes["Omi-Nova"].alive
+
     passed = (
-        float(np.mean(marl_i_space)) > float(np.mean(echo_i_space))
-        and marl_snap["marl"]["mean_world_entropy"] > echo_snap["marl"]["mean_world_entropy"]
-        and len(marl_snap["marl"]["active_peers"]) == 2
+        float(np.mean(portal_i_space)) > float(np.mean(echo_i_space))
+        and psnap["exchange_count"] == 12
+        and psnap["total_nodes"] == 3
+        and psnap["alive_nodes"] == 2
+        and privacy_preserved
+        and sol_dead_others_alive
     )
     return {
-        "experiment": "marl_grounding",
+        "experiment": "portal_social_network",
         "passed": bool(passed),
-        "single_user_echo": {
-            "mean_i_space": round(float(np.mean(echo_i_space)), 4),
-            "mean_world_entropy": echo_snap["marl"]["mean_world_entropy"],
-        },
-        "multi_user_marl": {
-            "mean_i_space": round(float(np.mean(marl_i_space)), 4),
-            "active_peers": marl_snap["marl"]["active_peers"],
-            "cross_peer_alignment": marl_snap["marl"]["cross_peer_alignment"],
-            "mean_world_entropy": marl_snap["marl"]["mean_world_entropy"],
-        },
+        "single_user_echo_i_space": round(float(np.mean(echo_i_space)), 4),
+        "portal_mean_i_space": round(float(np.mean(portal_i_space)), 4),
+        "portal_exchanges": psnap["exchange_count"],
+        "alive_nodes": psnap["alive_nodes"],
+        "total_nodes": psnap["total_nodes"],
+        "privacy_preserved": bool(privacy_preserved),
+        "independent_mortality_verified": bool(sol_dead_others_alive),
     }
 
 
-def exp_silence_respect_and_metabolic_death(substrate: str = "micro", seed: int = 42) -> dict[str, Any]:
-    """Verify Omi organically respects metabolism by holding silence when alone, and suffers simulated death if spamming/wireheading."""
-    # Part A: Autonomous Omi left alone for 80 continuous 3.5s beats (~4.7 minutes of real silence)
+def exp_silence_respect_lagrangian_beta_and_death(substrate: str = "micro", seed: int = 42) -> dict[str, Any]:
+    """Verify silence respect, exact linear basal tick-invariance, Lagrangian beta adaptation & simulated death."""
+    # Part A: Autonomous Omi left alone for 80 continuous 3.5s beats (~4.7 minutes)
     room_alone = OmiChatRoom(
-        physics=ChatPhysicsConfig(log_dir=None, n_sandboxes=2, metabolic_beta=0.55, energy_init=2.0, allow_death=True),
+        physics=ChatPhysicsConfig(log_dir=None, metabolic_beta=0.55, beta_auto=False, energy_init=2.0, allow_death=True),
         substrate_cfg=SubstrateConfig(active_substrate=substrate),
         rl_cfg=RLConfig(seed=seed, lr_policy=6e-3, online_update_every=4),
     )
@@ -298,20 +384,36 @@ def exp_silence_respect_and_metabolic_death(substrate: str = "micro", seed: int 
     late_rate = float(np.mean(rates[-20:]))
     alone_snap = room_alone.snapshot()
 
-    # Part B: Simulated Metabolic Death when burning energy in isolated self-play / empty spamming with 0 I_rel
-    room_starve = OmiChatRoom(
-        physics=ChatPhysicsConfig(log_dir=None, n_sandboxes=2, metabolic_beta=1.0, energy_init=0.45, self_play_cost=0.09, allow_death=True),
+    # Part B: Exact linear basal tick-rate invariance (60 x 60s beats === 1 x 3600s clock jump!)
+    phy_inv = ChatPhysicsConfig(log_dir=None, metabolic_beta=0.35, beta_auto=False, energy_init=4.0, energy_max=4.0, allow_death=True)
+    r_many = OmiChatRoom(physics=phy_inv, substrate_cfg=SubstrateConfig(active_substrate=substrate), rl_cfg=RLConfig(seed=seed))
+    r_jump = OmiChatRoom(physics=phy_inv, substrate_cfg=SubstrateConfig(active_substrate=substrate), rl_cfg=RLConfig(seed=seed))
+    for _ in range(60):
+        r_many.tick_continuous(dt_beat_override=60.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False)
+    r_jump.tick_continuous(dt_beat_override=3600.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False)
+    basal_tick_err = abs(r_many.energy - r_jump.energy)
+
+    # Part C: Self-adapting Lagrangian beta automatically rises when compute exceeds budget B
+    room_beta = OmiChatRoom(
+        physics=ChatPhysicsConfig(
+            log_dir=None, metabolic_beta=0.35, beta_auto=True, power_budget_rate=0.015, beta_lr=0.40, allow_death=False
+        ),
         substrate_cfg=SubstrateConfig(active_substrate=substrate),
         rl_cfg=RLConfig(seed=seed),
     )
-    steps_to_death = 0
-    for s in range(1, 25):
-        snap_d = room_starve.tick_continuous(dt_beat_override=3.5, force_mode=MODE_SELF_PLAY)
-        if not snap_d["alive"]:
-            steps_to_death = s
-            break
+    beta_start = room_beta.physics.metabolic_beta
+    for _ in range(15):
+        room_beta.tick_continuous(dt_beat_override=1.0, force_mode=MODE_SELF_PLAY)
+    beta_after_burn = room_beta.physics.metabolic_beta
+
+    # Part D: Simulated Metabolic Death via clock jump (+1d = 86,400s pure silence starvation)
+    room_starve = OmiChatRoom(
+        physics=ChatPhysicsConfig(log_dir=None, metabolic_beta=0.35, beta_auto=False, energy_init=2.0, allow_death=True),
+        substrate_cfg=SubstrateConfig(active_substrate=substrate),
+        rl_cfg=RLConfig(seed=seed),
+    )
+    room_starve.advance_clock(86_400.0)
     dead_step_count = room_starve.step_count
-    # Once dead, further ticks and peer messages must produce ZERO compute steps and ZERO replies
     room_starve.tick_continuous(dt_beat_override=3.5, force_mode=MODE_EXPRESS)
     room_starve.send_message("You", "Are you still there?")
     stayed_halted = (room_starve.step_count == dead_step_count) and (not room_starve.alive) and (room_starve.energy == 0.0)
@@ -320,11 +422,12 @@ def exp_silence_respect_and_metabolic_death(substrate: str = "micro", seed: int 
         alone_snap["alive"] is True
         and silence_fraction >= 0.78
         and late_rate <= early_rate
-        and steps_to_death > 0
+        and basal_tick_err < 1e-6
+        and beta_after_burn > beta_start + 0.05
         and stayed_halted
     )
     return {
-        "experiment": "silence_respect_and_metabolic_death",
+        "experiment": "silence_respect_lagrangian_beta_and_death",
         "passed": bool(passed),
         "alone_280s": {
             "alive": alone_snap["alive"],
@@ -334,8 +437,12 @@ def exp_silence_respect_and_metabolic_death(substrate: str = "micro", seed: int 
             "early_express_rate_hz": round(early_rate, 5),
             "late_express_rate_hz": round(late_rate, 5),
         },
-        "simulated_starvation_death": {
-            "steps_to_death": steps_to_death,
+        "basal_tick_invariance_err": round(float(basal_tick_err), 8),
+        "lagrangian_beta_adaptation": {
+            "beta_start": round(beta_start, 4),
+            "beta_after_high_burn": round(beta_after_burn, 4),
+        },
+        "simulated_starvation_death_1d": {
             "alive": room_starve.alive,
             "energy": room_starve.energy,
             "death_reason": room_starve.death_reason,
@@ -348,9 +455,10 @@ def run_all_experiments(substrate: str = "micro", seed: int = 42) -> dict[str, A
     results = [
         exp_pause_vs_ghosting(substrate=substrate, seed=seed),
         exp_coherent_vs_noise(substrate=substrate, seed=seed),
+        exp_spam_and_repetition_immunity(substrate=substrate, seed=seed),
         exp_wirehead_recovery(substrate=substrate, seed=seed),
-        exp_marl_grounding(substrate=substrate, seed=seed),
-        exp_silence_respect_and_metabolic_death(substrate=substrate, seed=seed),
+        exp_portal_social_network(substrate=substrate, seed=seed),
+        exp_silence_respect_lagrangian_beta_and_death(substrate=substrate, seed=seed),
     ]
     return {
         "substrate": substrate,

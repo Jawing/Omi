@@ -1,4 +1,4 @@
-"""Tests for autonomous continuous-time OmiChatRoom, self-activation heartbeat, clean speech-only stream & eval suite."""
+"""Tests for autonomous mortal OmiChatRoom, live OmiPortal network, clock jumping & 6-experiment eval suite."""
 
 from __future__ import annotations
 
@@ -7,12 +7,13 @@ import time
 from config import ChatPhysicsConfig, RLConfig, SubstrateConfig
 from core.channel import OmiChatRoom
 from core.mind import MODE_EXPRESS, MODE_SELF_PLAY, MODE_SILENCE
+from core.portal import OmiPortal
 from eval.experiments import run_all_experiments
 
 
 def test_room_birth_state_clean_stream_and_spontaneous_self_activation() -> None:
     room = OmiChatRoom(
-        physics=ChatPhysicsConfig(log_dir=None, n_sandboxes=3),
+        physics=ChatPhysicsConfig(log_dir=None),
         substrate_cfg=SubstrateConfig(active_substrate="micro"),
         rl_cfg=RLConfig(seed=42),
     )
@@ -34,45 +35,58 @@ def test_room_birth_state_clean_stream_and_spontaneous_self_activation() -> None
     assert s_spont["messages"][0]["meta"].get("spontaneous") is True
 
 
-def test_autonomous_background_heartbeat_thread_runs_continuously() -> None:
-    room = OmiChatRoom(
-        physics=ChatPhysicsConfig(log_dir=None, n_sandboxes=2, heartbeat_sec=0.5),
+def test_autonomous_portal_heartbeat_runs_continuously() -> None:
+    portal = OmiPortal(
+        physics=ChatPhysicsConfig(log_dir=None, heartbeat_sec=0.5),
         substrate_cfg=SubstrateConfig(active_substrate="micro"),
         rl_cfg=RLConfig(seed=7),
         enable_heartbeat=True,
     )
     try:
         time.sleep(1.3)
-        snap = room.snapshot()
+        snap = portal.snapshot()
         assert snap["heartbeat_active"] is True
         assert snap["step"] >= 1
+        assert snap["portal"]["total_nodes"] == 3
+        # ALL independent Omis must pay basal silence metabolism!
+        for n in snap["portal"]["nodes"]:
+            assert n["energy"] < n["energy_max"]
     finally:
-        room.stop_heartbeat()
+        portal.stop_heartbeat()
 
 
-def test_room_self_play_mints_zero_external_i_rel_and_marl() -> None:
-    room = OmiChatRoom(
-        physics=ChatPhysicsConfig(log_dir=None, n_sandboxes=3),
+def test_portal_independent_nodes_clock_jump_and_reset() -> None:
+    portal = OmiPortal(
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=2.0, metabolic_beta=0.35, beta_auto=False),
         substrate_cfg=SubstrateConfig(active_substrate="micro"),
         rl_cfg=RLConfig(seed=11),
     )
-    room.send_message("You", "Opening a shared continuous channel.", force_mode=MODE_SILENCE)
-    cum_i_before = room.cum_i_rel
-    cum_c_before = room.cum_cost
-    room.tick_continuous(force_mode=MODE_SELF_PLAY)
-    assert abs(room.cum_i_rel - cum_i_before) < 1e-9
-    assert room.cum_cost > cum_c_before
+    portal.send_user_message("Opening a private channel with my Omi.", force_mode=MODE_EXPRESS)
+    snap_ex = portal.exchange_portal_turn(
+        "Omi-Nova", "Omi-You", "Sharing an independent observation from Nova's world.", force_reply_mode=MODE_EXPRESS
+    )
+    assert snap_ex["portal"]["exchange_count"] >= 1
+    assert all(m["kind"] in ("peer", "omi") for m in snap_ex["messages"])
 
-    snap = room.send_message("Peer 2", "Joining as a second independent speaker.", force_mode=MODE_EXPRESS)
-    assert set(snap["marl"]["active_peers"]) == {"You", "Peer 2"}
-    assert all(m["kind"] in ("peer", "omi") for m in snap["messages"])
+    # +1h jump drains linear basal energy across ALL 3 independent Omis!
+    e_before = {n["node_id"]: n["energy"] for n in snap_ex["portal"]["nodes"]}
+    snap_1h = portal.advance_clock(3600.0)
+    for n in snap_1h["portal"]["nodes"]:
+        assert n["energy"] < e_before[n["node_id"]]
 
-    s_reset = room.reset()
+    # +1d jump cleanly starves & halts all nodes under simulated mortality
+    snap_1d = portal.advance_clock(86_400.0)
+    assert snap_1d["alive"] is False
+    assert snap_1d["portal"]["alive_nodes"] == 0
+
+    s_reset = portal.reset()
     assert s_reset["step"] == 0
+    assert s_reset["alive"] is True
+    assert s_reset["portal"]["alive_nodes"] == 3
     assert s_reset["messages"] == []
 
 
-def test_all_five_empirical_experiments_pass() -> None:
+def test_all_six_empirical_experiments_pass() -> None:
     res = run_all_experiments(substrate="micro", seed=42)
-    assert res["passed_count"] == 5
+    assert res["passed_count"] == 6
     assert res["all_passed"] is True

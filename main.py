@@ -1,4 +1,4 @@
-"""Omi Chat (Omi 11.0) — Entry Point: serve | chat | eval."""
+"""Omi Chat (Omi 12.0) — Entry Point: serve | chat | eval."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from ui.server import run_server
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="omi",
-        description="Omi Chat — Continuous-Time Space-Time Relational Intelligence & Glass-Box Studio",
+        description="Omi Chat — Continuous-Time Space-Time Relational Intelligence & Live Portal Studio",
     )
     sub = parser.add_subparsers(dest="cmd", required=False)
 
@@ -27,7 +27,7 @@ def main(argv: list[str] | None = None) -> int:
     p_chat = sub.add_parser("chat", help="Start interactive terminal Omi Chat session")
     p_chat.add_argument("--substrate", default="hf_instruct")
 
-    p_eval = sub.add_parser("eval", help="Run the 4-experiment Space-Time / Anti-Wireheading / MARL verification suite")
+    p_eval = sub.add_parser("eval", help="Run the 6-experiment Space-Time / Spam Immunity / Portal / Metabolism verification suite")
     p_eval.add_argument("--substrate", default="micro")
     p_eval.add_argument("--seed", type=int, default=42)
 

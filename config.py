@@ -1,13 +1,16 @@
-"""Central pure-physics configuration for Omi Chat (Omi 11.0).
+"""Central pure-physics configuration for Omi Chat (Omi 12.0).
 
-Zero handcrafted reward tables, zero persona prompt adjectives, zero artificial gate heads.
-Everything reduces to one symmetric continuous-time Free-Energy law:
+Zero handcrafted reward tables, zero persona prompt adjectives, zero artificial gate heads,
+zero hardcoded English word lists. Everything reduces to one symmetric continuous-time Free-Energy law:
 
-    J = (1 / T) * [ sum_j I(A_j ; B | W) - beta * integral c(a_t) dt ]
+    J = lim_{T->inf} (1 / T) * E[ sum_j I(A_j ; B | W)|_{[0,T]} - beta * integral_0^T c(a_t) dt ]
 
-with simulated finite metabolic energy reservoir E(t) integrating J_t:
+with context-conditioned World Norm P_world(x_k, dt_k | c_k), self-adapting Lagrangian beta
+for physical power budget B, simulated finite metabolic energy reservoir E(t) integrating:
 
-    dE / dt = I_rel(t) - beta * c(a_t),    E(t) <= 0  =>  metabolic halt (simulated death).
+    dE / dt = max(0, I_rel_ext(t)) - beta * c(a_t),    E(t) <= 0  =>  metabolic halt (death),
+
+and a live Social Portal network of independent, mortal (User, Omi) nodes.
 """
 
 from __future__ import annotations
@@ -41,21 +44,31 @@ class SubstrateConfig:
 
 @dataclass
 class ChatPhysicsConfig:
-    """Irreducible Space x Time x Simulated Metabolism physics."""
+    """Irreducible Space x Time x Simulated Metabolism physics + Lagrangian power budget."""
 
     latent_dim: int = 32               # Compact semantic vector projected from substrate hidden state
     action_latent_dim: int = 8         # Unlabeled continuous expressive vector z_act in R^8
     hidden_dim: int = 64               # Recurrent GRU relational memory state h_t
-    metabolic_beta: float = 0.35       # Exchange weight beta in J = I_rel - beta * c(a_t)
-    basal_cost_per_sec: float = 0.0015 # Continuous basal stillness burn per second while alive
+
+    # Self-adapting Lagrangian multiplier beta for physical compute power budget B
+    metabolic_beta: float = 0.35       # Initial / manual exchange rate beta in J = I_rel - beta * c(a_t)
+    beta_auto: bool = True             # Online Lagrangian dual ascent: beta <- clip(beta + lr*(c_rate - B_eff))
+    power_budget_rate: float = 0.015   # Target sustainable compute rate B (cost units / sec)
+    beta_lr: float = 0.25              # Dual-ascent adaptation step size
+    beta_min: float = 0.05             # Lower bound for numerical stability
+    beta_max: float = 3.0              # Upper bound for numerical stability
+
+    # Simulated virtual body (linear exact continuous-time basal burn -> live or die!)
+    basal_cost_per_sec: float = 0.0015 # Continuous basal stillness burn per second (ZERO cap!)
     self_play_cost: float = 0.06       # Simulated internal rehearsal compute burn
     energy_init: float = 2.0           # Starting finite metabolic energy reserve E(0)
     energy_max: float = 4.0            # Maximum energy reserve E_max
-    allow_death: bool = True           # E(t) <= 0 => simulated metabolic death (halt)
-    world_cadence_rate: float = 0.025  # Generic World Norm baseline rate Lambda_P (~40s expected wait)
-    heartbeat_sec: float = 3.5         # Continuous-time autonomous background heartbeat (seconds)
+    allow_death: bool = True           # E(t) <= 0 => irreversible simulated metabolic death (halt)
+
+    # Neutral Turn-0 birth prior (immediately superseded by context-conditioned P_world(· | c_k))
+    world_cadence_rate: float = 0.025  # Birth prior cadence Lambda_P (~40s expected wait)
+    heartbeat_sec: float = 3.5         # Continuous-time autonomous heartbeat interval (tick-rate invariant!)
     max_context_turns: int = 12        # Rolling window passed to World Norm substrate
-    n_sandboxes: int = 3               # Parallel sandboxed Omi branches
     log_dir: str | None = "runs/omi_chat"
 
     def to_dict(self) -> dict[str, Any]:
@@ -64,14 +77,14 @@ class ChatPhysicsConfig:
 
 @dataclass
 class RLConfig:
-    """From-0 recurrent policy + unbiased fast online MLE for residual Space-Time predictor Delta_psi."""
+    """From-0 recurrent policy + unbiased fast online MLE + resting-prior KL regularization."""
 
     lr_policy: float = 3.0e-3
     lr_predictor: float = 5.0e-3
     gamma: float = 0.96
     gae_lambda: float = 0.92
     clip_eps: float = 0.2
-    entropy_coef: float = 0.004        # Gentle exploration that does NOT force spamming over learned silence
+    rest_kl_coef: float = 0.005        # KL regularization toward neutral resting prior (ZERO spam push!)
     value_coef: float = 0.5
     max_grad_norm: float = 0.5
     online_update_every: int = 4

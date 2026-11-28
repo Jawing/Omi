@@ -1,4 +1,4 @@
-"""Interactive Continuous-Time Terminal Chat client for Omi Chat."""
+"""Interactive Continuous-Time Terminal Chat client for Omi Chat (Omi 12.0)."""
 
 from __future__ import annotations
 
@@ -6,11 +6,11 @@ import threading
 import time
 
 from config import ChatPhysicsConfig, RLConfig, SubstrateConfig
-from core.channel import OmiChatRoom
+from core.portal import OmiPortal
 
 
 def run_cli_chat(substrate: str = "hf_instruct") -> None:
-    room = OmiChatRoom(
+    portal = OmiPortal(
         physics=ChatPhysicsConfig(),
         substrate_cfg=SubstrateConfig(active_substrate=substrate),
         rl_cfg=RLConfig(),
@@ -21,15 +21,15 @@ def run_cli_chat(substrate: str = "hf_instruct") -> None:
 
     def _watch_spontaneous() -> None:
         while not stop_evt.wait(0.8):
-            for msg in room.snapshot()["messages"]:
+            for msg in portal.snapshot()["messages"]:
                 if msg["id"] not in seen_ids and msg["kind"] == "omi":
                     seen_ids.add(msg["id"])
                     print(f"\nOmi > {msg['text']}\nYou > ", end="", flush=True)
 
     watcher = threading.Thread(target=_watch_spontaneous, daemon=True)
     watcher.start()
-    print(f"Omi Chat (v11.0.0) · {room.router.active_name} · continuous time active")
-    print("Type freely (prefix with '/peer2 ' to speak as Peer 2, '/reset', or '/quit').\n")
+    print(f"Omi Chat (v12.0.0) · {portal.primary.router.active_name} · live Portal network active")
+    print("Type freely ('/portal' to inspect live nodes, '/reset', or '/quit').\n")
 
     try:
         while True:
@@ -43,18 +43,17 @@ def run_cli_chat(substrate: str = "hf_instruct") -> None:
             if raw in ("/quit", "/exit"):
                 break
             if raw == "/reset":
-                room.reset()
+                portal.reset()
                 seen_ids.clear()
                 print("— reset to neutral birth —")
                 continue
+            if raw == "/portal":
+                p = portal.snapshot()["portal"]
+                for n in p["nodes"]:
+                    print(f"  {n['node_id']} ({n['owner']}) · E={n['energy']:.2f}/{n['energy_max']:.1f} · β={n['beta']:.2f} · {n['status']}")
+                continue
 
-            sender = "You"
-            text = raw
-            if raw.startswith("/peer2 "):
-                sender = "Peer 2"
-                text = raw[len("/peer2 ") :].strip()
-
-            snap = room.send_message(sender, text)
+            snap = portal.send_user_message(raw)
             for msg in snap["messages"]:
                 if msg["id"] not in seen_ids:
                     seen_ids.add(msg["id"])
@@ -63,4 +62,4 @@ def run_cli_chat(substrate: str = "hf_instruct") -> None:
             time.sleep(0.05)
     finally:
         stop_evt.set()
-        room.stop_heartbeat()
+        portal.stop_heartbeat()

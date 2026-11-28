@@ -2,8 +2,10 @@
 
 Strict Tier-1 Honesty Rule:
   - ZERO hidden persona adjectives or character scripts injected into prompts.
-  - Unlabeled z_act maps strictly to physical substrate parameters (temperature, top_p, max_tokens, memory gate)
-    PLUS Best-of-K latent selection (sampling K raw World Norm continuations and letting Omi's RL core select!).
+  - ZERO hardcoded English word blacklists: surrogate world_log_prob uses pure online empirical
+    context-conditioned unigram/bigram surprisal so ANY repeated message ("l", "ok", "123")
+    naturally converges to -log P_world -> 0.
+  - Unlabeled z_act maps strictly to physical sampling controls + Best-of-K latent selection.
 """
 
 from __future__ import annotations
@@ -45,6 +47,91 @@ def hash_semantic_32d(text: str, latent_dim: int = 32) -> np.ndarray:
     return vec
 
 
+def empirical_world_log_prob(text: str, context: list[dict[str, Any]]) -> float:
+    """Pure context-conditioned empirical World Norm log-probability log P_world(x_k | c_k).
+
+    Zero hardcoded word lists! Combines:
+      1. Exact/near-exact utterance repetition predictor over visible recent context c_k
+         (spamming "l", "l", "l" drives P_world(x_k | c_k) -> 1 => -log P_world -> 0.0!).
+      2. Online Laplace-smoothed unigram + bigram model over visible context tokens + character entropy
+         (short low-complexity tokens have higher world probability; novel structured sentences have higher surprisal).
+    """
+    norm_txt = " ".join((text or "").lower().strip().split())
+    if not norm_txt:
+        return 0.0
+    toks = [w.strip(".,!?;:\"'()[]{}") for w in norm_txt.split() if w.strip(".,!?;:\"'()[]{}")]
+    if not toks:
+        toks = [norm_txt]
+
+    recent = context[-12:] if context else []
+    recent_norm = [" ".join(str(tr.get("text", "")).lower().strip().split()) for tr in recent if str(tr.get("text", "")).strip()]
+
+    # 1. Exact utterance repetition check in visible transcript c_k (closes single-token "l" spam completely!)
+    exact_repeats = sum(1 for r in recent_norm if r == norm_txt)
+    if exact_repeats > 0:
+        # Bayesian Dirichlet-multinomial predictive prob of repeating an already-seen utterance:
+        # 1 repeat -> p ~ 0.67 (-lp ~ 0.40), 2 repeats -> p ~ 0.80 (-lp ~ 0.22), 5+ -> -lp < 0.09
+        p_rep = float(exact_repeats) / (float(exact_repeats) + 0.5)
+        # If the last 2+ messages are ALL identical, conditional repeat probability approaches 1.0
+        tail_same = 0
+        for r in reversed(recent_norm):
+            if r == norm_txt:
+                tail_same += 1
+            else:
+                break
+        if tail_same >= 2:
+            p_rep = max(p_rep, float(tail_same + 1) / (float(tail_same) + 1.15))
+        return float(math.log(min(0.995, max(1e-4, p_rep))))
+
+    # 2. Online context-conditioned unigram + bigram probability (zero hardcoded dictionaries!)
+    unigram_counts: dict[str, int] = {}
+    bigram_counts: dict[tuple[str, str], int] = {}
+    total_ctx_toks = 0
+    for r in recent_norm:
+        rtoks = [w.strip(".,!?;:\"'()[]{}") for w in r.split() if w.strip(".,!?;:\"'()[]{}")]
+        for idx, w in enumerate(rtoks):
+            unigram_counts[w] = unigram_counts.get(w, 0) + 1
+            total_ctx_toks += 1
+            if idx + 1 < len(rtoks):
+                bg = (w, rtoks[idx + 1])
+                bigram_counts[bg] = bigram_counts.get(bg, 0) + 1
+
+    # Vocabulary prior mass scales smoothly with message lexical specificity (word length & character diversity)
+    n_toks = len(toks)
+    uniq_toks = len(set(toks))
+    uniq_ratio = float(uniq_toks) / float(max(1, n_toks))
+    mean_word_len = float(sum(len(w) for w in toks)) / float(max(1, n_toks))
+    # Character-level entropy within the message (repetitive chars like "llllll" have H_char = 0!)
+    char_counts: dict[str, int] = {}
+    for ch in norm_txt:
+        char_counts[ch] = char_counts.get(ch, 0) + 1
+    n_ch = float(len(norm_txt))
+    char_ent = -sum((c / n_ch) * math.log(c / n_ch) for c in char_counts.values())
+
+    # Prior vocabulary mass per token: short 1-2 char tokens live in a tiny symbol space; rich multi-char words live in a larger space
+    prior_vocab = 2.0 + 4.0 * max(0.0, mean_word_len - 1.5) * (0.4 + 0.6 * uniq_ratio)
+    token_lps: list[float] = []
+    for i, w in enumerate(toks):
+        c_w = unigram_counts.get(w, 0)
+        p_uni = (c_w + 0.35) / (total_ctx_toks + prior_vocab)
+        if i > 0:
+            prev_w = toks[i - 1]
+            c_prev = unigram_counts.get(prev_w, 0)
+            c_bg = bigram_counts.get((prev_w, w), 0)
+            p_bi = (c_bg + 0.5 * p_uni) / (c_prev + 0.5)
+            p_tok = 0.6 * p_bi + 0.4 * p_uni
+        else:
+            p_tok = p_uni
+        token_lps.append(math.log(max(1e-5, min(0.99, p_tok))))
+
+    mean_tok_lp = float(sum(token_lps) / max(1, len(token_lps)))
+    # Combine per-token surprisal with internal structural complexity (utterances with char_ent -> 0 like "lll" have near-zero surprisal)
+    complexity_scale = min(1.0, (char_ent / 1.4) * (0.35 + 0.65 * uniq_ratio))
+    if n_toks == 1 and len(toks[0]) <= 2:
+        complexity_scale *= 0.45
+    return float(mean_tok_lp * max(0.05, complexity_scale))
+
+
 class HTTPSubstrate(WorldNormSubstrate):
     """Pluggable black-box HTTP substrate (Ollama / OpenAI / Gemini / Anthropic) with strict Tier-1 Best-of-K selection."""
 
@@ -76,26 +163,15 @@ class HTTPSubstrate(WorldNormSubstrate):
         return hash_semantic_32d(text, self.latent_dim)
 
     def world_log_prob(self, text: str, context: list[dict[str, Any]]) -> tuple[float, np.ndarray, MetabolicCost]:
-        """Surrogate World Norm surprise for black-box APIs (honestly labeled surrogate — closed APIs hide prompt logprobs)."""
+        """Pure empirical context-conditioned World Norm surprise for black-box APIs (zero hardcoded word lists)."""
         t0 = time.perf_counter()
         emb = self.encode(text, context)
-        toks = [w for w in (text or "").lower().split() if w]
-        n_toks = max(1, len(toks))
-        uniq_ratio = len(set(toks)) / float(n_toks)
-        # Surrogate: short generic acknowledgments have high world-norm probability (~ -1.1), rich specific phrasing has higher entropy (~ -3.5..-5.5)
-        generic = {"ok", "okay", "k", "yes", "no", "yeah", "sure", "thanks", "hi", "hey", "hello", "cool", "nice"}
-        if n_toks <= 2 and all(w.strip(".,!?") in generic for w in toks):
-            mean_lp = -1.05
-        else:
-            len_term = min(2.2, 0.42 * math.log1p(n_toks))
-            # Compare novelty against recent visible context
-            ctx_words = set()
-            for tr in context[-6:]:
-                ctx_words.update(str(tr.get("text", "")).lower().split())
-            novel = sum(1 for w in toks if w not in ctx_words) / float(n_toks)
-            mean_lp = -(1.4 + len_term + 1.5 * uniq_ratio * (0.4 + 0.6 * novel))
+        mean_lp = empirical_world_log_prob(text, context)
+        n_toks = max(1, len((text or "").split()))
         dt_ms = (time.perf_counter() - t0) * 1000.0
-        cost = MetabolicCost(substrate=self.name, latency_ms=dt_ms, tokens_in=n_toks, tokens_out=0, c_scalar=0.01)
+        # Pure measured token + wall-clock compute cost (zero additive magic offset)
+        c_scalar = 0.0004 * n_toks + 0.001 * (dt_ms / 1000.0)
+        cost = MetabolicCost(substrate=self.name, latency_ms=dt_ms, tokens_in=n_toks, tokens_out=0, c_scalar=max(1e-4, c_scalar))
         return float(mean_lp), emb, cost
 
     def _post_json(self, url: str, payload: dict[str, Any], headers: dict[str, str]) -> dict[str, Any]:
@@ -228,8 +304,10 @@ class HTTPSubstrate(WorldNormSubstrate):
 
         best_txt, best_emb, best_sc = max(candidates, key=lambda c: c[2])
         dt_ms = (time.perf_counter() - t0) * 1000.0
-        usd = (0.0 if self.provider == "ollama" else (tot_in * 0.15e-6 + tot_out * 0.60e-6))
-        c_scalar = (0.18 if self.provider == "ollama" else 0.38) * k_samples + 0.002 * tot_out + 0.00005 * dt_ms
+        usd = 0.0 if self.provider == "ollama" else (tot_in * 0.15e-6 + tot_out * 0.60e-6)
+        # Pure measured token + latency cost proportional to real compute/API usage (zero flat additive hack)
+        tok_weight = 0.002 if self.provider == "ollama" else 0.0045
+        c_scalar = tok_weight * (tot_in + 3.0 * tot_out) + 0.05 * (dt_ms / 1000.0)
         cost = MetabolicCost(
             substrate=self.name,
             latency_ms=dt_ms,

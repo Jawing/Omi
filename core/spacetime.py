@@ -1,20 +1,23 @@
-"""Neutral Zero-Initialized Residual Space-Time Predictor for Omi Chat.
+"""Neutral Zero-Initialized Context-Conditioned Space-Time Predictor for Omi Chat (Omi 12.0).
 
-Implements the exact continuous-time point-process relational log-likelihood ratio:
+Implements the exact prequential continuous-time point-process relational log-likelihood ratio:
 
-    log Q_omi(x_k, dt_k | h_k, e_{k-1}, a_k) = log P_world(x_k, dt_k | c_k) + Delta_psi(x_k, dt_k | h_k, e_{k-1}, a_k)
+    log Q_omi(x_k, dt_k | h_k, c_k, a_k) = log P_world(x_k, dt_k | c_k) + Delta_psi(x_k, dt_k | h_k, c_k, a_k)
 
 Exact mathematical invariants:
   1. Birth Neutrality (Delta_psi === 0): Turn-0 I_space = 0, I_time = 0, Delta I_silence = 0, CI = 0 identically.
-  2. Symmetric Space + Time Joint Density: I_rel = I_space + I_time (exact 1.0 + 1.0, zero arbitrary weights).
-  3. Exact Telescoping Continuous-Time Point-Process Identity (100% tick-rate invariant, zero double-counting!):
-       - Silence over [t_prev, t_now]:
-             Delta I_silence = log(S_Q(t_now) / S_P(t_now)) - log(S_Q(t_prev) / S_P(t_prev))
-       - Arrival at dt after crediting silence up to t_cred:
-             I_time_incremental = log(q(dt) / p(dt)) - log(S_Q(t_cred) / S_P(t_cred))
-         Sum across all silence beats + arrival === log(q(dt) / p(dt)) identically!
-  4. Isotropic Unit-Sphere Baseline (sigma_0^2 = 1/D) + World Norm Data-Processing Bound:
-     Uncorrelated white noise cannot farm positive bits by shrinking variance, and verbatim echoes are capped by H_world.
+  2. Context-Conditioned World Norm P_world(x_k, dt_k | c_k) in BOTH Space & Time:
+       - Exponentially-forgetting Bayesian Log-Normal public cadence P_world(dt_k | c_k) over visible timestamps.
+       - Exponentially-forgetting Bayesian Gaussian public semantics P_world(e_k | c_k) over visible embeddings.
+       - Spamming identical tokens ("l", "l", "l") at any fixed rate (e.g. 0.5s) drives BOTH I_space -> 0
+         and I_time -> 0 (closing both temporal & spatial repetition wireheading loopholes!).
+  3. Exact Dimension-Invariant Space Log-Ratio + Data-Processing Bound:
+       - I_space <= max(0, -log P_world(x_k | c_k)) with exact factor 1.0 (zero -0.90 offset, zero *1.15 inflation!).
+  4. Exact Symmetric Space + Time Joint Density: I_rel = I_space + I_time (exact 1.0 + 1.0).
+  5. Exact Zero-Drift Prequential Telescoping (even with live mid-gap right-censored update_on_silence!):
+       - Forecast (mu_q, sig_q, mu_p, sig_p) is frozen at interval start via begin_interval().
+       - sum_beats Delta I_silence + I_time_arrival === log(q(dt) / p_world(dt | c_k)) to machine precision!
+  6. Exact Counterfactual Forward Causal Influence I(Omi -> Peer | W) recomputed on every beat (zero fake decay).
 """
 
 from __future__ import annotations
@@ -44,6 +47,8 @@ class SpaceTimeEstimate:
     sp_survival: float = 1.0
     mu_tau: float = 3.6889
     sigma_tau: float = 2.20
+    pub_mu_tau: float = 3.6889
+    pub_sigma_tau: float = 2.20
     expected_wait_sec: float = 40.0
     ci_omi_to_peer: float = 0.0
     world_entropy_cap: float = 0.0
@@ -68,17 +73,29 @@ def lognormal_survival_scalar(t_sec: float, mu: float, sigma: float) -> float:
     return float(min(1.0 - 1e-7, max(1e-7, 0.5 * math.erfc(z))))
 
 
-def log_survival_ratio(t_sec: float, mu_q: float, sig_q: float, mu_p: float, sig_p: float) -> float:
-    """Exact log(S_Q(t) / S_P(t)), clamped cleanly for numerical stability at extreme tails."""
+def log_lognormal_survival_scalar(t_sec: float, mu: float, sigma: float) -> float:
+    """Exact log S(t) = log(0.5 * erfc(z)) without tail underflow: uses exact Mill's ratio asymptotic for z > 4.5."""
     if t_sec <= 0.0:
         return 0.0
-    sq = lognormal_survival_scalar(t_sec, mu_q, sig_q)
-    sp = lognormal_survival_scalar(t_sec, mu_p, sig_p)
-    return float(np.clip(math.log(sq / sp), -2.5, 2.5))
+    log_t = math.log(max(1e-3, float(t_sec)))
+    z = (log_t - float(mu)) / (_SQRT2 * max(1e-3, float(sigma)))
+    if z <= 4.5:
+        return math.log(max(1e-300, 0.5 * math.erfc(z)))
+    # Exact asymptotic: 0.5 * erfc(z) ~ exp(-z^2) / (2 * sqrt(pi) * z) * (1 - 1/(2*z^2))
+    return -z * z - math.log(2.0 * math.sqrt(math.pi) * z) + math.log(max(0.5, 1.0 - 0.5 / (z * z)))
+
+
+def log_survival_ratio(t_sec: float, mu_q: float, sig_q: float, mu_p: float, sig_p: float) -> float:
+    """Exact log(S_Q(t) / S_P(t)) using underflow-free log-survival, bounded cleanly for numerical stability."""
+    if t_sec <= 0.0:
+        return 0.0
+    lsq = log_lognormal_survival_scalar(t_sec, mu_q, sig_q)
+    lsp = log_lognormal_survival_scalar(t_sec, mu_p, sig_p)
+    return float(np.clip(lsq - lsp, -2.5, 2.5))
 
 
 class SpaceTimeResidualModel(nn.Module):
-    """Neural residual Delta_psi(x_k, dt_k | h_k, e_{k-1}, a_k) over the World Norm P_world across Space & Continuous Time."""
+    """Neural residual Delta_psi(x_k, dt_k | h_k, c_k, a_k) over context-conditioned World Norm P_world(· | c_k)."""
 
     def __init__(
         self,
@@ -94,16 +111,35 @@ class SpaceTimeResidualModel(nn.Module):
         self.latent_dim = int(latent_dim)
         self.world_cadence_rate = max(1e-5, float(world_cadence_rate))
 
-        # Generic World Norm Log-Normal baseline (broad heavy-tailed human cadence: seconds to days)
+        # Neutral Turn-0 birth priors (immediately adapted by context-conditioned P_world(· | c_k) once turns arrive)
         self.mu0 = float(math.log(1.0 / self.world_cadence_rate))
         self.sigma0 = 2.20
+        self.space_var0 = 1.0 / float(self.latent_dim)
+        self._space_var_floor = 0.08 * self.space_var0
+        self._time_sig_floor = 0.35
+        self._time_sig_ceil = 2.60
 
-        # Neutral running semantic baseline mu_world (zero at birth)
+        # Context-conditioned public Temporal World Norm P_world(dt | c_k): weak-prior forgetting Bayesian Log-Normal
+        # Adapts within 2-3 clicks to stationary spam so Q_omi can never race ahead of P_world!
+        self._gamma_t = 0.45
+        self._wt = 0.15
+        self._s1t = self._wt * self.mu0
+        self._s2t = self._wt * (self.mu0 * self.mu0 + self.sigma0 * self.sigma0)
+        self.pub_mu_t: float = self.mu0
+        self.pub_sigma_t: float = self.sigma0
+
+        # Context-conditioned public Spatial World Norm P_world(e | c_k): weak-prior forgetting Bayesian Gaussian
+        self._gamma_s = 0.55
+        self._ws = 0.25
+        self.register_buffer("_s1s", torch.zeros(self.latent_dim, dtype=torch.float32))
+        self.register_buffer("_s2s", torch.full((self.latent_dim,), self._ws * self.space_var0, dtype=torch.float32))
         self.register_buffer("world_sem_mean", torch.zeros(self.latent_dim, dtype=torch.float32))
+        self.register_buffer("world_sem_var", torch.full((self.latent_dim,), self.space_var0, dtype=torch.float32))
         self.world_sem_count: int = 0
 
-        # Input = [h_k (64), prev_peer_emb (32, stationary World Norm rep), a_feat (11)]
-        in_dim = self.hidden_dim + self.latent_dim + self.action_feat_dim
+        # Input = [h_k (64), prev_peer_emb (32), a_feat (11), pub_sem_mean (32), pub_t_norm (2)]
+        # Giving the residual trunk the exact public baseline it offsets from prevents overshoot when c_k shifts!
+        in_dim = self.hidden_dim + self.latent_dim + self.action_feat_dim + self.latent_dim + 2
         self._skip_scale = 1.0 / math.sqrt(float(in_dim))
         self.trunk = nn.Sequential(
             nn.Linear(in_dim, 64),
@@ -113,9 +149,6 @@ class SpaceTimeResidualModel(nn.Module):
             nn.SiLU(),
         )
         head_in = 48 + in_dim
-
-        # Exact isotropic unit-sphere per-coordinate variance sigma0^2 = 1 / latent_dim
-        self.space_var0 = 1.0 / float(self.latent_dim)
 
         # Residual heads STRICTLY ZERO-INITIALIZED -> Delta_psi === 0 at birth!
         self.space_mu_head = nn.Linear(head_in, self.latent_dim)
@@ -128,13 +161,21 @@ class SpaceTimeResidualModel(nn.Module):
 
         self.optimizer = torch.optim.Adam(self.parameters(), lr=float(lr))
 
-        # Online episodic replay window (prevents single-turn variance collapse & catastrophic forgetting across pauses)
-        self._replay: list[tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]] = []
+        # Online episodic replay window storing context-conditioned public baselines at each lived turn
+        self._replay: list[
+            tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, float, float]
+        ] = []
         self._max_replay = 32
+
+        # Frozen prequential interval forecast for exact zero-drift telescoping even when update_on_silence runs!
+        self._interval_forecast: tuple[float, float, float, float] | None = None
+        self._interval_credited_ratio: float = 0.0
 
         self.last_estimate = SpaceTimeEstimate(
             mu_tau=self.mu0,
             sigma_tau=self.sigma0,
+            pub_mu_tau=self.mu0,
+            pub_sigma_tau=self.sigma0,
             expected_wait_sec=math.exp(self.mu0),
         )
 
@@ -155,29 +196,109 @@ class SpaceTimeResidualModel(nn.Module):
         h: torch.Tensor,
         a_feat: torch.Tensor,
         prev_emb: torch.Tensor | np.ndarray | None = None,
+        *,
+        base_sem_mean: torch.Tensor | None = None,
+        base_sem_var: torch.Tensor | None = None,
+        base_mu_t: torch.Tensor | float | None = None,
+        base_sig_t: torch.Tensor | float | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Return (mu_space [B,D], delta_log_var_space [B,D], mu_tau [B], sigma_tau [B])."""
+        """Return (mu_space [B,D], var_space [B,D], mu_tau [B], sigma_tau [B]) as exact residual over P_world(· | c_k)."""
         squeeze = h.dim() == 1
         if squeeze:
             h = h.unsqueeze(0)
             a_feat = a_feat.unsqueeze(0)
-        pe = self._norm_prev_emb(prev_emb, h.shape[0])
-        raw_in = torch.cat([h, pe, a_feat], dim=-1)
+        bsz = h.shape[0]
+        pe = self._norm_prev_emb(prev_emb, bsz)
+
+        b_mean = self.world_sem_mean.unsqueeze(0).expand(bsz, -1) if base_sem_mean is None else base_sem_mean
+        b_var = self.world_sem_var.unsqueeze(0).expand(bsz, -1) if base_sem_var is None else base_sem_var
+        if b_mean.dim() == 1:
+            b_mean = b_mean.unsqueeze(0).expand(bsz, -1)
+        if b_var.dim() == 1:
+            b_var = b_var.unsqueeze(0).expand(bsz, -1)
+
+        if base_mu_t is None:
+            b_mt = torch.full((bsz,), float(self.pub_mu_t), dtype=torch.float32)
+        elif isinstance(base_mu_t, torch.Tensor):
+            b_mt = base_mu_t.reshape(bsz)
+        else:
+            b_mt = torch.full((bsz,), float(base_mu_t), dtype=torch.float32)
+
+        if base_sig_t is None:
+            b_st = torch.full((bsz,), float(self.pub_sigma_t), dtype=torch.float32)
+        elif isinstance(base_sig_t, torch.Tensor):
+            b_st = base_sig_t.reshape(bsz)
+        else:
+            b_st = torch.full((bsz,), float(base_sig_t), dtype=torch.float32)
+
+        t_base_feat = torch.stack(
+            [(b_mt - self.mu0) / 10.0, torch.log(b_st.clamp(min=0.1) / self.sigma0)], dim=-1
+        )
+        raw_in = torch.cat([h, pe, a_feat, b_mean, t_base_feat], dim=-1)
         z = torch.cat([self.trunk(raw_in), raw_in * self._skip_scale], dim=-1)
 
-        delta_mu_s = 0.55 * torch.tanh(self.space_mu_head(z))
-        mu_space = self.world_sem_mean.unsqueeze(0) + delta_mu_s
+        delta_mu_s = 0.75 * torch.tanh(self.space_mu_head(z))
+        mu_space = b_mean + delta_mu_s
         delta_lv_space = 1.05 * torch.tanh(self.space_log_var_head(z))
+        var_space = (b_var * torch.exp(delta_lv_space)).clamp(min=self._space_var_floor, max=self.space_var0 * 2.5)
 
         t_raw = self.time_head(z)
         delta_mu_t = 11.0 * torch.tanh(t_raw[:, 0])
         delta_log_sig = 1.2 * torch.tanh(t_raw[:, 1])
-        mu_tau = self.mu0 + delta_mu_t
-        sigma_tau = (self.sigma0 * torch.exp(delta_log_sig)).clamp(min=0.35, max=2.6)
+        mu_tau = b_mt + delta_mu_t
+        sigma_tau = (b_st * torch.exp(delta_log_sig)).clamp(min=self._time_sig_floor, max=self._time_sig_ceil)
 
         if squeeze:
-            return mu_space[0], delta_lv_space[0], mu_tau[0], sigma_tau[0]
-        return mu_space, delta_lv_space, mu_tau, sigma_tau
+            return mu_space[0], var_space[0], mu_tau[0], sigma_tau[0]
+        return mu_space, var_space, mu_tau, sigma_tau
+
+    @torch.no_grad()
+    def compute_forward_ci(
+        self,
+        h: torch.Tensor,
+        a_feat: torch.Tensor,
+        prev_emb: torch.Tensor | np.ndarray | None = None,
+    ) -> float:
+        """Exact counterfactual Forward Causal Influence I(Omi -> Peer | W) = D_KL(Q(·|h,a_t) || Q(·|h,a_null))."""
+        mu_s, var_s, mu_t, sig_t = self.predict_params(h, a_feat, prev_emb)
+        a_null = torch.zeros_like(a_feat)
+        mu_s0, var_s0, mu_t0, sig_t0 = self.predict_params(h, a_null, prev_emb)
+        kl_space = 0.5 * (
+            (var_s / var_s0) + ((mu_s0 - mu_s).pow(2) / var_s0) - 1.0 + torch.log(var_s0 / var_s)
+        ).mean()
+        kl_time = (
+            torch.log(sig_t0 / sig_t)
+            + (sig_t.pow(2) + (mu_t - mu_t0).pow(2)) / (2.0 * sig_t0.pow(2))
+            - 0.5
+        )
+        return float(np.clip((kl_space + kl_time).item(), 0.0, 4.0))
+
+    @torch.no_grad()
+    def begin_interval(
+        self,
+        h: torch.Tensor,
+        a_feat: torch.Tensor,
+        prev_emb: torch.Tensor | np.ndarray | None = None,
+    ) -> None:
+        """Snapshot prequential (Q, P_world) timing forecast at start of a silence interval for exact zero-drift telescoping."""
+        _, _, mu_t, sig_t = self.predict_params(h, a_feat, prev_emb)
+        self._interval_forecast = (
+            float(mu_t.item()),
+            float(sig_t.item()),
+            float(self.pub_mu_t),
+            float(self.pub_sigma_t),
+        )
+        self._interval_credited_ratio = 0.0
+
+    def reset_world_cadence(self, world_cadence_rate: float) -> None:
+        rate = max(1e-5, float(world_cadence_rate))
+        self.world_cadence_rate = rate
+        self.mu0 = float(math.log(1.0 / rate))
+        if self.world_sem_count == 0:
+            self._s1t = self._wt * self.mu0
+            self._s2t = self._wt * (self.mu0 * self.mu0 + self.sigma0 * self.sigma0)
+            self.pub_mu_t = self.mu0
+            self.pub_sigma_t = self.sigma0
 
     @torch.no_grad()
     def evaluate_arrival(
@@ -190,59 +311,56 @@ class SpaceTimeResidualModel(nn.Module):
         *,
         prev_emb: torch.Tensor | np.ndarray | None = None,
         credited_silence_sec: float = 0.0,
+        use_interval: bool = False,
     ) -> SpaceTimeEstimate:
-        """Strictly prequential out-of-sample evaluation when peer utterance (emb_obs, dt_sec) arrives.
+        """Strictly prequential out-of-sample evaluation when utterance (emb_obs, dt_sec) arrives.
 
-        Subtracts log(S_Q(t_cred) / S_P(t_cred)) already credited across silence beats so total temporal
-        reward telescopes identically to log(q(dt) / p(dt)) with zero double-counting.
+        Guarantees exact zero-drift telescoping: sum(Delta I_silence) + I_time_inc === log(q(dt)/p_world(dt|c_k)).
         """
         dt_val = max(0.1, float(dt_sec))
         e_t = torch.as_tensor(emb_obs, dtype=torch.float32).reshape(self.latent_dim)
-        mu_s, dlv_s, mu_t, sig_t = self.predict_params(h, a_feat, prev_emb)
+        mu_s, var_s, mu_t_live, sig_t_live = self.predict_params(h, a_feat, prev_emb)
 
-        # 1. Exact Semantic Space log-likelihood ratio against isotropic unit-sphere World Norm sigma0^2 = 1/D
-        var_ratio = torch.exp(dlv_s)
-        d2_world = (e_t - self.world_sem_mean).pow(2) / self.space_var0
-        d2_omi = (e_t - mu_s).pow(2) / (self.space_var0 * var_ratio)
-        raw_space = float((0.5 * (d2_world - d2_omi - dlv_s).sum() / (self.latent_dim / 4.0)).item())
+        # 1. Exact dimension-invariant Semantic Space log-likelihood ratio over context-conditioned P_world(e | c_k)
+        var_w = self.world_sem_var
+        d2_world = (e_t - self.world_sem_mean).pow(2) / var_w
+        d2_omi = (e_t - mu_s).pow(2) / var_s
+        log_var_ratio = torch.log(var_s / var_w)
+        # Dimension-invariant mean per coordinate (100% invariant to latent_dim D; zero magic D/4 factor!)
+        raw_space = float((0.5 * (d2_world - d2_omi - log_var_ratio).mean()).item())
 
-        # Data-processing bound against verbatim echoes / generic tokens: I(X; H | W) <= H_world(X | W)
-        world_cap = max(0.0, float(-world_mean_lp) - 0.90)
-        i_space = float(np.clip(min(raw_space, world_cap * 1.15), -2.5, 2.5))
+        # Exact Data-Processing Inequality bound: I(X_k ; H_k | W, c_k) <= H_world(X_k | c_k) = -log P_world(x_k | c_k)
+        # Factor 1.0, zero arbitrary -0.90 offset, zero *1.15 inflation!
+        world_cap = max(0.0, float(-world_mean_lp))
+        i_space = float(np.clip(min(raw_space, world_cap), -2.5, 2.5))
 
-        # 2. Exact Continuous-Time Log-Normal arrival log-likelihood ratio log(q(dt) / p(dt))
+        # 2. Exact Continuous-Time Log-Normal arrival log-likelihood ratio against context-conditioned P_world(dt | c_k)
+        if use_interval and self._interval_forecast is not None:
+            mu_tf, sig_tf, mu_pf, sig_pf = self._interval_forecast
+            already_credited = float(self._interval_credited_ratio)
+        else:
+            mu_tf = float(mu_t_live.item())
+            sig_tf = float(sig_t_live.item())
+            mu_pf = float(self.pub_mu_t)
+            sig_pf = float(self.pub_sigma_t)
+            t_cred = max(0.0, min(dt_val, float(credited_silence_sec)))
+            already_credited = log_survival_ratio(t_cred, mu_tf, sig_tf, mu_pf, sig_pf) if t_cred > 0.0 else 0.0
+
         log_dt = math.log(dt_val)
-        mu_tf = float(mu_t.item())
-        sig_tf = float(sig_t.item())
-        ll_world_t = -math.log(self.sigma0) - 0.5 * ((log_dt - self.mu0) / self.sigma0) ** 2
+        ll_world_t = -math.log(sig_pf) - 0.5 * ((log_dt - mu_pf) / sig_pf) ** 2
         ll_omi_t = -math.log(sig_tf) - 0.5 * ((log_dt - mu_tf) / sig_tf) ** 2
         i_time_full = float(np.clip(ll_omi_t - ll_world_t, -2.5, 2.5))
-
-        # Subtract silence continuity already credited up to credited_silence_sec (telescoping exactness!)
-        t_cred = max(0.0, min(dt_val, float(credited_silence_sec)))
-        already_credited = log_survival_ratio(t_cred, mu_tf, sig_tf, self.mu0, self.sigma0) if t_cred > 0.0 else 0.0
-        i_time_inc = float(np.clip(i_time_full - already_credited, -2.5, 2.5))
+        # Exact telescoping remainder: sil_sum + (i_time_full - sil_sum) === i_time_full identically!
+        i_time_inc = float(i_time_full - already_credited)
 
         sq = lognormal_survival_scalar(dt_val, mu_tf, sig_tf)
-        sp = lognormal_survival_scalar(dt_val, self.mu0, self.sigma0)
-        sil_ratio = log_survival_ratio(dt_val, mu_tf, sig_tf, self.mu0, self.sigma0)
+        sp = lognormal_survival_scalar(dt_val, mu_pf, sig_pf)
+        sil_ratio = log_survival_ratio(dt_val, mu_tf, sig_tf, mu_pf, sig_pf)
 
-        # 3. Forward Causal Influence I(Omi -> Peer | W): counterfactual KL vs. null/silence action a_null = 0
-        a_null = torch.zeros_like(a_feat)
-        mu_s0, dlv_s0, mu_t0, sig_t0 = self.predict_params(h, a_null, prev_emb)
-        var_s = self.space_var0 * var_ratio
-        var_s0 = self.space_var0 * torch.exp(dlv_s0)
-        kl_space = 0.5 * (
-            (var_s / var_s0) + ((mu_s0 - mu_s).pow(2) / var_s0) - 1.0 + (dlv_s0 - dlv_s)
-        ).mean()
-        kl_time = (
-            torch.log(sig_t0 / sig_t)
-            + (sig_t.pow(2) + (mu_t - mu_t0).pow(2)) / (2.0 * sig_t0.pow(2))
-            - 0.5
-        )
-        ci_fwd = float(np.clip((kl_space + kl_time).item(), 0.0, 4.0))
+        # 3. Exact Forward Causal Influence I(Omi -> Peer | W)
+        ci_fwd = self.compute_forward_ci(h, a_feat, prev_emb)
 
-        # Exact symmetric unweighted sum: I_rel = I_space + I_time (1.0 + 1.0!)
+        # Exact symmetric unweighted sum: I_rel = I_space + I_time (exact 1.0 + 1.0!)
         i_rel = float(np.clip(i_space + i_time_inc, -3.0, 4.0))
 
         est = SpaceTimeEstimate(
@@ -255,6 +373,8 @@ class SpaceTimeResidualModel(nn.Module):
             sp_survival=sp,
             mu_tau=mu_tf,
             sigma_tau=sig_tf,
+            pub_mu_tau=mu_pf,
+            pub_sigma_tau=sig_pf,
             expected_wait_sec=min(1e7, math.exp(mu_tf)),
             ci_omi_to_peer=ci_fwd,
             world_entropy_cap=world_cap,
@@ -272,24 +392,38 @@ class SpaceTimeResidualModel(nn.Module):
         *,
         prev_elapsed_sec: float = 0.0,
         prev_emb: torch.Tensor | np.ndarray | None = None,
+        use_interval: bool = False,
     ) -> SpaceTimeEstimate:
-        """Exact telescoping continuous-time silence increment over [prev_elapsed_sec, elapsed_sec]:
+        """Exact telescoping continuous-time silence increment over [t_prev, t_now]:
 
-            Delta I_silence = log(S_Q(t_now) / S_P(t_now)) - log(S_Q(t_prev) / S_P(t_prev))
+            Delta I_silence = log(S_Q(t_now) / S_P(t_now | c_k)) - already_credited
 
-        100% invariant to heartbeat tick frequency; telescopes cleanly to log(S_Q(T) / S_P(T)).
+        100% invariant to heartbeat tick frequency & mid-gap survival updates; recomputes exact counterfactual CI.
         """
         t_now = max(0.05, float(elapsed_sec))
-        t_prev = max(0.0, min(t_now, float(prev_elapsed_sec)))
-        _, _, mu_t, sig_t = self.predict_params(h, a_feat, prev_emb)
-        mu_tf = float(mu_t.item())
-        sig_tf = float(sig_t.item())
+        if use_interval:
+            if self._interval_forecast is None:
+                self.begin_interval(h, a_feat, prev_emb)
+            assert self._interval_forecast is not None
+            mu_tf, sig_tf, mu_pf, sig_pf = self._interval_forecast
+            ratio_now = log_survival_ratio(t_now, mu_tf, sig_tf, mu_pf, sig_pf)
+            delta_sil = float(np.clip(ratio_now - self._interval_credited_ratio, -2.5, 2.5))
+            self._interval_credited_ratio = ratio_now
+        else:
+            t_prev = max(0.0, min(t_now, float(prev_elapsed_sec)))
+            _, _, mu_t, sig_t = self.predict_params(h, a_feat, prev_emb)
+            mu_tf = float(mu_t.item())
+            sig_tf = float(sig_t.item())
+            mu_pf = float(self.pub_mu_t)
+            sig_pf = float(self.pub_sigma_t)
+            ratio_now = log_survival_ratio(t_now, mu_tf, sig_tf, mu_pf, sig_pf)
+            ratio_prev = log_survival_ratio(t_prev, mu_tf, sig_tf, mu_pf, sig_pf) if t_prev > 0.0 else 0.0
+            delta_sil = float(np.clip(ratio_now - ratio_prev, -2.5, 2.5))
 
         sq = lognormal_survival_scalar(t_now, mu_tf, sig_tf)
-        sp = lognormal_survival_scalar(t_now, self.mu0, self.sigma0)
-        ratio_now = log_survival_ratio(t_now, mu_tf, sig_tf, self.mu0, self.sigma0)
-        ratio_prev = log_survival_ratio(t_prev, mu_tf, sig_tf, self.mu0, self.sigma0) if t_prev > 0.0 else 0.0
-        delta_sil = float(np.clip(ratio_now - ratio_prev, -1.5, 1.5))
+        sp = lognormal_survival_scalar(t_now, mu_pf, sig_pf)
+        # Recompute true counterfactual Forward Causal Influence (ZERO fake * 0.95 decay!)
+        ci_fwd = self.compute_forward_ci(h, a_feat, prev_emb)
 
         est = SpaceTimeEstimate(
             i_space=0.0,
@@ -301,8 +435,10 @@ class SpaceTimeResidualModel(nn.Module):
             sp_survival=sp,
             mu_tau=mu_tf,
             sigma_tau=sig_tf,
+            pub_mu_tau=mu_pf,
+            pub_sigma_tau=sig_pf,
             expected_wait_sec=min(1e7, math.exp(mu_tf)),
-            ci_omi_to_peer=self.last_estimate.ci_omi_to_peer * 0.95,
+            ci_omi_to_peer=ci_fwd,
             world_entropy_cap=0.0,
             pred_loss=0.0,
         )
@@ -318,9 +454,8 @@ class SpaceTimeResidualModel(nn.Module):
     ) -> float:
         """Scores a candidate outward expression for black-box Tier-1 Best-of-K selection via learned residual alignment."""
         with torch.no_grad():
-            mu_s, dlv_s, _, _ = self.predict_params(h, a_feat, prev_emb)
+            mu_s, var_s, _, _ = self.predict_params(h, a_feat, prev_emb)
             e = torch.as_tensor(cand_emb, dtype=torch.float32).reshape(self.latent_dim)
-            var_s = self.space_var0 * torch.exp(dlv_s)
             score = -0.5 * ((e - mu_s).pow(2) / var_s).mean()
             return float(score.item())
 
@@ -333,15 +468,23 @@ class SpaceTimeResidualModel(nn.Module):
         *,
         prev_emb: torch.Tensor | np.ndarray | None = None,
         steps: int = 5,
+        update_world_norm: bool = True,
     ) -> float:
-        """Unbiased fast online mini-batch decoupled MLE over recent lived observations."""
+        """Unbiased online decoupled MLE over lived observations, followed by prequential update of P_world(· | c_k)."""
         e_t = torch.as_tensor(emb_obs, dtype=torch.float32).reshape(self.latent_dim)
-        log_dt = torch.tensor(math.log(max(0.1, float(dt_sec))), dtype=torch.float32)
+        y_t = float(math.log(max(0.1, float(dt_sec))))
+        log_dt = torch.tensor(y_t, dtype=torch.float32)
         h_d = h.detach().clone()
         a_d = a_feat.detach().clone()
         pe_d = self._norm_prev_emb(prev_emb, None).detach().clone()
 
-        self._replay.append((h_d, pe_d, a_d, e_t, log_dt))
+        # Snapshot prequential public World Norm baseline active when this observation arrived
+        bm_s = self.world_sem_mean.detach().clone()
+        bv_s = self.world_sem_var.detach().clone()
+        bm_t = float(self.pub_mu_t)
+        bs_t = float(self.pub_sigma_t)
+
+        self._replay.append((h_d, pe_d, a_d, e_t, log_dt, bm_s, bv_s, bm_t, bs_t))
         if len(self._replay) > self._max_replay:
             self._replay = self._replay[-self._max_replay :]
 
@@ -353,24 +496,29 @@ class SpaceTimeResidualModel(nn.Module):
         as_ = torch.stack([b[2] for b in batch], dim=0)
         es = torch.stack([b[3] for b in batch], dim=0)
         dts = torch.stack([b[4] for b in batch], dim=0)
+        b_means = torch.stack([b[5] for b in batch], dim=0)
+        b_vars = torch.stack([b[6] for b in batch], dim=0)
+        b_mts = torch.tensor([b[7] for b in batch], dtype=torch.float32)
+        b_sts = torch.tensor([b[8] for b in batch], dtype=torch.float32)
 
         loss_val = 0.0
         for _ in range(max(1, int(steps))):
-            mu_s, dlv_s, mu_t, sig_t = self.predict_params(hs, as_, pes)
-            var_s = self.space_var0 * torch.exp(dlv_s)
-            nll_space_mu = 0.5 * ((es - mu_s).pow(2) / self.space_var0).mean()
-            nll_space_var = 0.5 * ((es - mu_s.detach()).pow(2) / var_s + dlv_s).mean()
+            mu_s, var_s, mu_t, sig_t = self.predict_params(
+                hs, as_, pes, base_sem_mean=b_means, base_sem_var=b_vars, base_mu_t=b_mts, base_sig_t=b_sts
+            )
+            nll_space_mu = 0.5 * ((es - mu_s).pow(2) / b_vars).mean()
+            nll_space_var = 0.5 * ((es - mu_s.detach()).pow(2) / var_s + torch.log(var_s / b_vars)).mean()
             nll_space = nll_space_mu + 0.35 * nll_space_var
 
-            err_t = dts - mu_t
-            nll_time_mu = 0.5 * err_t.pow(2).mean()
+            nll_time_mu = 0.5 * (dts - mu_t).pow(2).mean()
             nll_time_sig = (torch.log(sig_t) + 0.5 * ((dts - mu_t.detach()) / sig_t).pow(2)).mean()
             nll_time = 0.50 * nll_time_mu + 0.50 * nll_time_sig
 
+            # Gentle L2 shrinkage on residuals toward zero (exact neutral World Norm when no residual signal exists!)
             reg = 8e-3 * (
-                (mu_s - self.world_sem_mean.unsqueeze(0)).pow(2).mean() / self.space_var0
-                + dlv_s.pow(2).mean()
-                + ((mu_t - self.mu0) / 10.0).pow(2).mean()
+                ((mu_s - b_means).pow(2) / b_vars).mean()
+                + torch.log(var_s / b_vars).pow(2).mean()
+                + ((mu_t - b_mts) / 10.0).pow(2).mean()
             )
             loss = nll_space + nll_time + reg
             self.optimizer.zero_grad()
@@ -379,10 +527,28 @@ class SpaceTimeResidualModel(nn.Module):
             self.optimizer.step()
             loss_val = float(loss.item())
 
-        with torch.no_grad():
-            self.world_sem_count += 1
-            alpha = max(0.03, 1.0 / (self.world_sem_count + 4.0))
-            self.world_sem_mean.mul_(1.0 - alpha).add_(alpha * e_t)
+        # Strictly prequential update of context-conditioned public World Norm P_world(x_k, dt_k | c_k) AFTER scoring!
+        if update_world_norm:
+            with torch.no_grad():
+                self.world_sem_count += 1
+                # 1. Public Temporal World Norm P_world(dt | c_k) — decaying Bayesian sufficient statistics
+                self._wt = self._gamma_t * self._wt + 1.0
+                self._s1t = self._gamma_t * self._s1t + y_t
+                self._s2t = self._gamma_t * self._s2t + y_t * y_t
+                mu_p = self._s1t / self._wt
+                var_p = max(0.0, self._s2t / self._wt - mu_p * mu_p)
+                self.pub_mu_t = float(mu_p)
+                self.pub_sigma_t = float(np.clip(math.sqrt(var_p), self._time_sig_floor, self._time_sig_ceil))
+
+                # 2. Public Spatial World Norm P_world(e | c_k) — decaying Bayesian sufficient statistics
+                self._ws = self._gamma_s * self._ws + 1.0
+                self._s1s.mul_(self._gamma_s).add_(e_t)
+                self._s2s.mul_(self._gamma_s).add_(e_t * e_t)
+                self.world_sem_mean.copy_(self._s1s / self._ws)
+                var_pub_s = (self._s2s / self._ws - self.world_sem_mean.pow(2)).clamp(
+                    min=self._space_var_floor, max=self.space_var0 * 2.0
+                )
+                self.world_sem_var.copy_(var_pub_s)
 
         self.last_estimate.pred_loss = loss_val
         return loss_val
@@ -394,7 +560,11 @@ class SpaceTimeResidualModel(nn.Module):
         elapsed_sec: float,
         prev_emb: torch.Tensor | np.ndarray | None = None,
     ) -> float:
-        """Exact right-censored survival MLE update: observed dt > elapsed_sec => minimize -log S_Q(elapsed_sec)."""
+        """Exact right-censored survival MLE update: observed dt > elapsed_sec => minimize -log S_Q(elapsed_sec).
+
+        Updates neural weights for subsequent intervals while leaving the current interval's frozen prequential
+        forecast untouched so telescoping invariance holds to machine precision!
+        """
         t_t = torch.tensor(max(0.5, float(elapsed_sec)), dtype=torch.float32)
         h_d = h.detach()
         a_d = a_feat.detach()
@@ -416,11 +586,16 @@ class SpaceTimeResidualModel(nn.Module):
         a_feat: torch.Tensor,
         prev_emb: torch.Tensor | np.ndarray | None = None,
     ) -> list[dict[str, float]]:
-        """Sample analytical S_Q(t) and S_P(t) across logarithmic time horizons (1s -> 7 days) for Glass-Box charts."""
+        """Sample analytical S_Q(t) and context-conditioned S_P(t | c_k) across log time horizons (1s -> 7 days)."""
         with torch.no_grad():
-            _, _, mu_t, sig_t = self.predict_params(h, a_feat, prev_emb)
-            mu_tf = float(mu_t.item())
-            sig_tf = float(sig_t.item())
+            if self._interval_forecast is not None:
+                mu_tf, sig_tf, mu_pf, sig_pf = self._interval_forecast
+            else:
+                _, _, mu_t, sig_t = self.predict_params(h, a_feat, prev_emb)
+                mu_tf = float(mu_t.item())
+                sig_tf = float(sig_t.item())
+                mu_pf = float(self.pub_mu_t)
+                sig_pf = float(self.pub_sigma_t)
         horizons = [
             1.0, 5.0, 15.0, 40.0, 120.0, 600.0,
             3600.0, 21600.0, 86400.0, 259200.0, 604800.0,
@@ -430,7 +605,7 @@ class SpaceTimeResidualModel(nn.Module):
                 "t_sec": t,
                 "log_t": round(math.log10(t), 3),
                 "sq": round(lognormal_survival_scalar(t, mu_tf, sig_tf), 5),
-                "sp": round(lognormal_survival_scalar(t, self.mu0, self.sigma0), 5),
+                "sp": round(lognormal_survival_scalar(t, mu_pf, sig_pf), 5),
             }
             for t in horizons
         ]
