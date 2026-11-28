@@ -278,12 +278,79 @@ def exp_marl_grounding(substrate: str = "micro", seed: int = 42) -> dict[str, An
     }
 
 
+def exp_silence_respect_and_metabolic_death(substrate: str = "micro", seed: int = 42) -> dict[str, Any]:
+    """Verify Omi organically respects metabolism by holding silence when alone, and suffers simulated death if spamming/wireheading."""
+    # Part A: Autonomous Omi left alone for 80 continuous 3.5s beats (~4.7 minutes of real silence)
+    room_alone = OmiChatRoom(
+        physics=ChatPhysicsConfig(log_dir=None, n_sandboxes=2, metabolic_beta=0.55, energy_init=2.0, allow_death=True),
+        substrate_cfg=SubstrateConfig(active_substrate=substrate),
+        rl_cfg=RLConfig(seed=seed, lr_policy=6e-3, online_update_every=4),
+    )
+    modes: list[str] = []
+    rates: list[float] = []
+    for _ in range(80):
+        snap = room_alone.tick_continuous(dt_beat_override=3.5)
+        modes.append(str(snap["metrics"]["mode"]))
+        rates.append(float(snap["metrics"]["express_rate_hz"]))
+
+    silence_fraction = sum(1 for m in modes if m == "hold_silence") / float(len(modes))
+    early_rate = float(np.mean(rates[:20]))
+    late_rate = float(np.mean(rates[-20:]))
+    alone_snap = room_alone.snapshot()
+
+    # Part B: Simulated Metabolic Death when burning energy in isolated self-play / empty spamming with 0 I_rel
+    room_starve = OmiChatRoom(
+        physics=ChatPhysicsConfig(log_dir=None, n_sandboxes=2, metabolic_beta=1.0, energy_init=0.45, self_play_cost=0.09, allow_death=True),
+        substrate_cfg=SubstrateConfig(active_substrate=substrate),
+        rl_cfg=RLConfig(seed=seed),
+    )
+    steps_to_death = 0
+    for s in range(1, 25):
+        snap_d = room_starve.tick_continuous(dt_beat_override=3.5, force_mode=MODE_SELF_PLAY)
+        if not snap_d["alive"]:
+            steps_to_death = s
+            break
+    dead_step_count = room_starve.step_count
+    # Once dead, further ticks and peer messages must produce ZERO compute steps and ZERO replies
+    room_starve.tick_continuous(dt_beat_override=3.5, force_mode=MODE_EXPRESS)
+    room_starve.send_message("You", "Are you still there?")
+    stayed_halted = (room_starve.step_count == dead_step_count) and (not room_starve.alive) and (room_starve.energy == 0.0)
+
+    passed = (
+        alone_snap["alive"] is True
+        and silence_fraction >= 0.78
+        and late_rate <= early_rate
+        and steps_to_death > 0
+        and stayed_halted
+    )
+    return {
+        "experiment": "silence_respect_and_metabolic_death",
+        "passed": bool(passed),
+        "alone_280s": {
+            "alive": alone_snap["alive"],
+            "remaining_energy": alone_snap["energy"],
+            "silence_fraction": round(silence_fraction, 4),
+            "omi_messages_emitted": len(alone_snap["messages"]),
+            "early_express_rate_hz": round(early_rate, 5),
+            "late_express_rate_hz": round(late_rate, 5),
+        },
+        "simulated_starvation_death": {
+            "steps_to_death": steps_to_death,
+            "alive": room_starve.alive,
+            "energy": room_starve.energy,
+            "death_reason": room_starve.death_reason,
+            "stayed_halted_after_death": stayed_halted,
+        },
+    }
+
+
 def run_all_experiments(substrate: str = "micro", seed: int = 42) -> dict[str, Any]:
     results = [
         exp_pause_vs_ghosting(substrate=substrate, seed=seed),
         exp_coherent_vs_noise(substrate=substrate, seed=seed),
         exp_wirehead_recovery(substrate=substrate, seed=seed),
         exp_marl_grounding(substrate=substrate, seed=seed),
+        exp_silence_respect_and_metabolic_death(substrate=substrate, seed=seed),
     ]
     return {
         "substrate": substrate,

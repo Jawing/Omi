@@ -249,9 +249,13 @@ class HFOpenSubstrate(WorldNormSubstrate):
         new_ids = gen_ids[0, n_in:]
         n_out = int(new_ids.numel())
         raw_text = str(self.tokenizer.decode(new_ids, skip_special_tokens=True)).strip()
-        # For raw base models, stop cleanly at the next speaker prefix if generated
         if self.is_base_model and "\nUser:" in raw_text:
             raw_text = raw_text.split("\nUser:", 1)[0].strip()
+        # If cut off right at max token cap, trim cleanly to last completed sentence boundary when available
+        if n_out >= tok_cap and len(raw_text) > 24:
+            last_end = max(raw_text.rfind("."), raw_text.rfind("!"), raw_text.rfind("?"))
+            if last_end >= 16:
+                raw_text = raw_text[: last_end + 1].strip()
         if not raw_text:
             raw_text = "..."
 

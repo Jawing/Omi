@@ -421,6 +421,7 @@
     .st-coherent { background: #E7F4F0; color: #2F6E5F; }
     .st-neutral { background: #ECEFFD; color: #4A56A6; }
     .st-drifting { background: #FCEBF0; color: #A63B51; }
+    .st-dead { background: #E9EBF4; color: #7C829B; }
 
     .slider-row {
       display: flex;
@@ -586,16 +587,21 @@
 
       <div class="ins-card">
         <div class="ins-head">
-          <span class="ins-title">Physical Metabolism</span>
-          <span id="badgeDistill" class="ins-badge">distill 0</span>
+          <span class="ins-title">Simulated Metabolism & Energy</span>
+          <span id="badgeEnergy" class="ins-badge">E 2.00 / 4.0</span>
+        </div>
+        <div class="meter-row" style="margin-bottom:8px;">
+          <span style="width:66px;">Reserve</span>
+          <div class="meter-track"><div id="barEnergy" class="meter-fill" style="width:50%;background:#6EA89A;"></div></div>
+          <span id="valAlive" style="width:48px;text-align:right;font-family:monospace;">alive</span>
         </div>
         <div id="metaReadout" style="font-size:11.5px;color:#5C6488;font-family:monospace;">
-          0 ms · 0 tok
+          0 ms · 0 tok · distill 0
         </div>
         <div class="slider-row">
           <label for="betaSlider">β</label>
-          <input id="betaSlider" type="range" min="0" max="1" step="0.02" value="0.18" />
-          <span id="betaVal" style="width:36px;text-align:right;font-family:monospace;">0.18</span>
+          <input id="betaSlider" type="range" min="0" max="1.5" step="0.05" value="0.35" />
+          <span id="betaVal" style="width:36px;text-align:right;font-family:monospace;">0.35</span>
         </div>
       </div>
 
@@ -864,11 +870,19 @@
 
     function renderClockTick() {
       if (!state.snap) return;
+      const alive = state.snap.alive !== false;
       const el = liveElapsedSec();
       const m = state.snap.metrics || {};
       const sqNow = survivalAt(Math.max(1.0, el), Number(m.mu_tau ?? 3.6889), Number(m.sigma_tau ?? 2.2));
-      $("presenceSub").textContent = `${fmtDur(el)} quiet · ${state.snap.substrate_resolved}`;
-      $("presenceOrb").style.background = sqNow < 0.25 ? "#D67A8C" : (sqNow > 0.7 ? "#7D8AE0" : "#6EA89A");
+      if (!alive) {
+        $("presenceSub").textContent = `halted · metabolic exhaustion · ${fmtDur(el)}`;
+        $("presenceOrb").style.background = "#B8BECD";
+        $("presenceOrb").style.animation = "none";
+      } else {
+        $("presenceSub").textContent = `${fmtDur(el)} quiet · ${state.snap.substrate_resolved}`;
+        $("presenceOrb").style.background = sqNow < 0.25 ? "#D67A8C" : (sqNow > 0.7 ? "#7D8AE0" : "#6EA89A");
+        $("presenceOrb").style.animation = "breathe 4.4s ease-in-out infinite";
+      }
       $("valSQ").textContent = sqNow.toFixed(3);
       if (!$("inspector").classList.contains("collapsed")) {
         drawSurvivalChart(state.snap);
@@ -908,22 +922,30 @@
 
       const ciFwd = Number(m.ci_omi_to_peer ?? 0);
       const ciRev = Number(m.ci_peer_to_omi ?? 0);
-      $("badgeMode").textContent = m.mode || "hold_silence";
+      $("badgeMode").textContent = snap.alive === false ? "dead" : (m.mode || "hold_silence");
       $("valCiFwd").textContent = ciFwd.toFixed(2);
       $("valCiRev").textContent = ciRev.toFixed(2);
       $("barCiFwd").style.width = `${Math.min(100, ciFwd * 45)}%`;
       $("barCiRev").style.width = `${Math.min(100, ciRev * 45)}%`;
 
-      const probs = m.mode_probs || [0.33, 0.33, 0.33];
+      const probs = m.mode_probs || [0.84, 0.08, 0.08];
       $("probSil").textContent = `Sil ${Math.round((probs[0] || 0) * 100)}%`;
       $("probExp").textContent = `Exp ${Math.round((probs[1] || 0) * 100)}%`;
       $("probSp").textContent = `Self ${Math.round((probs[2] || 0) * 100)}%`;
 
       renderZBars(m.z_act);
 
+      const en = Number(snap.energy ?? 2.0);
+      const enMax = Math.max(0.1, Number(snap.energy_max ?? 4.0));
+      const enPct = Math.max(0, Math.min(100, (en / enMax) * 100));
+      $("badgeEnergy").textContent = `E ${en.toFixed(2)} / ${enMax.toFixed(1)}`;
+      $("barEnergy").style.width = `${enPct}%`;
+      $("barEnergy").style.background = !snap.alive ? "#B8BECD" : (enPct < 25 ? "#D67A8C" : "#6EA89A");
+      $("valAlive").textContent = snap.alive ? "alive" : "halted";
+      $("valAlive").style.color = snap.alive ? "#2F6E5F" : "#A63B51";
+
       const lc = snap.last_cost || {};
-      $("badgeDistill").textContent = `distill ${tot.distill_updates || 0}`;
-      $("metaReadout").textContent = `${lc.substrate || snap.substrate_resolved} · ${Math.round(lc.latency_ms || 0)} ms · ${lc.tokens_in || 0}/${lc.tokens_out || 0} tok · ${Number(lc.flops_m || 0).toFixed(0)} MF`;
+      $("metaReadout").textContent = `${lc.substrate || snap.substrate_resolved} · ${Math.round(lc.latency_ms || 0)} ms · ${lc.tokens_in || 0}/${lc.tokens_out || 0} tok · distill ${tot.distill_updates || 0}`;
       if (snap.physics && typeof snap.physics.metabolic_beta === "number") {
         $("betaSlider").value = snap.physics.metabolic_beta;
         $("betaVal").textContent = snap.physics.metabolic_beta.toFixed(2);
@@ -935,7 +957,7 @@
         const row = document.createElement("div");
         row.className = "branch-row";
         row.innerHTML = `
-          <div><strong>${b.branch_id}</strong> <span style="color:#6E769A;font-family:monospace;">I=${Number(b.ema_external_mi).toFixed(2)} · ${b.last_mode}</span></div>
+          <div><strong>${b.branch_id}</strong> <span style="color:#6E769A;font-family:monospace;">E=${Number(b.energy ?? 0).toFixed(2)} · I=${Number(b.ema_external_mi).toFixed(2)}</span></div>
           <span class="status-tag st-${b.status}">${b.status}</span>
         `;
         bl.appendChild(row);

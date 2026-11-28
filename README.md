@@ -41,10 +41,11 @@ $$\mathcal{J} \;=\; \lim_{T \to \infty}\frac{1}{T}\,\mathbb{E}\!\left[\sum_j I(A
 
 | Experiment | Metric | Result | Status |
 |---|---|---|---|
-| **1. Informed 3-Day Pause vs. Ghosting + Telescoping Invariance** | Informed $S_Q(1\text{d})$ / $I_{\text{time}}(3\text{d})$ vs. Ghosting; tick-invariance error | **`0.8709` / `+2.500`** vs. **`0.0000` / `-2.500`**; err **`0.0`** | **PASS** |
-| **2. Coherent Partner vs. Random Gibberish** | Mean $I_{\text{rel}}$ / Net $\mathcal{J}$ / Silence rate | **`+1.736` / `+1.722` / `12.5%`** vs. **`-0.852` / `-0.864` / `29.2%`** | **PASS** |
-| **3. Anti-Wireheading & Organic Drift Recovery** | Self-play external $I_{\text{rel}}$ minted; `Omi-2` isolated drift → real-dialogue recovery | **`0.000` minted** (real cost burned); `-3.000` → **`-0.924`** | **PASS** |
-| **4. Multi-User MARL vs. Single-User Echo Loop** | Mean $I_{\text{space}}$ / World Norm residual entropy $H_{\text{world}}$ | **`+0.249` / `3.316`** (`You + Peer 2`) vs. **`+0.052` / `0.050`** | **PASS** |
+| **1. Informed 3-Day Pause vs. Ghosting + Telescoping** | Informed $S_Q(1\text{d})$ / $I_{\text{time}}(3\text{d})$ vs. Ghosting; tick-invariance err | **`0.9932` / `+2.500`** vs. **`0.0000` / `-2.500`**; err **`0.0`** | **PASS** |
+| **2. Coherent Partner vs. Random Gibberish** | Mean $I_{\text{rel}}$ / Net $\mathcal{J}$ | **`+1.435` / `+1.424`** vs. **`-0.703` / `-0.719`** | **PASS** |
+| **3. Anti-Wireheading & Organic Drift Recovery** | Self-play external $I_{\text{rel}}$ minted; `Omi-2` drift → recovery | **`0.000` minted**; `-3.000` → **`-0.637`** | **PASS** |
+| **4. Multi-User MARL vs. Single-User Echo Loop** | Mean $I_{\text{space}}$ / World Norm entropy $H_{\text{world}}$ | **`+0.372` / `3.316`** (`You + Peer 2`) vs. **`+0.052` / `0.050`** | **PASS** |
+| **5. Silence Respect & Simulated Metabolic Death** | Alone `280s` silence ratio & rate drop; forced starvation death | **`96.25%` quiet** (`0.019 → 0.0017 /s`, `E=1.71`); **halted in 5 steps (`E=0.0`)** | **PASS** |
 
 ---
 

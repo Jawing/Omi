@@ -5,8 +5,9 @@ Everything reduces to one symmetric continuous-time Free-Energy law:
 
     J = (1 / T) * [ sum_j I(A_j ; B | W) - beta * integral c(a_t) dt ]
 
-where I(A; B | W) is estimated via a neutral zero-initialized residual over the World Norm P_world
-across both Semantic Space (x_k) and Continuous Time / Silence Continuity (S_Q(t) = P(dt > t)).
+with simulated finite metabolic energy reservoir E(t) integrating J_t:
+
+    dE / dt = I_rel(t) - beta * c(a_t),    E(t) <= 0  =>  metabolic halt (simulated death).
 """
 
 from __future__ import annotations
@@ -28,9 +29,9 @@ class SubstrateConfig:
     api_url: str = ""
     api_model: str = ""
     api_key: str = ""
-    best_of_k: int = 3  # Strict Tier-1 Best-of-K latent selection for black-box HTTP APIs (zero persona prompts!)
-    max_new_tokens: int = 48
-    steering_scale: float = 0.35  # Unlabeled residual-stream steering magnitude (starts neutral around z_act=0)
+    best_of_k: int = 3
+    max_new_tokens: int = 64
+    steering_scale: float = 0.35
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -40,17 +41,21 @@ class SubstrateConfig:
 
 @dataclass
 class ChatPhysicsConfig:
-    """Irreducible Space x Time x Metabolism physics (zero artificial rules)."""
+    """Irreducible Space x Time x Simulated Metabolism physics."""
 
     latent_dim: int = 32               # Compact semantic vector projected from substrate hidden state
-    action_latent_dim: int = 8         # Unlabeled continuous expressive vector z_act in R^8 (zero named traits!)
+    action_latent_dim: int = 8         # Unlabeled continuous expressive vector z_act in R^8
     hidden_dim: int = 64               # Recurrent GRU relational memory state h_t
-    metabolic_beta: float = 0.18       # Physical compute/latency dissipation weight beta in J = I_rel - beta * C
-    idle_cost_per_beat: float = 0.002  # Near-zero quiet presence metabolism
-    world_cadence_rate: float = 0.025  # Generic World Norm baseline arrival rate Lambda_P (~40s median)
+    metabolic_beta: float = 0.35       # Exchange weight beta in J = I_rel - beta * c(a_t)
+    basal_cost_per_sec: float = 0.0015 # Continuous basal stillness burn per second while alive
+    self_play_cost: float = 0.06       # Simulated internal rehearsal compute burn
+    energy_init: float = 2.0           # Starting finite metabolic energy reserve E(0)
+    energy_max: float = 4.0            # Maximum energy reserve E_max
+    allow_death: bool = True           # E(t) <= 0 => simulated metabolic death (halt)
+    world_cadence_rate: float = 0.025  # Generic World Norm baseline rate Lambda_P (~40s expected wait)
     heartbeat_sec: float = 3.5         # Continuous-time autonomous background heartbeat (seconds)
     max_context_turns: int = 12        # Rolling window passed to World Norm substrate
-    n_sandboxes: int = 3               # Parallel sandboxed Omi versions (internal self-play & drift monitoring)
+    n_sandboxes: int = 3               # Parallel sandboxed Omi branches
     log_dir: str | None = "runs/omi_chat"
 
     def to_dict(self) -> dict[str, Any]:
@@ -59,14 +64,14 @@ class ChatPhysicsConfig:
 
 @dataclass
 class RLConfig:
-    """From-0 recurrent policy + unbiased fast supervised online MLE for residual Space-Time predictor Delta_psi."""
+    """From-0 recurrent policy + unbiased fast online MLE for residual Space-Time predictor Delta_psi."""
 
-    lr_policy: float = 1.5e-3
-    lr_predictor: float = 5.0e-3       # Fast unbiased online MLE so residual Delta_psi warms cleanly from neutral 0
+    lr_policy: float = 3.0e-3
+    lr_predictor: float = 5.0e-3
     gamma: float = 0.96
     gae_lambda: float = 0.92
     clip_eps: float = 0.2
-    entropy_coef: float = 0.018
+    entropy_coef: float = 0.004        # Gentle exploration that does NOT force spamming over learned silence
     value_coef: float = 0.5
     max_grad_norm: float = 0.5
     online_update_every: int = 4

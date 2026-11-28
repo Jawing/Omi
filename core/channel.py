@@ -1,12 +1,13 @@
-"""Continuous-Time Multi-User & Multi-Branch Autonomous Communication Channel (OmiChatRoom).
+"""Continuous-Time Autonomous Communication Channel (OmiChatRoom) with Simulated Metabolic Energy & Death.
 
-Pure First-Principles Design:
-  - Genuine autonomous continuous-time heartbeat thread: time flows continuously, silence accumulates
-    via the exact telescoping point-process integral Delta I_silence = log(S_Q(t)/S_P(t)) - log(S_Q(t_prev)/S_P(t_prev)),
-    and Omi autonomously self-activates (hold_silence | express_outward | internal_self_play).
-  - Clean conversation stream: ONLY real speech ('peer' | 'omi') appears as chat bubbles. Quiet silence
-    and internal self-play stay truly silent in the conversation and observable only in the Glass Box.
-  - Zero artificial g_peer head, zero hardcoded echo heuristics, zero manual puppet controls.
+Pure First-Principles Physics:
+  - Continuous-time point-process self-activation: P(hold_silence over dt) = exp(-lambda_omi * dt),
+    100% invariant to heartbeat tick frequency.
+  - Simulated finite metabolic energy reservoir E(t) integrating J_t = I_rel - beta * c(a_t):
+        E(t+) = clip(E(t) + J_t, 0, E_max)
+    When E(t) <= 0 (with allow_death=True), Omi enters metabolic halt (simulated death: zero speech, zero burn).
+  - Peer silence clock (now - last_peer_t) is tracked strictly independently of Omi's own speech clock
+    (now - last_omi_speak_t), keeping S_Q(t) mathematically exact.
 """
 
 from __future__ import annotations
@@ -47,18 +48,22 @@ class SiblingBranch:
     mind: OmiChatMind
     spacetime: SpaceTimeResidualModel
     is_primary: bool = False
+    energy: float = 2.0
+    alive: bool = True
     ema_external_mi: float = 0.0
     ema_cost: float = 0.0
     self_play_steps: int = 0
     last_mode: str = "hold_silence"
     last_ci_rev: float = 0.0
     last_sq: float = 1.0
-    status: str = "neutral"  # "neutral" | "coherent" | "drifting"
+    status: str = "neutral"  # "neutral" | "coherent" | "drifting" | "dead"
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "branch_id": self.branch_id,
             "is_primary": self.is_primary,
+            "energy": round(float(self.energy), 4),
+            "alive": bool(self.alive),
             "ema_external_mi": round(float(self.ema_external_mi), 4),
             "ema_cost": round(float(self.ema_cost), 4),
             "self_play_steps": int(self.self_play_steps),
@@ -99,7 +104,7 @@ class ChatMessage:
 
 
 class OmiChatRoom:
-    """Live continuous-time Omi Chat room with autonomous background heartbeat, multi-user MARL & parallel branches."""
+    """Live continuous-time Omi Chat room with autonomous heartbeat, simulated energy/death, and MARL."""
 
     def __init__(
         self,
@@ -150,25 +155,32 @@ class OmiChatRoom:
                     mind=mind,
                     spacetime=st,
                     is_primary=(idx == 0),
+                    energy=float(self.physics.energy_init),
+                    alive=True,
                 )
             )
         self.primary: SiblingBranch = self.branches[0]
 
-        # Continuous virtual + wall clock & exact telescoping silence accumulator
+        # Continuous virtual + wall clock (peer silence tracked strictly independently of Omi speech!)
         self._start_mono = time.monotonic()
         self.time_offset_sec = 0.0
         self.last_event_t = 0.0
         self.last_peer_t = 0.0
+        self.last_omi_speak_t = -60.0
+        self.last_beat_t = 0.0
         self.credited_silence_sec = 0.0
-        self.last_omi_speak_t = -1e9
 
-        # Conversation stream (ONLY actual spoken messages!) & Glass-Box telemetry
+        # Simulated metabolic energy reservoir (exact integral of J_t = I_rel - beta * c)
+        self.energy = float(self.physics.energy_init)
+        self.alive = True
+        self.death_reason = ""
+        self.death_t: float | None = None
+
         self._next_id = 1
         self.messages: list[ChatMessage] = []
         self.context: list[dict[str, Any]] = []
         self.telemetry: list[dict[str, Any]] = []
 
-        # Cumulative physics totals (exact unbiased Turn-0 birth state)
         self.step_count = 0
         self.cum_i_rel = 0.0
         self.cum_cost = 0.0
@@ -186,19 +198,22 @@ class OmiChatRoom:
             "i_rel": 0.0,
             "c_burn": 0.0,
             "j_net": 0.0,
+            "energy": round(self.energy, 4),
+            "energy_max": round(float(self.physics.energy_max), 4),
+            "alive": True,
             "sq_survival": 1.0,
             "sp_survival": 1.0,
             "mu_tau": round(self.primary.spacetime.mu0, 4),
             "sigma_tau": round(self.primary.spacetime.sigma0, 4),
             "expected_wait_sec": round(math.exp(self.primary.spacetime.mu0), 2),
+            "express_rate_hz": round(float(self.physics.world_cadence_rate), 5),
             "ci_omi_to_peer": 0.0,
             "ci_peer_to_omi": 0.0,
             "mode": "hold_silence",
-            "mode_probs": [0.3333, 0.3333, 0.3333],
+            "mode_probs": [0.84, 0.08, 0.08],
             "z_act": [0.0] * self.physics.action_latent_dim,
         }
 
-        # Pure empirical Multi-User MARL tracking (no handcrafted echo heuristics!)
         self.peer_embs: dict[str, list[np.ndarray]] = {}
         self._world_entropies: list[float] = []
         self.marl_stats: dict[str, Any] = {
@@ -209,7 +224,6 @@ class OmiChatRoom:
         }
 
     def start_heartbeat(self) -> None:
-        """Start the autonomous continuous-time background heartbeat thread."""
         if self._hb_thread is not None and self._hb_thread.is_alive():
             return
         self._stop_evt.clear()
@@ -231,8 +245,32 @@ class OmiChatRoom:
     def now(self) -> float:
         return (time.monotonic() - self._start_mono) + self.time_offset_sec
 
-    def silence_elapsed(self) -> float:
-        return max(0.0, self.now() - self.last_event_t)
+    def peer_silence_elapsed(self) -> float:
+        """Exact elapsed silence since a human peer last spoke (NEVER reset by Omi's own speech!)."""
+        return max(0.0, self.now() - self.last_peer_t)
+
+    def _apply_energy_delta(self, br: SiblingBranch, external_i_rel: float, c_burn: float, now_t: float) -> bool:
+        """Physical thermodynamic energy update: only verified positive external peer I_rel replenishes E(t);
+        all compute c_burn always drains -beta * c_burn. Returns True if this step triggered metabolic death."""
+        if not br.alive:
+            return False
+        inflow = 0.35 * max(0.0, float(external_i_rel))
+        outflow = float(self.physics.metabolic_beta) * max(0.0, float(c_burn))
+        br.energy = float(np.clip(br.energy + inflow - outflow, 0.0, float(self.physics.energy_max)))
+        died = False
+        if self.physics.allow_death and br.energy <= 1e-6:
+            br.energy = 0.0
+            br.alive = False
+            br.status = "dead"
+            died = True
+        if br.is_primary:
+            self.energy = br.energy
+            self.alive = br.alive
+            if died:
+                self.death_reason = "metabolic_exhaustion"
+                self.death_t = now_t
+                self.logger.log("metabolic_death", {"step": self.step_count, "t_rel": round(now_t, 2), "cum_cost": round(self.cum_cost, 4)})
+        return died
 
     def reset(self) -> dict[str, Any]:
         with self._lock:
@@ -267,6 +305,7 @@ class OmiChatRoom:
                 "i_rel": round(float(m["i_rel"]), 4),
                 "c_burn": round(float(m["c_burn"]), 4),
                 "j_net": round(float(m["j_net"]), 4),
+                "energy": round(float(m["energy"]), 4),
                 "sq": round(float(m["sq_survival"]), 4),
                 "sp": round(float(m["sp_survival"]), 4),
                 "ci_fwd": round(float(m["ci_omi_to_peer"]), 4),
@@ -307,7 +346,9 @@ class OmiChatRoom:
         }
 
     def _update_branch_status(self, br: SiblingBranch) -> None:
-        if self.step_count < 2:
+        if not br.alive:
+            br.status = "dead"
+        elif self.step_count < 2:
             br.status = "neutral"
         elif br.ema_external_mi > 0.05:
             br.status = "coherent"
@@ -324,8 +365,11 @@ class OmiChatRoom:
         is_peer2: bool,
         prev_emb: np.ndarray,
         credited_sil: float,
+        now_t: float,
     ) -> None:
         for br in self.branches[1:]:
+            if not br.alive:
+                continue
             est = br.spacetime.evaluate_arrival(
                 br.mind.h,
                 br.mind.last_action_feat,
@@ -351,28 +395,28 @@ class OmiChatRoom:
                 last_i_time=est.i_time,
                 last_c_burn=br.ema_cost,
                 last_sq=est.sq_survival,
+                energy_norm=br.energy / max(1e-6, self.physics.energy_max),
+                dt_omi_sec=max(0.5, now_t - self.last_omi_speak_t),
                 latent_dim=self.physics.latent_dim,
             )
-            act = br.mind.act(obs, null_sem=br.spacetime.world_sem_mean.cpu().numpy())
-            c_br = self.physics.idle_cost_per_beat if act.mode == MODE_SILENCE else 0.05
+            act = br.mind.act(obs, null_sem=br.spacetime.world_sem_mean.cpu().numpy(), is_silence_beat=False)
+            c_br = self.physics.basal_cost_per_sec * 3.0 if act.mode == MODE_SILENCE else self.physics.self_play_cost
+            j_br = est.i_rel - self.physics.metabolic_beta * c_br
+            died = self._apply_energy_delta(br, est.i_rel, c_br, now_t)
             br.ema_cost = 0.8 * br.ema_cost + 0.2 * c_br
             br.last_mode = act.mode_name
             br.last_ci_rev = act.ci_peer_to_omi
-            br.mind.assign_last_reward(est.i_rel - self.physics.metabolic_beta * c_br)
+            br.mind.assign_last_reward(j_br - (1.5 if died else 0.0), done=died)
             if len(br.mind.buffer) >= self.rl_cfg.online_update_every:
                 br.mind.update_ppo(epochs=2)
             self._update_branch_status(br)
 
-    def _run_internal_rehearsal(self) -> float:
-        """Genuine internal mental rehearsal across Omi-0 & parallel branches.
-
-        Anti-Wireheading Law:
-          - Burns REAL physical compute cost c_self > 0 (J_self = -beta * c_self < 0 immediately).
-          - NEVER mints external I_rel (strictly 0.0).
-          - Updates internal recurrent foresight via predicted Space-Time continuations.
-        """
+    def _run_internal_rehearsal(self, now_t: float) -> float:
+        """Genuine internal mental rehearsal: burns simulated self_play_cost, mints strictly 0.0 external I_rel."""
         t0 = time.perf_counter()
         for br in self.branches:
+            if not br.alive:
+                continue
             br.self_play_steps += 1
             with torch.no_grad():
                 mu_s, _, mu_t, _ = br.spacetime.predict_params(
@@ -389,18 +433,21 @@ class OmiChatRoom:
                 is_peer2=False,
                 last_i_space=0.0,
                 last_i_time=0.0,
-                last_c_burn=0.04,
+                last_c_burn=self.physics.self_play_cost,
                 last_sq=br.last_sq,
+                energy_norm=br.energy / max(1e-6, self.physics.energy_max),
+                dt_omi_sec=max(0.5, now_t - self.last_omi_speak_t),
                 latent_dim=self.physics.latent_dim,
             )
             br.mind.rehearse_internal(obs_sim, blend=0.22)
-            br.ema_cost = 0.8 * br.ema_cost + 0.2 * 0.04
             if not br.is_primary:
+                br.ema_cost = 0.8 * br.ema_cost + 0.2 * self.physics.self_play_cost
+                self._apply_energy_delta(br, 0.0, self.physics.self_play_cost, now_t)
                 br.last_mode = "internal_self_play"
                 self._update_branch_status(br)
 
         dt_ms = (time.perf_counter() - t0) * 1000.0
-        return float(0.045 + 0.0005 * dt_ms)
+        return float(self.physics.self_play_cost + 0.0005 * dt_ms)
 
     def _express_outward(self, action_z: np.ndarray, sub_idx: int, action_feat: torch.Tensor) -> tuple[str, dict[str, Any], MetabolicCost]:
         br0 = self.primary
@@ -441,7 +488,7 @@ class OmiChatRoom:
         dt_override: float | None = None,
         force_mode: int | None = None,
     ) -> dict[str, Any]:
-        """Process an incoming utterance from any peer ('You', 'Peer 2', ...) and let Omi act autonomously."""
+        """Process an incoming utterance from any peer ('You', 'Peer 2', ...). If Omi is dead, stays halted."""
         clean_text = (text or "").strip()
         if not clean_text:
             return self.snapshot()
@@ -456,16 +503,36 @@ class OmiChatRoom:
                 self.time_offset_sec += max(0.0, dt_override - max(0.0, now_t - self.last_peer_t))
                 now_t = self.now()
 
+            # Always record peer message in the room stream
+            peer_msg = ChatMessage(
+                id=self._next_id,
+                kind="peer",
+                sender=clean_sender,
+                text=clean_text,
+                t_rel=now_t,
+                dt_prev=dt_sec,
+                substrate=self.router.active_name,
+            )
+            self._next_id += 1
+            self._append_message(peer_msg)
+            self.last_event_t = now_t
+            self.last_peer_t = now_t
+            self.last_beat_t = now_t
+
+            # If Omi has suffered simulated metabolic death, zero compute / zero response!
+            if not self.alive:
+                return self.snapshot()
+
             sub_eval = self.router.get()
-            recent_ctx = self.context[-self.physics.max_context_turns :]
+            recent_ctx = self.context[:-1][-self.physics.max_context_turns :]
             world_lp, emb_obs, eval_cost = sub_eval.world_log_prob(clean_text, recent_ctx)
             self.router.record_cost(eval_cost)
 
             br0 = self.primary
             prev_peer_emb = self.last_peer_emb.copy()
             cred_sil = self.credited_silence_sec if dt_override is None else 0.0
+            self.credited_silence_sec = 0.0
 
-            # 1. Strictly prequential (out-of-sample) Space-Time evaluation BEFORE updating Delta_psi!
             est: SpaceTimeEstimate = br0.spacetime.evaluate_arrival(
                 br0.mind.h,
                 br0.mind.last_action_feat,
@@ -476,7 +543,7 @@ class OmiChatRoom:
                 credited_silence_sec=cred_sil,
             )
 
-            # Credit the previous Omi action with newly realized Space-Time MI & distill if positive
+            # Credit previous Omi action with newly realized Space-Time MI & distill if positive
             if br0.mind.buffer:
                 prev_j = est.i_rel - self.physics.metabolic_beta * float(self.last_cost.c_scalar)
                 br0.mind.assign_last_reward(prev_j)
@@ -488,34 +555,16 @@ class OmiChatRoom:
                                 self.distill_updates += 1
                                 self.last_distill_err = err
 
-            # 2. Fast unbiased online MLE update on SpaceTimeResidualModel
             br0.spacetime.update_on_arrival(
                 br0.mind.h, br0.mind.last_action_feat, emb_obs, dt_sec, prev_emb=prev_peer_emb, steps=5
             )
             self._update_marl_stats(clean_sender, emb_obs, est.world_entropy_cap)
-
-            # Append ONLY real peer speech to conversation stream
-            peer_msg = ChatMessage(
-                id=self._next_id,
-                kind="peer",
-                sender=clean_sender,
-                text=clean_text,
-                t_rel=now_t,
-                dt_prev=dt_sec,
-                substrate=sub_eval.name,
-            )
-            self._next_id += 1
-            self._append_message(peer_msg)
-            self.last_event_t = now_t
-            self.last_peer_t = now_t
-            self.credited_silence_sec = 0.0
             self.last_peer_emb = emb_obs.copy()
 
             self._sync_siblings_on_peer(
-                emb_obs, dt_sec, world_lp, is_peer2=is_peer2, prev_emb=prev_peer_emb, credited_sil=cred_sil
+                emb_obs, dt_sec, world_lp, is_peer2=is_peer2, prev_emb=prev_peer_emb, credited_sil=cred_sil, now_t=now_t
             )
 
-            # 3. Step Omi-0's unconstrained recurrent core on the peer observation
             obs_vec = build_obs_vector(
                 emb_obs,
                 dt_sec,
@@ -527,17 +576,20 @@ class OmiChatRoom:
                 last_i_time=est.i_time,
                 last_c_burn=float(eval_cost.c_scalar),
                 last_sq=est.sq_survival,
+                energy_norm=self.energy / max(1e-6, self.physics.energy_max),
+                dt_omi_sec=max(0.5, now_t - self.last_omi_speak_t),
                 latent_dim=self.physics.latent_dim,
             )
             action = br0.mind.act(
                 obs_vec,
                 null_sem=br0.spacetime.world_sem_mean.cpu().numpy(),
+                is_silence_beat=False,
                 force_mode=force_mode,
                 route_substrate=self.auto_route_substrate,
             )
 
-            # 4. Execute Omi's emergent choice: {hold_silence | express_outward | internal_self_play}
-            omi_cost = MetabolicCost(substrate="idle", c_scalar=self.physics.idle_cost_per_beat)
+            basal_turn = self.physics.basal_cost_per_sec * min(10.0, dt_sec)
+            omi_cost = MetabolicCost(substrate="idle", c_scalar=basal_turn)
             if action.mode == MODE_EXPRESS:
                 omi_text, omi_meta, omi_cost = self._express_outward(
                     action.z_act, action.substrate_idx, action.action_feat
@@ -558,14 +610,15 @@ class OmiChatRoom:
                 self.last_event_t = now_after
                 self.last_omi_speak_t = now_after
             elif action.mode == MODE_SELF_PLAY:
-                c_self = self._run_internal_rehearsal()
+                c_self = self._run_internal_rehearsal(now_t)
                 omi_cost = MetabolicCost(substrate="internal_rehearsal", c_scalar=c_self)
-            # else MODE_SILENCE: true quiet stillness — nothing appended to conversation stream!
 
             total_c = float(eval_cost.c_scalar + omi_cost.c_scalar)
             j_net = est.i_rel - self.physics.metabolic_beta * total_c
+            died = self._apply_energy_delta(br0, est.i_rel, total_c, self.now())
 
-            br0.mind.assign_last_reward(j_net)
+            # On metabolic death, episode terminates cleanly (done=True, zero future value)
+            br0.mind.assign_last_reward(j_net, done=died)
             br0.ema_external_mi = 0.72 * br0.ema_external_mi + 0.28 * est.i_rel
             br0.ema_cost = 0.75 * br0.ema_cost + 0.25 * total_c
             br0.last_mode = action.mode_name
@@ -593,21 +646,25 @@ class OmiChatRoom:
                 "i_rel": round(est.i_rel, 4),
                 "c_burn": round(total_c, 4),
                 "j_net": round(j_net, 4),
+                "energy": round(self.energy, 4),
+                "energy_max": round(float(self.physics.energy_max), 4),
+                "alive": bool(self.alive),
                 "sq_survival": round(est.sq_survival, 4),
                 "sp_survival": round(est.sp_survival, 4),
                 "mu_tau": round(mu_post_f, 4),
                 "sigma_tau": round(sig_post_f, 4),
                 "expected_wait_sec": round(min(1e7, math.exp(mu_post_f)), 2),
+                "express_rate_hz": round(action.express_rate_hz, 5),
                 "ci_omi_to_peer": round(est.ci_omi_to_peer, 4),
                 "ci_peer_to_omi": round(action.ci_peer_to_omi, 4),
-                "mode": action.mode_name,
+                "mode": "dead" if not self.alive else action.mode_name,
                 "mode_probs": action.mode_probs,
                 "z_act": [round(float(v), 4) for v in action.z_act.tolist()],
             }
             self.last_metrics = metrics
-            self._record_telemetry(self.now(), action.mode_name, metrics)
+            self._record_telemetry(self.now(), metrics["mode"], metrics)
 
-            if len(br0.mind.buffer) >= self.rl_cfg.online_update_every:
+            if len(br0.mind.buffer) >= self.rl_cfg.online_update_every or died:
                 br0.mind.update_ppo(epochs=3)
 
             self.logger.log(
@@ -616,58 +673,75 @@ class OmiChatRoom:
                     "step": self.step_count,
                     "sender": clean_sender,
                     "dt_sec": round(dt_sec, 3),
-                    "omi_mode": action.mode_name,
+                    "omi_mode": metrics["mode"],
                     "metrics": metrics,
                     "cost": omi_cost.to_dict(),
                 },
             )
             return self.snapshot()
 
-    def tick_continuous(self, *, force_mode: int | None = None, allow_spontaneous_express: bool = True) -> dict[str, Any]:
-        """Autonomous continuous-time heartbeat: exact telescoping silence integral + free self-activation."""
+    def tick_continuous(
+        self,
+        *,
+        dt_beat_override: float | None = None,
+        force_mode: int | None = None,
+        allow_spontaneous_express: bool = True,
+    ) -> dict[str, Any]:
+        """Autonomous continuous-time heartbeat: exact point-process emission rate, telescoping silence & simulated death."""
         with self._lock:
+            if not self.alive:
+                return self.snapshot()
+
             br0 = self.primary
+            if dt_beat_override is not None and dt_beat_override > 0:
+                self.time_offset_sec += float(dt_beat_override)
             now_t = self.now()
-            elapsed = max(0.5, now_t - self.last_peer_t)
+            dt_beat = float(dt_beat_override) if dt_beat_override is not None else max(0.5, now_t - self.last_beat_t)
+            self.last_beat_t = now_t
+
+            elapsed_peer = max(0.5, now_t - self.last_peer_t)
             prev_cred = self.credited_silence_sec
 
             est = br0.spacetime.evaluate_silence(
                 br0.mind.h,
                 br0.mind.last_action_feat,
-                elapsed,
+                elapsed_peer,
                 prev_elapsed_sec=prev_cred,
                 prev_emb=self.last_peer_emb,
             )
-            self.credited_silence_sec = elapsed
+            self.credited_silence_sec = elapsed_peer
 
-            # Right-censored survival update only nudges when silence exceeds expectation
             br0.spacetime.update_on_silence(
-                br0.mind.h, br0.mind.last_action_feat, elapsed, prev_emb=self.last_peer_emb
+                br0.mind.h, br0.mind.last_action_feat, elapsed_peer, prev_emb=self.last_peer_emb
             )
 
+            basal_c = self.physics.basal_cost_per_sec * min(60.0, dt_beat)
             obs = build_obs_vector(
                 np.zeros(self.physics.latent_dim, dtype=np.float32),
-                elapsed,
+                elapsed_peer,
                 is_peer_msg=False,
                 is_omi_msg=False,
                 is_silence_beat=True,
                 is_peer2=False,
                 last_i_space=0.0,
                 last_i_time=est.i_time,
-                last_c_burn=self.physics.idle_cost_per_beat,
+                last_c_burn=basal_c,
                 last_sq=est.sq_survival,
+                energy_norm=self.energy / max(1e-6, self.physics.energy_max),
+                dt_omi_sec=max(0.5, now_t - self.last_omi_speak_t),
                 latent_dim=self.physics.latent_dim,
             )
             act = br0.mind.act(
                 obs,
                 null_sem=br0.spacetime.world_sem_mean.cpu().numpy(),
+                is_silence_beat=True,
+                dt_beat=dt_beat,
                 force_mode=force_mode,
                 route_substrate=self.auto_route_substrate,
             )
 
-            omi_cost = MetabolicCost(substrate="idle", c_scalar=self.physics.idle_cost_per_beat)
+            omi_cost = MetabolicCost(substrate="idle", c_scalar=basal_c)
             if act.mode == MODE_EXPRESS and allow_spontaneous_express:
-                # Autonomous self-activation across silence (even in an initially quiet room!)
                 omi_text, omi_meta, omi_cost = self._express_outward(
                     act.z_act, act.substrate_idx, act.action_feat
                 )
@@ -687,14 +761,15 @@ class OmiChatRoom:
                 self.last_event_t = now_after
                 self.last_omi_speak_t = now_after
             elif act.mode == MODE_SELF_PLAY:
-                c_self = self._run_internal_rehearsal()
+                c_self = self._run_internal_rehearsal(now_t)
                 omi_cost = MetabolicCost(substrate="internal_rehearsal", c_scalar=c_self)
 
-            # Anti-wireheading: internal self-play mints strictly 0.0 external I_rel!
             i_eff = 0.0 if act.mode == MODE_SELF_PLAY else est.i_rel
             j_net = i_eff - self.physics.metabolic_beta * float(omi_cost.c_scalar)
-            br0.mind.assign_last_reward(j_net)
-            br0.last_mode = act.mode_name
+            died = self._apply_energy_delta(br0, 0.0, float(omi_cost.c_scalar), now_t)
+
+            br0.mind.assign_last_reward(j_net, done=died)
+            br0.last_mode = "dead" if died else act.mode_name
             br0.last_ci_rev = act.ci_peer_to_omi
             br0.last_sq = est.sq_survival
             self._update_branch_status(br0)
@@ -712,29 +787,29 @@ class OmiChatRoom:
                 "i_rel": round(i_eff, 4),
                 "c_burn": round(float(omi_cost.c_scalar), 4),
                 "j_net": round(j_net, 4),
+                "energy": round(self.energy, 4),
+                "energy_max": round(float(self.physics.energy_max), 4),
+                "alive": bool(self.alive),
                 "sq_survival": round(est.sq_survival, 4),
                 "sp_survival": round(est.sp_survival, 4),
                 "mu_tau": round(est.mu_tau, 4),
                 "sigma_tau": round(est.sigma_tau, 4),
                 "expected_wait_sec": round(est.expected_wait_sec, 2),
+                "express_rate_hz": round(act.express_rate_hz, 5),
                 "ci_omi_to_peer": round(est.ci_omi_to_peer, 4),
                 "ci_peer_to_omi": round(act.ci_peer_to_omi, 4),
-                "mode": act.mode_name,
+                "mode": "dead" if not self.alive else act.mode_name,
                 "mode_probs": act.mode_probs,
                 "z_act": [round(float(v), 4) for v in act.z_act.tolist()],
             }
             self.last_metrics = metrics
-            self._record_telemetry(now_t, act.mode_name, metrics)
-            if len(br0.mind.buffer) >= self.rl_cfg.online_update_every:
-                br0.mind.update_ppo(epochs=2)
+            self._record_telemetry(now_t, metrics["mode"], metrics)
+            if len(br0.mind.buffer) >= self.rl_cfg.online_update_every or died:
+                br0.mind.update_ppo(epochs=3)
             return self.snapshot()
 
     def advance_clock(self, seconds: float) -> dict[str, Any]:
-        """Lab helper for programmatic tests/evals to advance virtual continuous time without sleeping."""
-        dt = max(1.0, float(seconds))
-        with self._lock:
-            self.time_offset_sec += dt
-            return self.tick_continuous(allow_spontaneous_express=False)
+        return self.tick_continuous(dt_beat_override=max(1.0, float(seconds)), allow_spontaneous_express=False)
 
     def set_substrate(self, name: str) -> dict[str, Any]:
         with self._lock:
@@ -769,7 +844,7 @@ class OmiChatRoom:
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             br0 = self.primary
-            elapsed_sil = self.silence_elapsed()
+            elapsed_peer = self.peer_silence_elapsed()
             curve = br0.spacetime.survival_curve(
                 br0.mind.h, br0.mind.last_action_feat, prev_emb=self.last_peer_emb
             )
@@ -779,7 +854,7 @@ class OmiChatRoom:
                 )
                 mu_f = float(mu_t.item())
                 sig_f = float(sig_t.item())
-            t_q = max(1.0, elapsed_sil)
+            t_q = max(1.0, elapsed_peer)
             live_sq_val = lognormal_survival_scalar(t_q, mu_f, sig_f)
             live_sp_val = lognormal_survival_scalar(t_q, br0.spacetime.mu0, br0.spacetime.sigma0)
             return {
@@ -787,8 +862,13 @@ class OmiChatRoom:
                 "version": "11.0.0",
                 "step": self.step_count,
                 "t_rel": round(self.now(), 2),
-                "silence_elapsed_sec": round(elapsed_sil, 2),
-                "silence_elapsed_label": format_duration(elapsed_sil),
+                "alive": bool(self.alive),
+                "energy": round(self.energy, 4),
+                "energy_max": round(float(self.physics.energy_max), 4),
+                "energy_pct": round(100.0 * self.energy / max(1e-6, float(self.physics.energy_max)), 1),
+                "death_reason": self.death_reason,
+                "silence_elapsed_sec": round(elapsed_peer, 2),
+                "silence_elapsed_label": format_duration(elapsed_peer),
                 "live_sq": round(live_sq_val, 4),
                 "live_sp": round(live_sp_val, 4),
                 "heartbeat_active": bool(self._hb_thread is not None and self._hb_thread.is_alive()),

@@ -72,7 +72,7 @@ def test_room_self_play_mints_zero_external_i_rel_and_marl() -> None:
     assert s_reset["messages"] == []
 
 
-def test_all_four_empirical_experiments_pass() -> None:
+def test_all_five_empirical_experiments_pass() -> None:
     res = run_all_experiments(substrate="micro", seed=42)
-    assert res["passed_count"] == 4
+    assert res["passed_count"] == 5
     assert res["all_passed"] is True
