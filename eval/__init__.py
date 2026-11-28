@@ -1,12 +1,17 @@
-"""Self-play BPTT PPO training and 6-suite evaluation harness."""
+"""Empirical verification suite for Omi Chat."""
 
-from eval.harness import evaluate_checkpoints, format_eval_markdown, run_eval_suite
-from eval.train import train_agent, train_self_play
+from eval.experiments import (
+    exp_coherent_vs_noise,
+    exp_marl_grounding,
+    exp_pause_vs_ghosting,
+    exp_wirehead_recovery,
+    run_all_experiments,
+)
 
 __all__ = [
-    "evaluate_checkpoints",
-    "format_eval_markdown",
-    "run_eval_suite",
-    "train_agent",
-    "train_self_play",
+    "exp_coherent_vs_noise",
+    "exp_marl_grounding",
+    "exp_pause_vs_ghosting",
+    "exp_wirehead_recovery",
+    "run_all_experiments",
 ]

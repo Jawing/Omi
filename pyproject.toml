@@ -3,9 +3,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "omi-ai"
-version = "8.0.0"
-description = "Omi 8.0 — Pure-physics unbounded rooms (Grid + exact MuJoCo twin), agent-internal Homeostatic RL, latent JEPA predictor, checkpoint-pool self-play & minimal diegetic UI."
+name = "omi-chat"
+version = "11.0.0"
+description = "Omi Chat — From-0 continuous-time conversational RL partner driven by symmetric Space x Time Conditional Mutual Information minus real physical metabolism, wrapping transparent open-weights & pluggable API World Norms."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
@@ -15,8 +15,8 @@ authors = [
 dependencies = [
     "numpy>=1.24",
     "torch>=2.1",
-    "gymnasium>=0.29",
-    "mujoco>=3.0",
+    "transformers>=4.45",
+    "safetensors>=0.4",
     "flask>=3.0",
 ]
 
@@ -32,7 +32,8 @@ omi = "main:main"
 py-modules = ["main", "config"]
 
 [tool.setuptools.packages.find]
-include = ["kernel*", "worlds*", "agents*", "eval*", "ui*"]
+include = ["core*", "substrates*", "eval*", "ui*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]

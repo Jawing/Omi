@@ -1,0 +1,44 @@
+"""Thread-safe JSONL event trace logger for Omi Chat (100% transparent glass-box audit trail)."""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+from typing import Any
+
+
+class TraceLogger:
+    """Appends structured JSONL records for every communication, silence, self-play, and RL event."""
+
+    def __init__(self, log_dir: str | None = None, *, run_name: str = "omi_chat") -> None:
+        self._lock = threading.Lock()
+        self.path: str | None = None
+        self.recent: list[dict[str, Any]] = []
+        self._max_recent = 200
+        if log_dir:
+            os.makedirs(log_dir, exist_ok=True)
+            ts = time.strftime("%Y%m%d_%H%M%S")
+            self.path = os.path.join(log_dir, f"{run_name}_{ts}_{os.getpid()}.jsonl")
+
+    def log(self, event: str, payload: dict[str, Any]) -> None:
+        rec = {
+            "ts": round(time.time(), 4),
+            "event": str(event),
+            **payload,
+        }
+        with self._lock:
+            self.recent.append(rec)
+            if len(self.recent) > self._max_recent:
+                self.recent = self.recent[-self._max_recent :]
+            if self.path:
+                try:
+                    with open(self.path, "a", encoding="utf-8") as f:
+                        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                except OSError:
+                    pass
+
+    def tail(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._lock:
+            return list(self.recent[-max(1, int(limit)) :])

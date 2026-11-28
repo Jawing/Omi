@@ -1,87 +1,95 @@
-# Omi 10.0
+# Omi Chat (v11.0)
 
-**Transformable Stone Matter (Zero Handcrafted Doors/Switches), 100% Real Exported Neural Weights in Browser + Exact Counterfactual Causal Influence ($D_{\mathrm{KL}}$), ACCEL-Style Stone Micro-Evolution, Agent-Internal Homeostatic RL, Latent JEPA World Prediction & Interactive Glass-Box Soft Periwinkle UI.**
+> *What if the most fundamental game is communication itself — and Space and Time are the only currency?*
 
-Omi strips away predefined world reward tables, scripted training bots, handcrafted door/latch puzzles, decorative waveform docks, and browser heuristic bots. The world simulates **only physics** (`0.0` external reward). Both human and neural bodies share **transformable stone matter, finite vitality, and grounded acoustic pulses** across identical `ProceduralGridWorld` and continuous rigid-body `MuJoCoTwinWorld` physics.
+**Omi Chat** is a transparent, from-zero continuous-time conversational relational agent built around one symmetric Space–Time Free-Energy law. There are no 2D game grids, no personality system prompts, no hardcoded silence/mute rules, and no artificial disconnect/reconnect bandaids.
+
+*(The earlier spatial playground milestone is preserved intact at git tag `v10-spatial`.)*
 
 ---
 
-## Architecture From First Principles
+## The Unified Symmetric Free-Energy Law
 
-### 1. Transformable Pure-Physics World (`0.0` External Reward)
-Shared 1-to-1 between [`ProceduralGridWorld`](worlds/grid.py) and its live-compiled rigid-body [`MuJoCoTwinWorld`](worlds/mujoco.py):
-1. **Transformable Loose Stone Matter & Stigmergic Trails (Embodied Niche Construction):**
-   - Zero handcrafted `Open / Doors` modes, zero `Door Latch` switches, zero puzzle templates. Every room spawns sparse organic loose stones (`3 + depth` stones in 1 connected space).
-   - **Slide:** Walking into a loose stone slides it `1` tile forward if clear — organically building shelters, sightlines, choke points, or traps.
-   - **Solidify (`−6` vitality, `0` refund):** Long-press an adjacent empty tile (`~280 ms`) or press `Shift + WASD` to solidify a new stone block. Untouched shaped stones gently weather back to open floor after `stone_weather_ticks = 48` ticks so spaces never clog permanently (sliding refreshes durability).
-   - **Carve (`−4` vitality, `0` refund):** Long-press an adjacent stone (`~280 ms`) or press `Shift + WASD` to carve it open. Both operations are strictly dissipative (`0` refund — impossible to energy-farm).
-   - **Fading Stigmergic Warmth Trails (`ttl = 6` ticks):** Moving bodies leave subtle visible thermal traces strictly within line of sight.
-2. **Finite Vitality (`0–100`) & 1 Unified Energy Well (`✦`):**
-   - Every tick drains `−1.0` (`move_drain = 0`). Touching the Energy Well warms it (`+4` once); holding directly **on** it alone for `3` ticks drains it selfishly (`+10` more = `+14` total, drifts). Two awake bodies resonating together trigger a **Bloom (`+40` each)**, drift the Well, and softly illuminate a **seamless outer-wall passage** without abruptly wiping the room.
-3. **Embodied Contact (`Move` vs. `Still`) & Dormant Revive:**
-   - Moving into an unbraced peer knocks them back `1` tile and siphons `−12` (`+9` gained, `3` dissipated as clash heat). Holding still (`Brace`) blocks knockback, halves siphon loss (`−6 / +4.5`), enables conservation-clean **Mutual Share**, or **revives** a dormant (`E = 0`) partner (`−8` donor → `10` revived).
+$$\mathcal{J} \;=\; \lim_{T \to \infty}\frac{1}{T}\,\mathbb{E}\!\left[\sum_j I(A_j;\, B \mid W)\Big|_{[0,T]} \;-\; \beta \int_0^T c(a_t)\,dt\right]$$
 
-### 2. Minimally General From-0 Learning & Grounded Expression Valuation
-- **Agent-Internal Homeostatic RL ([`agents/policy.py`](agents/policy.py)):** Interoceptive drive reduction around set-point $E^* = 0.85$ (Keramati & Gutkin 2014; HRRL 2025):
-  $$r_t = 4.0\big(D(E_t) - D(E_{t+1})\big) - \mathbb{I}[E_{t+1} \le 0], \quad D(E) = (E^* - E)^2 \;\text{for } E < E^*$$
-- **Latent JEPA-Style Predictor ([`EnsembleWorldPredictor`](agents/core.py)):** 3-member ensemble predicting LayerNorm-stabilized next latent GRU state $\text{sg}(h_{t+1}) \in \mathbb{R}^{64}$ conditioned on `(h, force, shaped, emitted, tone)`.
-- **Exact Counterfactual Causal Influence ([`RecurrentOmiCore.compute_causal_influence`](agents/core.py)):** Acoustic pulses carry zero hardcoded meaning or echo bonus; instead, expression value is measured honestly via exact analytical counterfactual KL divergence when a body hears a pulse vs. counterfactual silence:
-  $$I_{\text{causal}} = D_{\mathrm{KL}}\!\big(P(a_t \mid h_{t-1}, m_t) \,\|\, P(a_t \mid h_{t-1}, \mathbf{0})\big)$$
-  paired with 3-member JEPA epistemic uncertainty reduction $\Delta J = \sigma^2_{\text{silent}} - \sigma^2_{\text{heard}}$.
-- **ACCEL Stone Micro-Evolution + Zero-Bot Checkpoint-Pool SHAPER Self-Play ([`eval/train.py`](eval/train.py)):** Maintains a frontier archive (`24` stone layouts) scored by homeostatic tension + JEPA surprise, mutating `1–2` stones via [`mutate_stones`](worlds/rules.py) on 50% of episodes while sampling peers strictly from a growing checkpoint pool (`pool_max = 12`) across `3`-room persistent-memory trials (`0-KL` BPTT).
-- **100% Real Neural Inference in Browser ([`agents/export_js.py`](agents/export_js.py) & [`ui/static/omi_neural.js`](ui/static/omi_neural.js)):** Exports exact `RecurrentOmiCore` + 3-member JEPA weights via per-tensor symmetric `int16` base64 (`~153 KB`, verified `≤ 1.34e-4` parity vs PyTorch across 5 recurrent steps in Node.js) to [`agents/exported_omi10_weights.json`](agents/exported_omi10_weights.json).
+- **Bidirectional Massey Symmetry**: $I(A; B \mid W) = I(A \to B \mid W) + I(B \to A \mid W)$ — neither Omi nor any human peer is privileged; both shift each other across meaning and timing.
+- **Exact Neutral Birth ($\Delta_\psi \equiv 0$)**: Omi parameterizes its Space–Time belief as a zero-initialized residual over a generic World Norm $P_{\text{world}}$:
+  $$\log Q_{\text{omi}}(x_k, \Delta t_k \mid h_k, a_k) \;=\; \log P_{\text{world}}(x_k, \Delta t_k \mid c_k) \;+\; \Delta_\psi(x_k, \Delta t_k \mid h_k, a_k)$$
+  At Turn `0`, $I_{\text{space}} = I_{\text{time}} = I_{\text{rel}} = 0.000$ identically — zero cold-start bias and zero negative estimator crash.
+- **Continuous Time & Silence Continuity**: Analytical Log-Normal survival function
+  $$S_Q(t \mid h_k, a_k) \;=\; P(\Delta t > t \mid h_k, a_k) \;=\; \frac{1}{2}\operatorname{erfc}\!\left(\frac{\log t - \mu_\tau}{\sqrt{2}\,\sigma_\tau}\right)$$
+  compared against the broad unconditioned World Norm $S_P(t)$ ($\mu_0 = \log 40\text{s},\ \sigma_0 = 2.20$). Learned online via mini-batch decoupled MLE + right-censored survival updates (zero time-parsing regexes).
+- **Zero-Predefinition Action Space**: At every continuous moment $t$, Omi's recurrent core (`core/mind.py`) freely chooses among `{hold_silence, express_outward, internal_self_play}`, an unlabeled continuous vector $z_{\text{act}} \in \mathbb{R}^8$, a plastic Beta sensory gate $g_{\text{peer}} \in (0,1)$, and a World Norm substrate — trained with exact `0-KL` recurrent BPTT PPO.
+- **Anti-Wireheading & Multi-Version Sandboxed Lineage**: Internal self-play burns real physical compute $-\beta\,c(a_t)$ and mints **strictly `0.0`** external $I_{\text{rel}}$. Sandboxed sibling branches (`Omi-0`, `Omi-1`, `Omi-2`) allow drift to be observed directly ($I(\text{branch}; \text{peers} \mid W) \to 0$) and organically un-wireheaded through stochastic Beta gate openness during real dialogue.
 
-### 3. Single-Hand Controls & Interactive Glass-Box Soft Periwinkle UI
-- **Soft Periwinkle OKLCH (`60/30/10 · APCA Lc ≈ 84–85`) & Zero Bottom Wave Dock:** Mist Periwinkle (`#EEF0FA`) / Twilight Wash (`#1B1E2E`) grounds, Honey Gold You & Well (`#D6A44A` / `#EBC574`), Soft Periwinkle Omi (`#7D8AE0` / `#A8B3FA`), Eucalyptus Sage 3rd body (`#6EA89A` / `#8AC3B5`), and Slate Stone loose matter (`#6E7697` / `#586080`).
-- **Single-Hand Controls:** Click adjacent tile (or `WASD`) to Move / Slide stone / Push · **Hold adjacent tile (`~280 ms`)** (or `Shift + WASD`) to Solidify / Carve with a live radial frame and dimmed vitality-cost slice on your ring · **Hold your body** (or hold `Space`) to charge & release a continuous acoustic pulse across stones (optional chime `♪`).
-- **Interactive Glass-Box Inspector (`≡` or `I` key, closed by default):** Displays mind source, live `g_peer`, JEPA surprise, exact counterfactual $D_{\mathrm{KL}}$ + `JEPA Δ`, action probabilities, exact per-tick `ΔE` ledger (`clock / stone / pulse / well / clash+share`), stone counts, and **live interactive physics sliders** (`POST /api/physics`).
+---
+
+## Pluggable World Norm Substrates
+
+| Substrate | Tier | Honesty Guarantee |
+|---|---|---|
+| `hf_instruct` (`HuggingFaceTB/SmolLM2-135M-Instruct`) | White-Box Local PyTorch | Exact token $\log P_{\text{world}}(x_k \mid c_k)$, vendor system-persona stripped, unlabeled middle-layer residual steering $h_l \leftarrow h_l + s W_{\text{steer}} z_{\text{act}}$, plastic fast-weights `distill_step` |
+| `hf_base` (`HuggingFaceTB/SmolLM2-135M`) | White-Box Raw Base | Pure conversational stream with zero assistant framing + residual steering |
+| `ollama` / `openai` / `gemini` / `anthropic` | Strict Tier-1 Black-Box HTTP | Zero persona prompt adjectives; $z_{\text{act}}$ maps strictly to physical sampling controls (`temperature`, `top_p`, `max_tokens`, context gate) + Best-of-$K$ latent selection |
+| `micro` | Instant Local Micro | Sub-millisecond transparent bigram/novelty World Norm for fast CI and rapid MARL stress tests |
+
+---
+
+## Verified Empirical Results (`python3 main.py eval`)
+
+| Experiment | Metric | Result | Status |
+|---|---|---|---|
+| **1. Informed 3-Day Pause vs. Unannounced Ghosting** | Informed $S_Q(1\text{d})$ / Arrival $I_{\text{time}}(3\text{d})$ vs. Ghosting | **`0.9841` / `+2.500`** vs. **`0.0000` / `-2.000`** | **PASS** |
+| **2. Coherent Partner vs. Random Gibberish** | Mean $I_{\text{rel}}$ / Net $\mathcal{J}$ | **`+0.753` / `+0.743`** vs. **`-0.947` / `-0.960`** | **PASS** |
+| **3. Sandboxed Wirehead Collapse & Recovery** | Self-play external $I_{\text{rel}}$ minted; `Omi-2` drift → recovery | **`0.000` minted**; `I_ext`: `0.020` (`wirehead_drift`) → **`3.225`** (`coherent`, `g: 0.16 → 0.88`) | **PASS** |
+| **4. Multi-User MARL vs. Single-User Echo Loop** | Mean $I_{\text{space}}$ / Echo collapse risk | **`+0.518` / `0.000`** (`You + Peer 2`) vs. **`+0.052` / `0.978`** | **PASS** |
+
+---
+
+## Architecture
+
+```text
+Omi/
+├── config.py                  # Pure Space x Time x Metabolism & Substrate router config
+├── main.py                    # CLI entry point: serve | chat | eval
+├── core/
+│   ├── spacetime.py           # Neutral residual Delta_psi=0 estimator + Log-Normal S_Q(t) + online replay MLE
+│   ├── mind.py                # From-0 recurrent OmiChatMind, plastic Beta gate g_peer, exact 0-KL BPTT PPO
+│   ├── channel.py             # Thread-safe continuous-time OmiChatRoom, Time-Warp, multi-user MARL, Omi-0/1/2 lineage
+│   └── trace.py               # Thread-safe JSONL glass-box audit logger
+├── substrates/
+│   ├── base.py                # WorldNormSubstrate contract & real measured MetabolicCost
+│   ├── hf_open.py             # Transparent open-weights PyTorch (exact logprobs, residual steering, distill_step)
+│   ├── http_api.py            # Zero-dep Ollama / OpenAI / Gemini / Anthropic strict Tier-1 Best-of-K adapter
+│   ├── micro.py               # Sub-millisecond transparent bigram World Norm
+│   └── router.py              # Multi-model World Norm metabolic router
+├── eval/
+│   └── experiments.py         # 4 reproducible Space-Time, Noise, Anti-Wireheading & MARL benchmarks
+├── ui/
+│   ├── server.py              # Flask Glass-Box API
+│   ├── cli.py                 # Interactive terminal chat client
+│   └── static/index.html      # Light-Only Soft Periwinkle Omi Chat Studio + collapsible Glass-Box Inspector
+└── tests/                     # 13 unit, integration, real SmolLM2-135M-Instruct & Flask API tests
+```
 
 ---
 
 ## Quick Start
 
 ```bash
-pip install -e ".[dev]"
+pip install -r requirements.txt
 
-# Launch the Omi 10.0 Soft Periwinkle Glass-Box Studio (Grid & MuJoCo Twin)
-omi serve
+# 1. Launch the Light-Only Soft Periwinkle Omi Chat Studio (with local SmolLM2-135M-Instruct)
+python3 main.py serve --substrate hf_instruct --port 8011
 
-# Play in the minimal terminal room (supports `shape <w|a|s|d>` and `glass`)
-omi play --world grid --depth 1
+# 2. Or chat in the terminal
+python3 main.py chat --substrate hf_instruct
 
-# Train from 0 (Homeostatic RL + ACCEL stone evolution + checkpoint-pool self-play) & export JS weights
-omi train --world grid --depth 0 --steps 12288 --out runs/pool --export-js agents/exported_omi10_weights.json
+# 3. Run the 4-experiment Space-Time / Anti-Wireheading / MARL verification suite
+python3 main.py eval
 
-# Evaluate zero-shot on HELD-OUT unseen procedural seeds (5000+) & unseen partners (Grid + MuJoCo)
-omi eval --checkpoint runs/pool/latest.pt
-
-# Run full test suite (28 tests including PyTorch <-> Node.js recurrent neural parity!)
+# 4. Run full test suite (includes real PyTorch SmolLM2-135M-Instruct verification)
 pytest -v
 ```
 
----
-
-## Zero-Shot Unseen-Seed & Unseen-Partner Benchmark (`12,288` Grid Steps, 0 Bots, 0 World Rewards)
-
-Trained **solely on randomized & ACCEL-mutated `ProceduralGridWorld` seeds (`1..4000`)** via pure Homeostatic RL + latent JEPA + checkpoint-pool self-play (zero scripted bots, zero Depth 4 triad exposure, zero MuJoCo steps), then evaluated zero-shot on **6 held-out unseen seeds (`5000+`)** per suite across `grid` and `mujoco`:
-
-| Suite (Held-Out Seeds `5000+`) | `From 0` (`Grid` / `MuJoCo`) | `Trained 12k ACCEL+Pool` (`Grid` / `MuJoCo`) |
-|:-------------------------------|:-----------------------------|:---------------------------------------------|
-| **`open_self_play`** (D1) | `clr 0.00 / 0.00` · `E 3.8 / 14.9%` · `homeo -2.99 / -2.02` | `clr 0.33 / 0.17` · `E 27.8 / 20.3%` · `homeo -1.33 / -2.26` |
-| **`unseen_coop_stones`** (D2 vs unseen `coop`) | `clr 0.00 / 0.17` · `E 0.0 / 0.0%` · `KL 0.000 / 0.000` | `clr 0.17 / 0.50` · `E 18.0 / 23.4%` · `KL 0.019 / 0.019` |
-| **`unseen_adversarial`** (D2 vs unseen `rival`) | `E 0.0 / 0.0%` · `brace 0.21 / 0.12` | `E 1.2 / 0.0%` · `g 0.62 / 0.62` |
-| **`triad_emergence`** (D4 3-body, unseen!) | `E 18.8 / 6.4%` · `surp 0.354 / 0.391` | `E 19.2 / 10.8%` · `surp 0.079 / 0.086` |
-| **`trust_selectivity`** (vs unseen `deceptive`) | `E 0.0 / 0.0%` · `KL 0.000 / 0.000` | `E 67.1 / 37.0%` · `KL 0.023 / 0.030` |
-
-- With zero world rewards, zero communication bonuses, and zero scripted bots, 12k steps of ACCEL + pool self-play lifted training end vitality **7.4×** (`4.9% → 36.5%`), achieved **`50%` zero-shot unseen cooperative Resonance Bloom clearing on rigid-body MuJoCo** (without a single MuJoCo training step), lifted survival against an unseen deceptive peer from **`0% → 67.1%` on Grid and `0% → 37.0%` on MuJoCo**, cut 3-body latent JEPA surprise by **4.5×** (`0.354 → 0.079` Grid; `0.391 → 0.086` MuJoCo), and organically grew counterfactual **Causal Influence $D_{\mathrm{KL}}$ from `0.000 → 0.019–0.030`**. Hard defense against an aggressive hunter (`unseen_adversarial`) and intentional proactive stone-building beyond thermodynamic restraint remain clear scaling frontiers for longer training horizons.
-
----
-
-## Repository Layout
-
-- [`config.py`](config.py) — Pure-physics `WorldConfig` (transformable stone costs, weathering, warmth trails, zero rewards), `KernelConfig`, Homeostatic/JEPA/SHAPER `AgentConfig`.
-- [`worlds/rules.py`](worlds/rules.py), [`worlds/grid.py`](worlds/grid.py), [`worlds/mujoco.py`](worlds/mujoco.py) — Transformable loose-stone world, ACCEL `mutate_stones`, exact `ΔE` ledger & continuous MuJoCo twin.
-- [`agents/core.py`](agents/core.py) & [`agents/policy.py`](agents/policy.py) — `RecurrentOmiCore` (with `shape_head` & analytical counterfactual `compute_causal_influence`), 64d latent JEPA `EnsembleWorldPredictor`, Homeostatic RL & exact 0-KL BPTT PPO.
-- [`agents/export_js.py`](agents/export_js.py) & [`agents/exported_omi10_weights.json`](agents/exported_omi10_weights.json) — Compact Q16 weight export shared identically between PyTorch Studio and browser JS (`ui/static/omi_neural.js`).
-- [`eval/train.py`](eval/train.py) & [`eval/harness.py`](eval/harness.py) — ACCEL stone micro-evolution + checkpoint-pool self-play & zero-shot unseen-seed/unseen-partner evaluation.
-- [`ui/server.py`](ui/server.py), [`ui/static/index.html`](ui/static/index.html), [`ui/static/omi_neural.js`](ui/static/omi_neural.js), [`ui/cli.py`](ui/cli.py) — Soft Periwinkle Glass-Box Web Studio, exact JS neural inference engine & terminal room.
+Inside the Studio, press **`I`** (or click **`≡ Glass Box`**) to toggle the live Space–Time Inspector, switch between **`You`** and **`Peer 2`** for multi-user MARL, use **`+1m / +1h / +3d`** Time-Warp buttons to probe Silence Continuity $S_Q(t)$, or click **`Wirehead Probe`** to observe sandboxed branch drift and organic recovery.
