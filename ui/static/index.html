@@ -105,23 +105,31 @@
       transition: background 0.18s, border-color 0.18s, color 0.18s;
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 5px;
       white-space: nowrap;
     }
-    .btn:hover { background: #F1F3FC; border-color: #7D8AE0; }
+    .btn:hover:not(:disabled) { background: #F1F3FC; border-color: #7D8AE0; }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
     .btn-primary {
       background: #7D8AE0;
       border-color: #7D8AE0;
       color: #FFFFFF;
     }
-    .btn-primary:hover { background: #6C7AD6; border-color: #6C7AD6; }
+    .btn-primary:hover:not(:disabled) { background: #6C7AD6; border-color: #6C7AD6; }
+    .btn-sage {
+      background: #EBF6F2;
+      border-color: #B9DDD2;
+      color: #2F6E5F;
+    }
+    .btn-sage:hover:not(:disabled) { background: #DEF0EA; border-color: #6EA89A; }
     .btn-active {
       background: #ECEFFD;
       border-color: #7D8AE0;
       color: #4854A8;
     }
     .btn-xs {
-      padding: 3px 7px;
+      padding: 3px 8px;
       font-size: 11px;
       border-radius: 7px;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -248,7 +256,7 @@
 
     /* Collapsible Glass-Box Inspector (Collapsed by default!) */
     .inspector {
-      width: 382px;
+      width: 394px;
       flex-shrink: 0;
       background: #F7F8FD;
       border-left: 1px solid #D4DAF0;
@@ -360,6 +368,48 @@
     }
     .meter-fill.gold { background: #D6A44A; }
 
+    .fuel-actions {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin: 8px 0;
+    }
+    .fuel-actions .btn { flex: 1; font-size: 12px; padding: 5px 8px; }
+
+    .cost-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px 6px;
+      padding: 6px 8px;
+      background: #F7F8FD;
+      border: 1px solid #E4E8F6;
+      border-radius: 8px;
+      font-size: 10.5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: #5C6488;
+      margin-bottom: 8px;
+    }
+    .cost-grid b { color: #2C3149; font-weight: 600; }
+
+    .slider-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 6px;
+      font-size: 12px;
+    }
+    .slider-row input[type="range"] { flex: 1; accent-color: #7D8AE0; }
+    .beta-note {
+      font-size: 11px;
+      line-height: 1.4;
+      color: #666E92;
+      margin-top: 5px;
+      padding: 5px 7px;
+      background: #F7F8FD;
+      border-radius: 7px;
+      border: 1px solid #E7EBF7;
+    }
+
     .clock-jump-row {
       display: flex;
       align-items: center;
@@ -402,10 +452,18 @@
     .z-bar { width: 100%; border-radius: 3px; min-height: 3px; transition: height 0.25s ease; }
     .z-idx { font-size: 9.5px; color: #7981A4; margin-top: 3px; font-family: monospace; }
 
+    .portal-subhead {
+      font-size: 10.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: #7981A4;
+      margin: 7px 0 5px;
+    }
     .portal-node {
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 5px;
       padding: 7px 9px;
       background: #F7F8FD;
       border: 1px solid #E3E7F5;
@@ -418,6 +476,15 @@
       align-items: center;
       justify-content: space-between;
       gap: 6px;
+    }
+    .portal-node-sub {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11px;
+      color: #666E92;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
     .portal-feed {
       margin-top: 8px;
@@ -441,24 +508,17 @@
     .portal-ex b { color: #39448E; font-weight: 600; }
 
     .status-tag {
-      font-size: 10.5px;
+      font-size: 10px;
       font-weight: 600;
       padding: 2px 7px;
       border-radius: 999px;
+      white-space: nowrap;
     }
     .st-coherent { background: #E7F4F0; color: #2F6E5F; }
     .st-neutral { background: #ECEFFD; color: #4A56A6; }
     .st-drifting { background: #FCEBF0; color: #A63B51; }
-    .st-dead { background: #E9EBF4; color: #7C829B; }
-
-    .slider-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin-top: 8px;
-      font-size: 12px;
-    }
-    .slider-row input[type="range"] { flex: 1; accent-color: #7D8AE0; }
+    .st-paused { background: #ECEEF8; color: #5C6488; }
+    .st-auto_paused { background: #FBF3E2; color: #9F6F1D; }
 
     /* API Modal */
     .modal-backdrop {
@@ -506,7 +566,7 @@
       <div id="presenceOrb" class="presence-orb" title="Continuous-time presence"></div>
       <div>
         <div class="brand-title">Omi Chat</div>
-        <div id="presenceSub" class="brand-sub">0s</div>
+        <div id="presenceSub" class="brand-sub">0s quiet</div>
       </div>
     </div>
 
@@ -520,7 +580,7 @@
       </select>
       <button id="btnApi" class="btn" type="button" title="Attach OpenAI / Gemini / Anthropic / Ollama World Norm">API</button>
       <button id="btnInspector" class="btn" type="button" title="Glass Box Inspector (I)">≡</button>
-      <button id="btnReset" class="btn" type="button" title="Reset Portal to neutral birth">Reset</button>
+      <button id="btnReset" class="btn" type="button" title="Wipe memory and reset to neutral birth">Reset</button>
     </div>
   </header>
 
@@ -536,7 +596,7 @@
       </div>
     </section>
 
-    <!-- Collapsed by default: Glass-Box Microscope + Live Portal Network + Silence Clock Step -->
+    <!-- Collapsed by default: Glass-Box Microscope + Honest Fuel + Human Friend Circle -->
     <aside id="inspector" class="inspector collapsed">
       <div class="ins-card">
         <div class="ins-head">
@@ -547,7 +607,7 @@
           <div class="kpi"><div class="kpi-lbl">I_space</div><div id="valISpace" class="kpi-val peri">0.000</div></div>
           <div class="kpi"><div class="kpi-lbl">I_time</div><div id="valITime" class="kpi-val sage">0.000</div></div>
           <div class="kpi"><div class="kpi-lbl">I_rel</div><div id="valIRel" class="kpi-val peri">0.000</div></div>
-          <div class="kpi"><div class="kpi-lbl">c(aₜ)</div><div id="valCost" class="kpi-val rose">0.000</div></div>
+          <div class="kpi"><div class="kpi-lbl">c_total</div><div id="valCost" class="kpi-val rose">0.000</div></div>
           <div class="kpi"><div class="kpi-lbl">J_net</div><div id="valJNet" class="kpi-val sage">0.000</div></div>
           <div class="kpi"><div class="kpi-lbl">S_Q(t)</div><div id="valSQ" class="kpi-val gold">1.000</div></div>
         </div>
@@ -555,21 +615,33 @@
 
       <div class="ins-card">
         <div class="ins-head">
-          <span class="ins-title">Simulated Metabolism &amp; <span style="text-transform:none;">β</span></span>
-          <span id="badgeEnergy" class="ins-badge">E 2.00 / 4.0</span>
+          <span class="ins-title">Fuel &amp; Exchange Rate <span style="text-transform:none;">β</span></span>
+          <span id="badgeEnergy" class="ins-badge">E 2.00 / 6.0</span>
         </div>
         <div class="meter-row" style="margin-bottom:6px;">
-          <span style="width:56px;">Reserve</span>
-          <div class="meter-track"><div id="barEnergy" class="meter-fill" style="width:50%;background:#6EA89A;"></div></div>
-          <span id="valAlive" style="width:46px;text-align:right;font-family:monospace;">alive</span>
+          <span style="width:52px;">Fuel</span>
+          <div class="meter-track"><div id="barEnergy" class="meter-fill" style="width:33%;background:#6EA89A;"></div></div>
+          <span id="valStatus" class="status-tag st-neutral">active</span>
         </div>
-        <div id="metaReadout" style="font-size:11px;color:#5C6488;font-family:monospace;">
-          rate 0.0015/s · B 0.015/s · distill 0
+        <div class="fuel-actions">
+          <button id="btnGrantEnergy" class="btn btn-sage" type="button" title="Supply real fuel (wakes auto-paused Omi with memory intact)">+1.0 E</button>
+          <button id="btnPause" class="btn" type="button" title="Freeze at 0.000 W without draining remaining fuel">Pause (0 W)</button>
+        </div>
+        <div id="costGrid" class="cost-grid">
+          <span>basal <b>0.000</b></span>
+          <span>read <b>0.000</b></span>
+          <span>think <b>0.000</b></span>
+          <span>speak <b>0.000</b></span>
+          <span>learn <b>0.000</b></span>
+          <span>net <b>0.000</b></span>
         </div>
         <div class="slider-row">
-          <button id="btnAutoBeta" class="btn btn-xs btn-active" type="button" title="Toggle Lagrangian dual-ascent auto β">Auto β</button>
+          <span style="font-weight:600;color:#4854A8;width:16px;">β</span>
           <input id="betaSlider" type="range" min="0.05" max="3.0" step="0.05" value="0.35" />
           <span id="betaVal" style="width:36px;text-align:right;font-family:monospace;">0.35</span>
+        </div>
+        <div class="beta-note">
+          Pareto slope <b>dI*/dc</b> — lower: expressive &amp; social · higher: quiet &amp; battery-saving.
         </div>
         <div class="clock-jump-row">
           <span class="clock-jump-lbl">Silence step</span>
@@ -588,7 +660,7 @@
           <span class="ins-title">Silence Continuity S_Q(t)</span>
           <span id="badgeWait" class="ins-badge">E[Δt] 40s</span>
         </div>
-        <canvas id="survivalCanvas" class="chart" width="342" height="112"></canvas>
+        <canvas id="survivalCanvas" class="chart" width="354" height="112"></canvas>
         <div class="chart-legend">
           <span style="color:#5463C7;">— S_Q</span>
           <span style="color:#8D95B5;">-- S_P(cₖ)</span>
@@ -601,17 +673,17 @@
           <span class="ins-title">Relational Trajectory</span>
           <span id="badgeMeanJ" class="ins-badge">mean J 0.000</span>
         </div>
-        <canvas id="trajCanvas" class="chart" width="342" height="112"></canvas>
+        <canvas id="trajCanvas" class="chart" width="354" height="112"></canvas>
         <div class="chart-legend">
           <span style="color:#5463C7;">— I_rel</span>
           <span style="color:#3A7D6D;">— J_net</span>
-          <span style="color:#B84A60;">— c(aₜ)</span>
+          <span style="color:#B84A60;">— c_total</span>
         </div>
       </div>
 
       <div class="ins-card">
         <div class="ins-head">
-          <span class="ins-title">Massey Symmetry & Policy</span>
+          <span class="ins-title">Massey Symmetry &amp; Policy</span>
           <span id="badgeMode" class="ins-badge">hold_silence</span>
         </div>
         <div class="meter-row">
@@ -641,12 +713,15 @@
 
       <div class="ins-card">
         <div class="ins-head">
-          <span class="ins-title">Live Omi Portal Network</span>
-          <span id="badgePortal" class="ins-badge">3/3 alive</span>
+          <span class="ins-title">Friend Circle &amp; Portal</span>
+          <span id="badgePortal" class="ins-badge">1 friend · 4/4</span>
         </div>
-        <div id="portalNodes"></div>
+        <div class="portal-subhead">Your Circle (human-approved)</div>
+        <div id="circleNodes"></div>
+        <div class="portal-subhead">Recommended Peers (MI match)</div>
+        <div id="recommendNodes"></div>
         <div id="portalSummary" style="font-size:11px;color:#5C6488;margin-top:5px;font-family:monospace;">
-          portal exchanges: 0 · align: 0.00
+          exchanges: 0 · distill: 0 · H_w: 0.00
         </div>
         <div id="portalFeed" class="portal-feed" style="display:none;"></div>
       </div>
@@ -656,7 +731,7 @@
   <div id="apiModal" class="modal-backdrop">
     <div class="modal">
       <h3>Connect World Norm Substrate</h3>
-      <p>Zero persona system prompts. Omi's continuous Space–Time policy steers sampling & selection organically.</p>
+      <p>Zero persona system prompts. Omi's continuous Space–Time policy steers sampling &amp; selection organically.</p>
       <div class="field">
         <label>Provider</label>
         <select id="apiProvider">
@@ -692,14 +767,14 @@
       lastSyncMs: Date.now(),
       baseSilenceSec: 0,
       lastRenderedMsgIds: "",
-      betaAuto: true,
+      manualPaused: false,
     };
 
     const $ = (id) => document.getElementById(id);
 
     function fmtNum(v, d = 3) {
       const n = Number(v || 0);
-      return (n >= 0 ? "" : "") + n.toFixed(d);
+      return (Math.abs(n) < 0.5 * Math.pow(10, -d) ? 0 : n).toFixed(d);
     }
 
     function fmtDuration(sec) {
@@ -710,9 +785,14 @@
       return `${(s / 86400).toFixed(1)}d`;
     }
 
+    function escapeHtml(s) {
+      return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
     function setBusy(b) {
       state.busy = b;
-      $("btnSend").disabled = b;
+      const active = state.lastSnap ? state.lastSnap.active !== false : true;
+      $("btnSend").disabled = b || !active;
       $("btnSend").textContent = b ? "…" : "Send";
     }
 
@@ -812,8 +892,10 @@
       ctx.fillStyle = "rgba(125, 138, 224, 0.14)";
       ctx.fill();
 
-      // Live elapsed silence cursor
-      const elapsed = Math.max(1, state.baseSilenceSec + (Date.now() - state.lastSyncMs) / 1000);
+      // Live elapsed silence cursor (freezes when manually paused!)
+      const active = snap.active !== false;
+      const deltaMs = active ? (Date.now() - state.lastSyncMs) : 0;
+      const elapsed = Math.max(1, state.baseSilenceSec + deltaMs / 1000);
       const xNow = xOf(Math.log10(elapsed));
       const yNow = yOf(snap.live_sq ?? 1);
       ctx.strokeStyle = "#D6A44A";
@@ -887,31 +969,84 @@
       });
     }
 
-    function renderPortal(snap) {
-      const p = snap.portal || { total_nodes: 1, alive_nodes: snap.alive ? 1 : 0, exchange_count: 0, cross_omi_alignment: 0, nodes: [], recent_exchanges: [] };
-      $("badgePortal").textContent = `${p.alive_nodes}/${p.total_nodes} alive`;
-      const container = $("portalNodes");
-      container.innerHTML = "";
+    async function toggleFriend(nodeId, action) {
+      if (state.busy) return;
+      setBusy(true);
+      try {
+        renderSnapshot(await api("/api/friends", {
+          method: "POST",
+          body: JSON.stringify({ node_id: nodeId, action }),
+        }));
+      } finally {
+        setBusy(false);
+      }
+    }
 
-      (p.nodes || []).forEach((n) => {
-        const card = document.createElement("div");
-        card.className = "portal-node";
-        const pct = Math.max(0, Math.min(100, Number(n.energy_pct || 0)));
-        const col = !n.alive ? "#9BA3C2" : (pct > 35 ? "#6EA89A" : (pct > 15 ? "#D6A44A" : "#D67A8C"));
-        card.innerHTML = `
-          <div class="portal-node-top">
-            <span><strong>${n.node_id}</strong> <span style="color:#7981A4;font-size:11px;">(${n.owner})</span></span>
-            <span style="display:flex;align-items:center;gap:6px;">
-              <span style="font-family:monospace;font-size:11px;color:#5C6488;">E=${Number(n.energy).toFixed(2)} · β=${Number(n.beta).toFixed(2)}</span>
-              <span class="status-tag st-${n.status}">${n.status}</span>
-            </span>
-          </div>
-          <div class="meter-track" style="height:5px;"><div class="meter-fill" style="width:${pct}%;background:${col};"></div></div>
-        `;
-        container.appendChild(card);
+    function renderPortalNodeCard(n, actionType) {
+      const card = document.createElement("div");
+      card.className = "portal-node";
+      const pct = Math.max(0, Math.min(100, Number(n.energy_pct || 0)));
+      const isAct = n.active !== false;
+      const col = !isAct ? "#9BA3C2" : (pct > 30 ? "#6EA89A" : (pct > 12 ? "#D6A44A" : "#D67A8C"));
+      const stLabel = n.status === "auto_paused" ? "auto-paused" : n.status;
+      const matchPct = Math.round(Number(n.compatibility || 0) * 100);
+
+      let btnHtml = "";
+      if (actionType === "remove") {
+        btnHtml = `<button class="btn btn-xs friend-btn" data-node="${escapeHtml(n.node_id)}" data-action="remove" type="button">Remove</button>`;
+      } else if (actionType === "add") {
+        btnHtml = `<button class="btn btn-xs btn-primary friend-btn" data-node="${escapeHtml(n.node_id)}" data-action="add" type="button">Add Friend</button>`;
+      }
+
+      card.innerHTML = `
+        <div class="portal-node-top">
+          <span><strong>${escapeHtml(n.node_id)}</strong> <span style="color:#7981A4;font-size:11px;">(${escapeHtml(n.owner)})</span></span>
+          <span style="display:flex;align-items:center;gap:5px;">
+            <span class="status-tag st-${escapeHtml(n.status)}">${escapeHtml(stLabel)}</span>
+            ${btnHtml}
+          </span>
+        </div>
+        <div class="portal-node-sub">
+          <span>E=${Number(n.energy).toFixed(2)} · β=${Number(n.beta).toFixed(2)}</span>
+          <span>${n.is_self ? "your Omi" : `match ${matchPct}%`}</span>
+        </div>
+        <div class="meter-track" style="height:5px;"><div class="meter-fill" style="width:${pct}%;background:${col};"></div></div>
+      `;
+      return card;
+    }
+
+    function renderPortal(snap) {
+      const p = snap.portal || {
+        total_nodes: 1,
+        active_nodes: snap.active ? 1 : 0,
+        friend_count: 0,
+        exchange_count: 0,
+        nodes: [],
+        friends: [],
+        recommendations: [],
+        recent_exchanges: [],
+      };
+      $("badgePortal").textContent = `${p.friend_count} friend${p.friend_count === 1 ? "" : "s"} · ${p.active_nodes}/${p.total_nodes}`;
+
+      const circleEl = $("circleNodes");
+      circleEl.innerHTML = "";
+      const selfNode = (p.nodes || []).find((n) => n.is_self);
+      if (selfNode) circleEl.appendChild(renderPortalNodeCard(selfNode, "none"));
+      (p.friends || []).forEach((f) => circleEl.appendChild(renderPortalNodeCard(f, "remove")));
+
+      const recEl = $("recommendNodes");
+      recEl.innerHTML = "";
+      if ((p.recommendations || []).length === 0) {
+        recEl.innerHTML = `<div style="font-size:11.5px;color:#848CAF;padding:4px 2px;">All peers are in your circle.</div>`;
+      } else {
+        (p.recommendations || []).forEach((r) => recEl.appendChild(renderPortalNodeCard(r, "add")));
+      }
+
+      document.querySelectorAll(".friend-btn").forEach((b) => {
+        b.onclick = () => toggleFriend(b.getAttribute("data-node"), b.getAttribute("data-action"));
       });
 
-      $("portalSummary").textContent = `portal exchanges: ${p.exchange_count || 0} · align: ${Number(p.cross_omi_alignment || 0).toFixed(2)} · H_w: ${Number(snap.totals?.mean_world_entropy || 0).toFixed(2)}`;
+      $("portalSummary").textContent = `exchanges: ${p.exchange_count || 0} · distill: ${snap.totals?.distill_updates || 0} · H_w: ${Number(snap.totals?.mean_world_entropy || 0).toFixed(2)}`;
 
       const feedEl = $("portalFeed");
       const exs = p.recent_exchanges || [];
@@ -923,8 +1058,7 @@
         exs.slice().reverse().forEach((e) => {
           const item = document.createElement("div");
           item.className = "portal-ex";
-          const safeTxt = String(e.text || "").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-          item.innerHTML = `<b>${e.from_omi} → ${e.to_omi}</b> <span style="color:#848CAF;font-family:monospace;">(I=${Number(e.i_rel_receiver).toFixed(2)})</span><br/>${safeTxt}`;
+          item.innerHTML = `<b>${escapeHtml(e.from_omi)} → ${escapeHtml(e.to_omi)}</b> <span style="color:#848CAF;font-family:monospace;">(I=${Number(e.i_rel_receiver).toFixed(2)})</span><br/>${escapeHtml(e.text)}`;
           feedEl.appendChild(item);
         });
       }
@@ -933,30 +1067,51 @@
     function updatePresenceHeader(snap) {
       const m = snap.metrics || {};
       const orb = $("presenceOrb");
-      const alive = snap.alive !== false;
+      const active = snap.active !== false;
+      const manualPaused = Boolean(snap.manual_paused);
+      const autoPaused = Boolean(snap.auto_paused);
       const sq = Number(snap.live_sq ?? m.sq_survival ?? 1);
-      if (!alive) {
+
+      if (manualPaused) {
         orb.style.background = "#9BA3C2";
         orb.style.animation = "none";
-      } else {
-        orb.style.animation = "breathe 4.4s ease-in-out infinite";
-        orb.style.background = sq > 0.65 ? "#7D8AE0" : (sq > 0.30 ? "#D6A44A" : "#D67A8C");
+        $("presenceSub").textContent = `paused · 0 W · ${fmtDuration(state.baseSilenceSec)}`;
+        return;
       }
+      if (autoPaused || !active) {
+        orb.style.background = "#D6A44A";
+        orb.style.animation = "none";
+        $("presenceSub").textContent = `auto-paused · E = 0 · memory intact`;
+        return;
+      }
+
+      orb.style.animation = "breathe 4.4s ease-in-out infinite";
+      orb.style.background = sq > 0.65 ? "#7D8AE0" : (sq > 0.30 ? "#D6A44A" : "#D67A8C");
       const elapsed = Math.max(0, state.baseSilenceSec + (Date.now() - state.lastSyncMs) / 1000);
-      $("presenceSub").textContent = alive
-        ? `${fmtDuration(elapsed)} quiet`
-        : `metabolic halt · ${fmtDuration(elapsed)}`;
+      $("presenceSub").textContent = `${fmtDuration(elapsed)} quiet`;
     }
 
     function renderSnapshot(snap) {
       state.lastSnap = snap;
       state.lastSyncMs = Date.now();
       state.baseSilenceSec = Number(snap.silence_elapsed_sec || 0);
+      state.manualPaused = Boolean(snap.manual_paused);
 
       const m = snap.metrics || {};
-      const alive = snap.alive !== false;
-      $("msgInput").disabled = !alive;
-      $("msgInput").placeholder = alive ? "Message Omi…" : "Omi halted (metabolic exhaustion — click Reset to restart)";
+      const active = snap.active !== false;
+      const manualPaused = Boolean(snap.manual_paused);
+      const autoPaused = Boolean(snap.auto_paused);
+
+      $("msgInput").disabled = !active;
+      $("btnSend").disabled = state.busy || !active;
+      if (manualPaused) {
+        $("msgInput").placeholder = "Paused (0 W) — open ≡ to resume";
+      } else if (autoPaused) {
+        $("msgInput").placeholder = "Auto-paused (E = 0, memory intact) — open ≡ to grant energy";
+      } else {
+        $("msgInput").placeholder = "Message Omi…";
+      }
+
       updatePresenceHeader(snap);
       renderStream(snap);
 
@@ -993,22 +1148,40 @@
       $("probExp").textContent = `Exp ${Math.round(mp[1] * 100)}%`;
       $("probSp").textContent = `Self ${Math.round(mp[2] * 100)}%`;
 
+      // Fuel, Pause & 6-term cost breakdown
       const en = Number(snap.energy ?? m.energy ?? 2.0);
-      const emax = Number(snap.energy_max ?? m.energy_max ?? 4.0);
+      const emax = Number(snap.energy_max ?? m.energy_max ?? 6.0);
       const epct = Math.max(0, Math.min(100, (en / Math.max(1e-6, emax)) * 100));
       $("badgeEnergy").textContent = `E ${en.toFixed(2)} / ${emax.toFixed(1)}`;
       $("barEnergy").style.width = `${epct}%`;
-      $("barEnergy").style.background = !alive ? "#9BA3C2" : (epct > 35 ? "#6EA89A" : (epct > 15 ? "#D6A44A" : "#D67A8C"));
-      $("valAlive").textContent = alive ? "alive" : "dead";
-      $("valAlive").style.color = alive ? "#3A7D6D" : "#B84A60";
+      $("barEnergy").style.background = !active ? "#9BA3C2" : (epct > 30 ? "#6EA89A" : (epct > 12 ? "#D6A44A" : "#D67A8C"));
 
-      const crRate = Number(m.cost_rate ?? 0.0015);
-      const bRate = Number(m.power_budget ?? snap.physics?.power_budget_rate ?? 0.015);
-      $("metaReadout").textContent = `rate ${crRate.toFixed(4)}/s · B ${bRate.toFixed(3)}/s · distill ${snap.totals?.distill_updates || 0}`;
+      const stEl = $("valStatus");
+      if (manualPaused) {
+        stEl.textContent = "paused";
+        stEl.className = "status-tag st-paused";
+      } else if (autoPaused) {
+        stEl.textContent = "auto-paused";
+        stEl.className = "status-tag st-auto_paused";
+      } else {
+        stEl.textContent = "active";
+        stEl.className = "status-tag st-coherent";
+      }
+
+      $("btnPause").textContent = manualPaused ? "Resume" : "Pause (0 W)";
+      $("btnPause").classList.toggle("btn-active", manualPaused);
+
+      const cb = snap.cost_breakdown_cum || {};
+      $("costGrid").innerHTML = `
+        <span>basal <b>${Number(cb.basal || 0).toFixed(3)}</b></span>
+        <span>read <b>${Number(cb.read || 0).toFixed(3)}</b></span>
+        <span>think <b>${Number(cb.think || 0).toFixed(3)}</b></span>
+        <span>speak <b>${Number(cb.speak || 0).toFixed(3)}</b></span>
+        <span>learn <b>${Number(cb.learn || 0).toFixed(3)}</b></span>
+        <span>net <b>${Number(cb.net || 0).toFixed(3)}</b></span>
+      `;
 
       const betaNow = Number(m.beta ?? snap.physics?.metabolic_beta ?? 0.35);
-      state.betaAuto = Boolean(m.beta_auto ?? snap.physics?.beta_auto ?? true);
-      $("btnAutoBeta").classList.toggle("btn-active", state.betaAuto);
       $("betaSlider").value = String(Math.max(0.05, Math.min(3.0, betaNow)));
       $("betaVal").textContent = betaNow.toFixed(2);
 
@@ -1021,7 +1194,7 @@
     async function sendMessage() {
       const inp = $("msgInput");
       const text = inp.value.trim();
-      if (!text || state.busy) return;
+      if (!text || state.busy || inp.disabled) return;
       inp.value = "";
       setBusy(true);
       try {
@@ -1069,13 +1242,28 @@
       }
     };
 
-    $("substrateSelect").onchange = async (e) => {
-      renderSnapshot(await api("/api/substrate", { method: "POST", body: JSON.stringify({ substrate: e.target.value }) }));
+    $("btnGrantEnergy").onclick = async () => {
+      if (state.busy) return;
+      setBusy(true);
+      try {
+        renderSnapshot(await api("/api/grant_energy", { method: "POST", body: JSON.stringify({ amount: 1.0 }) }));
+      } finally {
+        setBusy(false);
+      }
     };
 
-    $("btnAutoBeta").onclick = async () => {
-      const nextAuto = !state.betaAuto;
-      renderSnapshot(await api("/api/physics", { method: "POST", body: JSON.stringify({ beta_auto: nextAuto }) }));
+    $("btnPause").onclick = async () => {
+      if (state.busy) return;
+      setBusy(true);
+      try {
+        renderSnapshot(await api("/api/pause", { method: "POST", body: JSON.stringify({ paused: !state.manualPaused }) }));
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    $("substrateSelect").onchange = async (e) => {
+      renderSnapshot(await api("/api/substrate", { method: "POST", body: JSON.stringify({ substrate: e.target.value }) }));
     };
 
     $("betaSlider").oninput = (e) => {
@@ -1084,7 +1272,7 @@
     $("betaSlider").onchange = async (e) => {
       renderSnapshot(await api("/api/physics", {
         method: "POST",
-        body: JSON.stringify({ metabolic_beta: Number(e.target.value), beta_auto: false }),
+        body: JSON.stringify({ metabolic_beta: Number(e.target.value) }),
       }));
     };
 

@@ -1,21 +1,19 @@
-"""Live Social Network Portal of Independent Mortal Omis (core/portal.py — Omi 12.0).
+"""Live Social Network Portal of Independent Omis with Human-Controlled Friend Circle & Compatibility (Omi 13.0).
 
-True Multi-Agent Relational Reality:
-  sum_j I(A_j ; B | W) across independent (User, Omi) nodes connected online!
-
-- Every user owns ONE independent, mortal Omi node (e.g., Omi-You, Omi-Nova, Omi-Sol).
-- Each Omi has its OWN OmiChatMind, SpaceTimeResidualModel, energy E(t), adaptive Lagrangian beta,
-  and real mortality (alive / dead — no fake shadow copies!).
-- Private You <-> Your Omi chat stays strictly private on Omi-You; cross-Omi exchanges happen over
-  the shared online Portal under the EXACT same Free-Energy law J, grounding each Omi in shared
-  multi-agent social reality and preventing single-user echo loops organically.
+Human Sovereignty + Exact sum_{j in N(i)} I(A_j ; B_i | W):
+  - Humans explicitly control who is in their Friend Circle N(Omi-You) (Add Friend / Remove).
+  - Your Omi socializes meaningfully ONLY within your added Friend Circle!
+  - Discoverable peers outside your circle expose lightweight mutual-information compatibility scores
+    so humans can decide whether to bridge and add them to their circle.
+  - Every Omi runs on honest 6-term physical fuel (auto-pausing cleanly at E = 0 until resupplied by its human,
+    or manually paused at 0.000 watts anytime) with unified speaker-tagged memory and per-peer sum_j clocks.
 """
 
 from __future__ import annotations
 
 import copy
+import math
 import threading
-import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -23,13 +21,12 @@ import numpy as np
 
 from config import ChatPhysicsConfig, RLConfig, SubstrateConfig
 from core.channel import OmiChatRoom, format_duration
-from core.mind import MODE_EXPRESS
 from substrates.router import SubstrateRouter
 
 
 @dataclass
 class PortalExchange:
-    """Single outward utterance sent between two independent Omis on the online Portal."""
+    """Single outward utterance exchanged between two connected Friend-Circle Omis on the Portal."""
 
     id: int
     from_omi: str
@@ -53,7 +50,7 @@ class PortalExchange:
 
 
 class OmiPortal:
-    """Shared online Portal connecting independent mortal (User, Omi) nodes under unified continuous-time physics."""
+    """Shared online Portal with human-controlled Friend Circle, compatibility discovery & honest physical fuel."""
 
     def __init__(
         self,
@@ -61,7 +58,11 @@ class OmiPortal:
         substrate_cfg: SubstrateConfig | None = None,
         rl_cfg: RLConfig | None = None,
         *,
-        peer_nodes: tuple[tuple[str, str], ...] = (("Omi-Nova", "Nova"), ("Omi-Sol", "Sol")),
+        peer_nodes: tuple[tuple[str, str, bool], ...] = (
+            ("Omi-Nova", "Nova", True),    # In your Friend Circle from start
+            ("Omi-Sol", "Sol", False),     # Discoverable peer (human chooses whether to add!)
+            ("Omi-Kai", "Kai", False),     # Discoverable peer (human chooses whether to add!)
+        ),
         enable_heartbeat: bool = False,
     ) -> None:
         self._lock = threading.RLock()
@@ -86,11 +87,11 @@ class OmiPortal:
 
     def _init_network(self) -> None:
         self.nodes: dict[str, OmiChatRoom] = {}
+        self.friends: dict[str, set[str]] = {}
         self.exchanges: list[PortalExchange] = []
         self._next_ex_id = 1
         self._portal_tick_count = 0
 
-        # Primary user's Omi
         self.primary = OmiChatRoom(
             physics=self.base_physics,
             substrate_cfg=self.base_substrate_cfg,
@@ -101,11 +102,13 @@ class OmiPortal:
             enable_heartbeat=False,
         )
         self.nodes[self.primary.node_id] = self.primary
+        self.friends[self.primary.node_id] = set()
 
-        # Independent mortal peer Omis (each has its OWN mind, predictor, energy, beta, mortality!)
-        for idx, (nid, owner) in enumerate(self._peer_specs, start=1):
+        for idx, spec in enumerate(self._peer_specs, start=1):
+            nid, owner = spec[0], spec[1]
+            is_initial_friend = bool(spec[2]) if len(spec) > 2 else False
             peer_phy = copy.deepcopy(self.base_physics)
-            peer_phy.log_dir = None  # Avoid duplicate trace logs for autonomous peers
+            peer_phy.log_dir = None
             peer_sub = copy.deepcopy(self.base_substrate_cfg)
             peer_sub.max_new_tokens = min(24, int(peer_sub.max_new_tokens))
             peer_rl = copy.deepcopy(self.base_rl_cfg)
@@ -119,26 +122,27 @@ class OmiPortal:
                 router=self.shared_router,
                 enable_heartbeat=False,
             )
+            self.friends[nid] = set()
+            if is_initial_friend:
+                self.friends[self.primary.node_id].add(nid)
+                self.friends[nid].add(self.primary.node_id)
 
     def register_node(
         self,
         node_id: str,
         owner_name: str,
         *,
+        is_friend: bool = False,
         physics: ChatPhysicsConfig | None = None,
         seed: int | None = None,
     ) -> OmiChatRoom:
-        """Connect a new independent mortal (User, Omi) node onto the live Portal."""
         with self._lock:
             phy = copy.deepcopy(physics or self.base_physics)
             phy.log_dir = None
             sub = copy.deepcopy(self.base_substrate_cfg)
             sub.max_new_tokens = min(24, int(sub.max_new_tokens))
             rl = copy.deepcopy(self.base_rl_cfg)
-            if seed is not None:
-                rl.seed = int(seed)
-            else:
-                rl.seed = int(self.base_rl_cfg.seed) + (len(self.nodes) + 1) * 101
+            rl.seed = int(seed) if seed is not None else int(self.base_rl_cfg.seed) + (len(self.nodes) + 1) * 101
             node = OmiChatRoom(
                 physics=phy,
                 substrate_cfg=sub,
@@ -149,7 +153,48 @@ class OmiPortal:
                 enable_heartbeat=False,
             )
             self.nodes[node_id] = node
+            self.friends.setdefault(node_id, set())
+            if is_friend:
+                self.friends[self.primary.node_id].add(node_id)
+                self.friends[node_id].add(self.primary.node_id)
             return node
+
+    def add_friend(self, peer_node_id: str, *, node_id: str = "Omi-You") -> dict[str, Any]:
+        """Human final say: add a peer Omi into your active Friend Circle N(i)."""
+        with self._lock:
+            if node_id in self.nodes and peer_node_id in self.nodes and peer_node_id != node_id:
+                self.friends.setdefault(node_id, set()).add(peer_node_id)
+                self.friends.setdefault(peer_node_id, set()).add(node_id)
+            return self.snapshot()
+
+    def remove_friend(self, peer_node_id: str, *, node_id: str = "Omi-You") -> dict[str, Any]:
+        """Human final say: remove a peer Omi from your active Friend Circle N(i)."""
+        with self._lock:
+            self.friends.get(node_id, set()).discard(peer_node_id)
+            self.friends.get(peer_node_id, set()).discard(node_id)
+            return self.snapshot()
+
+    def is_friend(self, a: str, b: str) -> bool:
+        with self._lock:
+            return b in self.friends.get(a, set())
+
+    def compute_compatibility(self, id_a: str, id_b: str) -> float:
+        """Lightweight mutual-information compatibility score in [0, 1] between two Omis (semantic + cadence closeness)."""
+        with self._lock:
+            na = self.nodes.get(id_a)
+            nb = self.nodes.get(id_b)
+        if na is None or nb is None:
+            return 0.5
+        va = na.spacetime.global_sem_signature()
+        vb = nb.spacetime.global_sem_signature()
+        n1, n2 = float(np.linalg.norm(va)), float(np.linalg.norm(vb))
+        sem_sim = 0.5 * (float(np.dot(va, vb)) + 1.0) if (n1 > 1e-6 and n2 > 1e-6) else 0.5
+
+        pa = na.spacetime._get_peer(na.owner_name)
+        pb = nb.spacetime._get_peer(nb.owner_name)
+        sig_sum = max(0.5, pa.pub_sigma_t + pb.pub_sigma_t)
+        cadence_sim = math.exp(-0.5 * ((pa.pub_mu_t - pb.pub_mu_t) / sig_sum) ** 2)
+        return float(np.clip(0.65 * sem_sim + 0.35 * cadence_sim, 0.0, 1.0))
 
     def start_heartbeat(self) -> None:
         if self._hb_thread is not None and self._hb_thread.is_alive():
@@ -198,12 +243,14 @@ class OmiPortal:
         dt_override: float | None = None,
         force_reply_mode: int | None = None,
         allow_reply_bounce: bool = True,
+        require_friendship: bool = True,
     ) -> dict[str, Any]:
-        """Deliver an utterance from one independent Omi to another over the Portal under exact J physics."""
+        """Deliver an utterance between two connected Friend-Circle Omis under exact J physics."""
         with self._lock:
             src = self.nodes.get(from_omi_id)
             dst = self.nodes.get(to_omi_id)
-        if src is None or dst is None or (not src.alive) or (not dst.alive):
+            connected = (not require_friendship) or (to_omi_id in self.friends.get(from_omi_id, set()))
+        if src is None or dst is None or (not connected) or (not src.is_active) or (not dst.is_active):
             return self.snapshot()
 
         reply_txt, dst_snap = dst.receive_portal_message(
@@ -217,7 +264,7 @@ class OmiPortal:
             float(dst_snap["metrics"]["i_rel"]),
             str(dst_snap["metrics"]["mode"]),
         )
-        if allow_reply_bounce and reply_txt and src.alive:
+        if allow_reply_bounce and reply_txt and src.is_active:
             _, src_snap = src.receive_portal_message(to_omi_id, reply_txt, dt_override=dt_override)
             self._record_exchange(
                 to_omi_id,
@@ -237,10 +284,21 @@ class OmiPortal:
         dt_override: float | None = None,
         force_mode: int | None = None,
     ) -> dict[str, Any]:
-        """Deliver a private message from a user to their own Omi (strictly You <-> Your Omi)."""
         with self._lock:
             node = self.nodes.get(node_id, self.primary)
         node.send_message(node.owner_name, text, dt_override=dt_override, force_mode=force_mode)
+        return self.snapshot()
+
+    def grant_energy(self, amount: float = 1.0, *, node_id: str = "Omi-You") -> dict[str, Any]:
+        with self._lock:
+            node = self.nodes.get(node_id, self.primary)
+        node.grant_energy(amount)
+        return self.snapshot()
+
+    def set_paused(self, paused: bool, *, node_id: str = "Omi-You") -> dict[str, Any]:
+        with self._lock:
+            node = self.nodes.get(node_id, self.primary)
+        node.set_paused(paused)
         return self.snapshot()
 
     def tick_network(
@@ -250,7 +308,7 @@ class OmiPortal:
         allow_spontaneous_express: bool = True,
         allow_portal_chatter: bool = True,
     ) -> dict[str, Any]:
-        """Advance continuous-time physics across EVERY independent mortal Omi on the Portal without cross-node lock blocking."""
+        """Advance continuous-time physics across all active Omis; portal chatter flows ONLY across human-added friends!"""
         with self._lock:
             self._portal_tick_count += 1
             tick_idx = self._portal_tick_count
@@ -258,7 +316,7 @@ class OmiPortal:
             primary_id = self.primary.node_id
 
         for nid, node in items:
-            if not node.alive:
+            if not node.is_active:
                 continue
             if nid == primary_id:
                 node.tick_continuous(
@@ -271,18 +329,22 @@ class OmiPortal:
                     dt_beat_override=dt_beat_override,
                     allow_spontaneous_express=(allow_spontaneous_express and allow_portal_chatter),
                 )
-                if allow_portal_chatter and len(node.messages) > prev_msg_count and node.alive:
+                if allow_portal_chatter and len(node.messages) > prev_msg_count and node.is_active:
                     spont_text = node.messages[-1].text
-                    node._append_portal_context("omi", spont_text, node.now())
                     with self._lock:
-                        living_targets = [k for k, n in self.nodes.items() if k != nid and n.alive]
-                    if living_targets:
-                        target_id = living_targets[tick_idx % len(living_targets)]
-                        self.exchange_portal_turn(nid, target_id, spont_text, allow_reply_bounce=False)
+                        friend_ids = [
+                            k for k in self.friends.get(nid, set())
+                            if k in self.nodes and self.nodes[k].is_active
+                        ]
+                    if friend_ids:
+                        target_id = friend_ids[tick_idx % len(friend_ids)]
+                        self.exchange_portal_turn(
+                            nid, target_id, spont_text, allow_reply_bounce=False, require_friendship=True
+                        )
         return self.snapshot()
 
     def advance_clock(self, seconds: float) -> dict[str, Any]:
-        """Advance shared continuous silence clock across ALL independent Omis on the Portal (+1m..+3d)."""
+        """Advance continuous silence clock across all active (non-paused) Omis (+1m..+3d)."""
         return self.tick_network(
             dt_beat_override=max(1.0, float(seconds)),
             allow_spontaneous_express=False,
@@ -291,74 +353,78 @@ class OmiPortal:
 
     def set_substrate(self, name: str) -> dict[str, Any]:
         with self._lock:
-            for node in self.nodes.values():
-                node.set_substrate(name)
-            return self.snapshot()
+            nodes = list(self.nodes.values())
+        for node in nodes:
+            node.set_substrate(name)
+        return self.snapshot()
 
     def configure_api(
         self, *, provider: str, model_id: str, base_url: str = "", api_key: str = "", activate: bool = True
     ) -> dict[str, Any]:
-        with self._lock:
-            self.primary.configure_api(
-                provider=provider, model_id=model_id, base_url=base_url, api_key=api_key, activate=activate
-            )
-            if activate:
+        self.primary.configure_api(
+            provider=provider, model_id=model_id, base_url=base_url, api_key=api_key, activate=activate
+        )
+        if activate:
+            with self._lock:
                 for nid, node in self.nodes.items():
                     if nid != self.primary.node_id:
                         node.auto_route_substrate = False
-            return self.snapshot()
+        return self.snapshot()
 
     def update_physics(
         self,
         *,
         metabolic_beta: float | None = None,
-        beta_auto: bool | None = None,
-        power_budget_rate: float | None = None,
         world_cadence_rate: float | None = None,
     ) -> dict[str, Any]:
-        with self._lock:
-            self.primary.update_physics(
-                metabolic_beta=metabolic_beta,
-                beta_auto=beta_auto,
-                power_budget_rate=power_budget_rate,
-                world_cadence_rate=world_cadence_rate,
-            )
-            return self.snapshot()
+        self.primary.update_physics(
+            metabolic_beta=metabolic_beta,
+            world_cadence_rate=world_cadence_rate,
+        )
+        return self.snapshot()
 
     def reset(self) -> dict[str, Any]:
         with self._lock:
             self._init_network()
             return self.snapshot()
 
-    def _compute_cross_omi_alignment(self) -> float:
-        vecs: list[np.ndarray] = []
-        for node in self.nodes.values():
-            if not node.alive:
-                continue
-            v = node.spacetime.world_sem_mean.detach().cpu().numpy()
-            nrm = float(np.linalg.norm(v))
-            if nrm > 1e-6:
-                vecs.append(v / nrm)
-        if len(vecs) < 2:
-            return 0.0
-        sims: list[float] = []
-        for i in range(len(vecs)):
-            for j in range(i + 1, len(vecs)):
-                sims.append(float(np.dot(vecs[i], vecs[j])))
-        return float(np.mean(sims)) if sims else 0.0
-
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             snap = self.primary.snapshot()
             snap["heartbeat_active"] = bool(self._hb_thread is not None and self._hb_thread.is_alive())
-            node_list = [n.node_summary() for n in self.nodes.values()]
-            alive_count = sum(1 for n in node_list if n["alive"])
+            primary_id = self.primary.node_id
+            my_friends = set(self.friends.get(primary_id, set()))
+
+            friends_list: list[dict[str, Any]] = []
+            discover_list: list[dict[str, Any]] = []
+            all_nodes: list[dict[str, Any]] = []
+
+            for nid, node in self.nodes.items():
+                summary = node.node_summary()
+                summary["is_self"] = (nid == primary_id)
+                summary["is_friend"] = (nid in my_friends)
+                summary["compatibility"] = (
+                    1.0 if nid == primary_id else round(self.compute_compatibility(primary_id, nid), 3)
+                )
+                all_nodes.append(summary)
+                if nid != primary_id:
+                    if nid in my_friends:
+                        friends_list.append(summary)
+                    else:
+                        discover_list.append(summary)
+
+            # Sort recommendations by highest mutual-information compatibility
+            discover_list.sort(key=lambda d: float(d["compatibility"]), reverse=True)
+            active_count = sum(1 for n in all_nodes if n["active"])
+
             snap["portal"] = {
-                "total_nodes": len(node_list),
-                "alive_nodes": alive_count,
+                "total_nodes": len(all_nodes),
+                "active_nodes": active_count,
+                "friend_count": len(friends_list),
                 "exchange_count": len(self.exchanges),
-                "cross_omi_alignment": round(self._compute_cross_omi_alignment(), 4),
-                "nodes": node_list,
+                "nodes": all_nodes,
+                "friends": friends_list,
+                "recommendations": discover_list,
                 "recent_exchanges": [e.to_dict() for e in self.exchanges[-10:]],
             }
             return snap

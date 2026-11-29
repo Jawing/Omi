@@ -1,16 +1,20 @@
-"""Central pure-physics configuration for Omi Chat (Omi 12.0).
+"""Central pure-physics configuration for Omi Chat (Omi 13.0).
 
 Zero handcrafted reward tables, zero persona prompt adjectives, zero artificial gate heads,
-zero hardcoded English word lists. Everything reduces to one symmetric continuous-time Free-Energy law:
+zero artificial privacy walls, zero fake energy minting. Everything reduces to:
 
-    J = lim_{T->inf} (1 / T) * E[ sum_j I(A_j ; B | W)|_{[0,T]} - beta * integral_0^T c(a_t) dt ]
+  (1) Objective:
+        J = lim_{T->inf} (1 / T) * E[ sum_{j in N(i)} I(A_j ; B_i | W)|_{[0,T]} - beta * integral_0^T c_total(a_t) dt ]
+      where beta is the steady physical exchange rate (Pareto slope dI*/dc: nats per compute unit)
+      chosen by the human/platform profile (low beta = expressive & social, high beta = quiet & thrifty).
 
-with context-conditioned World Norm P_world(x_k, dt_k | c_k), self-adapting Lagrangian beta
-for physical power budget B, simulated finite metabolic energy reservoir E(t) integrating:
+  (2) Physical Fuel Conservation (100% honest — conversation NEVER mints free electricity!):
+        dE / dt = r_supporter(t) - 1.0 * (c_basal + c_read + c_think + c_speak + c_learn + c_net)
+      E(t) <= 0 => Auto-Pause (0 watts, memory preserved until human resupplies energy or resets).
+      Manual Pause => 0.000 watts immediately until human resumes.
 
-    dE / dt = max(0, I_rel_ext(t)) - beta * c(a_t),    E(t) <= 0  =>  metabolic halt (death),
-
-and a live Social Portal network of independent, mortal (User, Omi) nodes.
+  (3) Human-Controlled Social Circle N(i):
+      Each user chooses their Friend Circle (with compatibility recommendations and human final say).
 """
 
 from __future__ import annotations
@@ -44,30 +48,31 @@ class SubstrateConfig:
 
 @dataclass
 class ChatPhysicsConfig:
-    """Irreducible Space x Time x Simulated Metabolism physics + Lagrangian power budget."""
+    """Irreducible Space x Time x Honest Physical Fuel physics (Omi 13.0)."""
 
     latent_dim: int = 32               # Compact semantic vector projected from substrate hidden state
     action_latent_dim: int = 8         # Unlabeled continuous expressive vector z_act in R^8
     hidden_dim: int = 64               # Recurrent GRU relational memory state h_t
 
-    # Self-adapting Lagrangian multiplier beta for physical compute power budget B
-    metabolic_beta: float = 0.35       # Initial / manual exchange rate beta in J = I_rel - beta * c(a_t)
-    beta_auto: bool = True             # Online Lagrangian dual ascent: beta <- clip(beta + lr*(c_rate - B_eff))
-    power_budget_rate: float = 0.015   # Target sustainable compute rate B (cost units / sec)
-    beta_lr: float = 0.25              # Dual-ascent adaptation step size
-    beta_min: float = 0.05             # Lower bound for numerical stability
-    beta_max: float = 3.0              # Upper bound for numerical stability
+    # Steady physical exchange rate beta (Pareto slope dI*/dc: nats per compute unit)
+    metabolic_beta: float = 0.35       # Low = expressive & social | High = quiet, concise & thrifty
+    beta_min: float = 0.05
+    beta_max: float = 2.0
 
-    # Simulated virtual body (linear exact continuous-time basal burn -> live or die!)
-    basal_cost_per_sec: float = 0.0015 # Continuous basal stillness burn per second (ZERO cap!)
-    self_play_cost: float = 0.06       # Simulated internal rehearsal compute burn
-    energy_init: float = 2.0           # Starting finite metabolic energy reserve E(0)
-    energy_max: float = 4.0            # Maximum energy reserve E_max
-    allow_death: bool = True           # E(t) <= 0 => irreversible simulated metabolic death (halt)
+    # Complete 6-term physical energy rates (drained 1:1 from E(t) — zero artificial caps!)
+    basal_cost_per_sec: float = 0.0006 # Passive listener + RAM keepalive (~55m on E=2.0, ~1.8h on E=4.0)
+    self_play_cost: float = 0.04       # Internal GRU rehearsal compute cost
+    learn_cost_per_ms: float = 0.0005  # Measured backprop/Adam plasticity compute cost per wall-clock ms
+    net_cost_per_msg: float = 0.003    # Portal network relay transport cost per message
 
-    # Neutral Turn-0 birth prior (immediately superseded by context-conditioned P_world(· | c_k))
+    # Physical fuel reservoir E(t) supplied solely by human supporter (E=0 => Auto-Pause, memory preserved)
+    energy_init: float = 2.0           # Initial granted energy reserve E(0)
+    energy_max: float = 6.0            # Maximum fuel display/buffer capacity E_max
+    allow_auto_pause: bool = True      # E(t) <= 0 => Auto-Pause at 0 watts until human grants energy
+
+    # Neutral Turn-0 birth prior (immediately superseded per-peer by context-conditioned P_world(· | c_{j,k}))
     world_cadence_rate: float = 0.025  # Birth prior cadence Lambda_P (~40s expected wait)
-    heartbeat_sec: float = 3.5         # Continuous-time autonomous heartbeat interval (tick-rate invariant!)
+    heartbeat_sec: float = 3.5         # Continuous-time autonomous heartbeat (100% tick-rate invariant!)
     max_context_turns: int = 12        # Rolling window passed to World Norm substrate
     log_dir: str | None = "runs/omi_chat"
 

@@ -1,4 +1,4 @@
-"""Interactive Continuous-Time Terminal Chat client for Omi Chat (Omi 12.0)."""
+"""Interactive Continuous-Time Terminal Chat client for Omi Chat (Omi 13.0)."""
 
 from __future__ import annotations
 
@@ -28,8 +28,8 @@ def run_cli_chat(substrate: str = "hf_instruct") -> None:
 
     watcher = threading.Thread(target=_watch_spontaneous, daemon=True)
     watcher.start()
-    print(f"Omi Chat (v12.0.0) · {portal.primary.router.active_name} · live Portal network active")
-    print("Type freely ('/portal' to inspect live nodes, '/reset', or '/quit').\n")
+    print(f"Omi Chat (v13.0.0) · {portal.primary.router.active_name} · live Portal & Friend Circle active")
+    print("Commands: '/portal', '/add <id>', '/grant', '/pause', '/resume', '/reset', '/quit'.\n")
 
     try:
         while True:
@@ -47,10 +47,28 @@ def run_cli_chat(substrate: str = "hf_instruct") -> None:
                 seen_ids.clear()
                 print("— reset to neutral birth —")
                 continue
+            if raw == "/grant":
+                s = portal.grant_energy(1.0)
+                print(f"— granted +1.0 E (now {s['energy']:.2f}/{s['energy_max']:.1f}) —")
+                continue
+            if raw == "/pause":
+                portal.set_paused(True)
+                print("— paused (0.000 W) —")
+                continue
+            if raw == "/resume":
+                portal.set_paused(False)
+                print("— resumed —")
+                continue
+            if raw.startswith("/add "):
+                pid = raw[5:].strip()
+                portal.add_friend(pid)
+                print(f"— added {pid} to Friend Circle —")
+                continue
             if raw == "/portal":
                 p = portal.snapshot()["portal"]
                 for n in p["nodes"]:
-                    print(f"  {n['node_id']} ({n['owner']}) · E={n['energy']:.2f}/{n['energy_max']:.1f} · β={n['beta']:.2f} · {n['status']}")
+                    tag = "you" if n["is_self"] else ("friend" if n["is_friend"] else f"compat {int(n['compatibility']*100)}%")
+                    print(f"  {n['node_id']} ({n['owner']} · {tag}) · E={n['energy']:.2f}/{n['energy_max']:.1f} · {n['status']}")
                 continue
 
             snap = portal.send_user_message(raw)

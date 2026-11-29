@@ -1,11 +1,10 @@
-"""Flask Glass-Box API & Autonomous Continuous-Time Omi Chat Studio Server (Omi 12.0).
+"""Flask Glass-Box API & Autonomous Continuous-Time Omi Chat Studio Server (Omi 13.0).
 
-Backed by a live OmiPortal network of independent, mortal (User, Omi) nodes:
-  - Your private chat is strictly You <-> Your Omi (Omi-You).
-  - Independent peer Omis (Omi-Nova, Omi-Sol, ...) run concurrently under identical metabolism
-    and converse autonomously across the shared online Portal.
-  - Glass-Box-only /api/advance_clock advances the shared continuous silence clock (+1m..+3d)
-    across the entire Portal network using exact telescoping survival & exact linear basal burn.
+Backed by a live OmiPortal with:
+  - Honest 6-term physical fuel conservation (E=0 Auto-Pause + human /api/grant_energy + /api/pause).
+  - Steady physical exchange rate beta (Pareto slope dI*/dc) via /api/physics.
+  - Human-controlled Friend Circle & Compatibility Recommendations via /api/friends.
+  - Glass-Box continuous silence step via /api/advance_clock.
 """
 
 from __future__ import annotations
@@ -44,7 +43,7 @@ def create_app(
 
     @app.get("/api/health")
     def health() -> Any:
-        return jsonify({"status": "ok", "app": "Omi Chat", "version": "12.0.0"})
+        return jsonify({"status": "ok", "app": "Omi Chat", "version": "13.0.0"})
 
     @app.get("/api/state")
     def get_state() -> Any:
@@ -56,13 +55,41 @@ def create_app(
         text = str(body.get("text", "")).strip()
         if not text:
             return jsonify({"error": "Message text is required"}), 400
-        # Pure You <-> Your Omi private conversation (no fake Peer 2 switch!)
-        snap = active_portal.send_user_message(text, node_id="Omi-You")
-        return jsonify(snap)
+        return jsonify(active_portal.send_user_message(text, node_id="Omi-You"))
+
+    @app.post("/api/grant_energy")
+    def post_grant_energy() -> Any:
+        """Human supporter supplies real fuel r_supporter (wakes an auto-paused Omi with memory intact!)."""
+        body = request.get_json(silent=True) or {}
+        amount = float(body.get("amount", 1.0))
+        node_id = str(body.get("node_id", "Omi-You"))
+        if amount <= 0.0 or amount > 20.0:
+            return jsonify({"error": "amount must be in (0, 20]"}), 400
+        return jsonify(active_portal.grant_energy(amount, node_id=node_id))
+
+    @app.post("/api/pause")
+    def post_pause() -> Any:
+        """Human manual Pause / Resume (0.000 watts, clock frozen, remaining fuel preserved)."""
+        body = request.get_json(silent=True) or {}
+        paused = bool(body.get("paused", True))
+        node_id = str(body.get("node_id", "Omi-You"))
+        return jsonify(active_portal.set_paused(paused, node_id=node_id))
+
+    @app.post("/api/friends")
+    def post_friends() -> Any:
+        """Human final say over Friend Circle N(Omi-You): add or remove a peer Omi."""
+        body = request.get_json(silent=True) or {}
+        peer_id = str(body.get("node_id", "")).strip()
+        action = str(body.get("action", "add")).strip().lower()
+        if not peer_id or peer_id not in active_portal.nodes or peer_id == "Omi-You":
+            return jsonify({"error": "Valid peer node_id is required"}), 400
+        if action == "remove":
+            return jsonify(active_portal.remove_friend(peer_id))
+        return jsonify(active_portal.add_friend(peer_id))
 
     @app.post("/api/advance_clock")
     def post_advance_clock() -> Any:
-        """Glass-Box-only continuous silence clock step/jump (+1m, +15m, +1h, +1d, +3d)."""
+        """Glass-Box-only continuous silence clock step (+1m, +15m, +1h, +1d, +3d)."""
         body = request.get_json(silent=True) or {}
         seconds = float(body.get("seconds", 60.0))
         if seconds <= 0.0 or seconds > 30 * 86400.0:
@@ -97,14 +124,10 @@ def create_app(
     def post_physics() -> Any:
         body = request.get_json(silent=True) or {}
         beta = body.get("metabolic_beta")
-        beta_auto = body.get("beta_auto")
-        budget = body.get("power_budget_rate")
         cadence = body.get("world_cadence_rate")
         return jsonify(
             active_portal.update_physics(
                 metabolic_beta=float(beta) if beta is not None else None,
-                beta_auto=bool(beta_auto) if beta_auto is not None else None,
-                power_budget_rate=float(budget) if budget is not None else None,
                 world_cadence_rate=float(cadence) if cadence is not None else None,
             )
         )
