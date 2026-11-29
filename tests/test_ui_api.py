@@ -18,6 +18,7 @@ def test_flask_api_friend_circle_fuel_pause_and_pure_light_only_ui() -> None:
     assert "Pareto slope" in html
     assert "Two-Way Influence" in html
     assert "Meaning" in html and "Timing" in html
+    assert "Fast-forward" in html
     for forbidden in (
         "welcomeCard",
         "btnDemoPause",
@@ -64,10 +65,13 @@ def test_flask_api_friend_circle_fuel_pause_and_pure_light_only_ui() -> None:
     s_rem = client.post("/api/friends", json={"node_id": "Omi-Sol", "action": "remove"}).get_json()
     assert s_rem["portal"]["friend_count"] == 1
 
-    # 6. Glass-Box Silence Clock Step (/api/advance_clock), E=0 Auto-Pause (exact conservation!) & +1.5 E Wake
+    # 6. Gillespie Fast-Forward (/api/advance_clock), E=0 Auto-Pause (exact conservation!) & +1.5 E Wake
     s_jump = client.post("/api/advance_clock", json={"seconds": 900}).get_json()
     assert s_jump["silence_elapsed_sec"] >= 899.0
+    assert s_jump["step"] > s1["step"] + 1  # multi-step continuous-time Gillespie simulation ran
     assert s_jump["energy"] < s1["energy"]
+    burned_jump = sum(s_jump["cost_breakdown_cum"].values())
+    assert abs((s_jump["total_energy_granted"] - s_jump["energy"]) - burned_jump) < 1e-3
 
     s_ap = client.post("/api/advance_clock", json={"seconds": 86_400}).get_json()
     assert s_ap["auto_paused"] is True and s_ap["active"] is False and s_ap["energy"] == 0.0

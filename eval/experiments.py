@@ -315,9 +315,10 @@ def exp_friend_circle_per_peer_and_unified_memory(substrate: str = "micro", seed
     net_cost_metered = portal.primary.cost_breakdown_cum["net"] > 0.0
 
     # 4. Human approves & adds Omi-Sol to Friend Circle -> now Omi-Sol CAN exchange!
+    ex_before_sol = len(portal.exchanges)
     portal.add_friend("Omi-Sol")
     portal.exchange_portal_turn("Omi-Sol", "Omi-You", "Glad to join your circle now.", force_reply_mode=MODE_EXPRESS, allow_reply_bounce=False)
-    allowed_after_add = len(portal.exchanges) == ex_before + 2
+    allowed_after_add = len(portal.exchanges) == ex_before_sol + 1
 
     passed = (
         blocked_non_friend

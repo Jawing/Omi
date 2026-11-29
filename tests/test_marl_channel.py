@@ -127,6 +127,42 @@ def test_portal_friend_circle_autopause_resupply_manual_pause_and_reset() -> Non
     assert s_reset["messages"] == []
 
 
+def test_gillespie_fast_forward_simulates_outputs_and_conserves_fuel() -> None:
+    room = OmiChatRoom(
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=2.0, metabolic_beta=0.35),
+        substrate_cfg=SubstrateConfig(active_substrate="micro"),
+        rl_cfg=RLConfig(seed=42),
+    )
+    s_msg = room.send_message("You", "Let us share a quiet afternoon.", force_mode=MODE_EXPRESS)
+    s_ff = room.advance_clock(900.0)
+    assert s_ff["silence_elapsed_sec"] >= 899.0
+    assert s_ff["step"] > s_msg["step"] + 2  # genuine multi-step Gillespie + checkpoint trajectory
+    assert s_ff["energy"] < s_msg["energy"]
+
+    # Exact physical conservation of energy across all simulated events
+    burned_ff = sum(s_ff["cost_breakdown_cum"].values())
+    assert abs((s_ff["total_energy_granted"] - s_ff["energy"]) - burned_ff) < 1e-3
+
+    # Genuine spontaneous Omi messages emitted into chat during fast-forward
+    spont = [m for m in s_ff["messages"] if m["kind"] == "omi" and m.get("meta", {}).get("spontaneous")]
+    assert len(spont) >= 1, "Expected at least one genuine spontaneous Omi message during +15m fast-forward"
+
+    # Manual Pause stays 0.000 W and freezes clock & step count completely
+    room.set_paused(True)
+    snap_p0 = room.snapshot()
+    snap_p1 = room.advance_clock(3600.0)
+    assert snap_p1["step"] == snap_p0["step"]
+    assert abs(snap_p1["energy"] - snap_p0["energy"]) < 1e-6
+    assert abs(snap_p1["t_rel"] - snap_p0["t_rel"]) < 1e-6
+    room.set_paused(False)
+
+    # +1d drains to exact E=0 Auto-Pause while conserving total fuel
+    s_ap = room.advance_clock(86_400.0)
+    assert s_ap["auto_paused"] is True and s_ap["active"] is False and s_ap["energy"] == 0.0
+    burned_ap = sum(s_ap["cost_breakdown_cum"].values())
+    assert abs((s_ap["total_energy_granted"] - s_ap["energy"]) - burned_ap) < 1e-3
+
+
 def test_all_six_empirical_experiments_pass() -> None:
     res = run_all_experiments(substrate="micro", seed=42)
     assert res["passed_count"] == 6

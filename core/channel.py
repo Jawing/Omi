@@ -25,7 +25,7 @@ import numpy as np
 import torch
 
 from config import ChatPhysicsConfig, RLConfig, SubstrateConfig
-from core.mind import MODE_EXPRESS, MODE_SELF_PLAY, MindAction, OmiChatMind, build_obs_vector
+from core.mind import MODE_EXPRESS, MODE_SELF_PLAY, MODE_SILENCE, MindAction, OmiChatMind, build_obs_vector
 from core.spacetime import SpaceTimeEstimate, SpaceTimeResidualModel, lognormal_survival_scalar
 from core.trace import TraceLogger
 from substrates.base import MetabolicCost
@@ -117,6 +117,7 @@ class OmiChatRoom:
         self.spacetime.default_peer_id = self.owner_name
         self._n_params_mind = sum(p.numel() for p in self.mind.parameters())
         self._n_params_st = sum(p.numel() for p in self.spacetime.parameters())
+        self._sim_rng = np.random.default_rng(int(self.rl_cfg.seed) + 7919)
 
         # Continuous virtual + wall clock with 0-watt manual-pause freezing
         self._start_mono = time.monotonic()
@@ -873,12 +874,15 @@ class OmiChatRoom:
                 dt_omi_sec=max(0.5, now_t - self.last_omi_speak_t),
                 latent_dim=self.physics.latent_dim,
             )
+            effective_force_mode = force_mode
+            if (not allow_spontaneous_express) and effective_force_mode is None:
+                effective_force_mode = MODE_SILENCE
             act = self.mind.act(
                 obs,
                 null_sem=self.spacetime.peer_sem_mean(owner).cpu().numpy(),
                 is_silence_beat=True,
                 dt_beat=dt_beat,
-                force_mode=force_mode,
+                force_mode=effective_force_mode,
             )
 
             c_think = 0.0
@@ -933,9 +937,130 @@ class OmiChatRoom:
             )
             return self.snapshot()
 
-    def advance_clock(self, seconds: float) -> dict[str, Any]:
-        """Advance continuous silence clock cleanly (exact telescoping + exact linear basal burn)."""
-        return self.tick_continuous(dt_beat_override=max(1.0, float(seconds)), allow_spontaneous_express=False)
+    def _current_silence_hazards(self) -> tuple[float, float]:
+        """Query Omi's current continuous-time hazard intensities (lambda_exp, lambda_sp) in Hz."""
+        now_t = self.now()
+        owner = self.owner_name
+        elapsed_owner = max(0.5, now_t - self.peer_last_t.get(owner, 0.0))
+        obs = build_obs_vector(
+            np.zeros(self.physics.latent_dim, dtype=np.float32),
+            elapsed_owner,
+            is_peer_msg=False,
+            is_omi_msg=False,
+            is_silence_beat=True,
+            is_portal_omi=False,
+            last_i_space=0.0,
+            last_i_time=float(self.last_metrics.get("i_time", 0.0)),
+            last_c_burn=float(self.last_metrics.get("c_burn", 0.0)),
+            last_sq=float(self.last_sq),
+            energy_norm=self.energy / max(1e-6, self.physics.energy_max),
+            dt_omi_sec=max(0.5, now_t - self.last_omi_speak_t),
+            latent_dim=self.physics.latent_dim,
+        )
+        return self.mind.silence_hazard_rates(obs)
+
+    def advance_clock(
+        self,
+        seconds: float,
+        *,
+        simulate: bool = True,
+        max_express: int | None = None,
+    ) -> dict[str, Any]:
+        """Exact inhomogeneous Gillespie + log-checkpoint continuous-time fast-forward simulation.
+
+        Draws real next-event wait times tau ~ Exp(lambda_exp + lambda_sp) alongside logarithmic silence
+        checkpoints and exact fuel-empty horizon E / P_basal:
+          - Emits genuine spontaneous Omi messages (shown in chat with exact time dividers!) & internal thinking.
+          - Runs real online PPO & survival MLE updates so Omi organically quiets down during long silence.
+          - Auto-pauses cleanly at the exact instant E hits 0.000 (then glides remaining world time at 0.000 W).
+          - Manual Pause stays completely frozen (0.000 W, clock untouched).
+        """
+        total_sec = max(1.0, float(seconds))
+        with self._lock:
+            if self.manual_paused:
+                return self.snapshot()
+            if self.auto_paused:
+                self.time_offset_sec += total_sec
+                return self.snapshot()
+            if not simulate:
+                return self.tick_continuous(
+                    dt_beat_override=total_sec,
+                    force_mode=MODE_SILENCE,
+                    allow_spontaneous_express=False,
+                )
+
+            sub_tier = self.router.get().tier
+            express_cap = (
+                int(max_express)
+                if max_express is not None
+                else (6 if sub_tier == "micro" else 2)
+            )
+            checkpoints = (15.0, 60.0, 300.0, 900.0, 3600.0, 21600.0, 86400.0, 259200.0)
+            remaining = total_sec
+            express_emitted = 0
+            max_iters = 48
+
+            for _ in range(max_iters):
+                if remaining <= 1e-3 or not self.is_active:
+                    break
+
+                elapsed_owner = max(0.0, self.now() - self.peer_last_t.get(self.owner_name, 0.0))
+                lam_exp, lam_sp = self._current_silence_hazards()
+                lam_exp_eff = lam_exp if express_emitted < express_cap else 0.0
+                lam_tot = lam_exp_eff + lam_sp
+
+                if lam_tot > 1e-9:
+                    u = max(1e-12, float(self._sim_rng.random()))
+                    tau_event = -math.log(u) / lam_tot
+                else:
+                    tau_event = float("inf")
+
+                # Next logarithmic silence checkpoint so h(t) & S_Q(t) track hours/days smoothly
+                dt_cp = float("inf")
+                for cp in checkpoints:
+                    if cp > elapsed_owner + 0.5:
+                        dt_cp = cp - elapsed_owner
+                        break
+
+                # Exact fuel-empty horizon under basal metabolism
+                if self.physics.allow_auto_pause and self.physics.basal_cost_per_sec > 0.0:
+                    dt_empty = (self.energy / self.physics.basal_cost_per_sec) + 0.05
+                else:
+                    dt_empty = float("inf")
+
+                dt_step = min(remaining, tau_event, dt_cp, dt_empty)
+                if dt_step <= 1e-3:
+                    dt_step = min(remaining, 0.25)
+
+                if tau_event <= min(remaining, dt_cp, dt_empty) and lam_tot > 1e-9:
+                    p_exp = lam_exp_eff / lam_tot
+                    ev_mode = MODE_EXPRESS if float(self._sim_rng.random()) < p_exp else MODE_SELF_PLAY
+                    self.tick_continuous(
+                        dt_beat_override=dt_step,
+                        force_mode=ev_mode,
+                        allow_spontaneous_express=(ev_mode == MODE_EXPRESS),
+                    )
+                    if ev_mode == MODE_EXPRESS:
+                        express_emitted += 1
+                else:
+                    self.tick_continuous(
+                        dt_beat_override=dt_step,
+                        force_mode=MODE_SILENCE,
+                        allow_spontaneous_express=False,
+                    )
+                remaining -= dt_step
+
+            # Finish any leftover time (e.g. after auto-pausing at E = 0 -> 0.000 W world glide, or if max_iters hit)
+            if remaining > 1e-3:
+                if self.is_active:
+                    self.tick_continuous(
+                        dt_beat_override=remaining,
+                        force_mode=MODE_SILENCE,
+                        allow_spontaneous_express=False,
+                    )
+                elif self.auto_paused:
+                    self.time_offset_sec += remaining
+            return self.snapshot()
 
     def set_substrate(self, name: str) -> dict[str, Any]:
         with self._lock:

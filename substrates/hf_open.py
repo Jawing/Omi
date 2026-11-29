@@ -151,7 +151,9 @@ class HFOpenSubstrate(WorldNormSubstrate):
     def _make_cost(self, t0: float, tok_in: int, tok_out: int) -> MetabolicCost:
         dt_ms = (time.perf_counter() - t0) * 1000.0
         flops_m = (2.0 * self.n_params * max(1, tok_in + tok_out)) / 1e6
-        c_scalar = 0.003 * (flops_m / 1000.0) + 0.015 * (dt_ms / 1000.0)
+        flops_g = flops_m / 1000.0
+        # Prefill FLOPs (parallel GEMM) + memory-bandwidth autoregressive decode tokens + measured latency
+        c_scalar = 0.0004 * flops_g + 0.0012 * float(tok_out) + 0.004 * (dt_ms / 1000.0)
         return MetabolicCost(
             substrate=self.name,
             latency_ms=dt_ms,
@@ -176,8 +178,8 @@ class HFOpenSubstrate(WorldNormSubstrate):
     @torch.no_grad()
     def world_log_prob(self, text: str, context: list[dict[str, Any]]) -> tuple[float, np.ndarray, MetabolicCost]:
         """Exact World Norm token mean log-probability log P_world(x_k | c_k) + 32d semantic hidden state."""
-        t0 = time.perf_counter()
         self._ensure_loaded()
+        t0 = time.perf_counter()
         prefix = self._format_context(context, add_gen_prompt=False)
         if self._use_chat_template():
             sep = "<|im_start|>user\n"
@@ -227,8 +229,8 @@ class HFOpenSubstrate(WorldNormSubstrate):
         node_id: str = "default",
     ) -> tuple[str, np.ndarray, dict[str, Any], MetabolicCost]:
         _ = scorer_fn
-        t0 = time.perf_counter()
         self._ensure_loaded()
+        t0 = time.perf_counter()
 
         z_vec = np.asarray(z_act, dtype=np.float32).reshape(-1)
         if z_vec.size < self.action_latent_dim:

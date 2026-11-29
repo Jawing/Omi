@@ -44,11 +44,11 @@ $$\mathcal{J} \;=\; \lim_{T \to \infty}\frac{1}{T}\,\mathbb{E}\!\left[\sum_{j \i
 
 | Experiment | Metric | Result | Status |
 |---|---|---|---|
-| **1. Informed 3-Day Pause vs. Ghosting + Zero-Drift Telescoping** | Informed $S_Q(1\text{d})$ / $I_{\text{time}}(3\text{d})$ vs. Ghosting; mid-gap telescoping err | **`0.9990` / `+2.500`** vs. **`0.0000` / `-2.500`**; err **`0.0`** | **PASS** |
-| **2. Coherent Evolving Partner vs. Random Gibberish** | Mean $I_{\text{rel}}$ / Net $\mathcal{J}$ under honest 6-term fuel & steady $\beta$ | **`+0.314` / `+0.288`** vs. **`-0.046` / `-2.380`** | **PASS** |
+| **1. Informed 3-Day Pause vs. Ghosting + Zero-Drift Telescoping** | Informed $S_Q(1\text{d})$ / $I_{\text{time}}(3\text{d})$ vs. Ghosting; mid-gap telescoping err | **`0.9996` / `+2.500`** vs. **`0.0000` / `-2.500`**; err **`0.0`** | **PASS** |
+| **2. Coherent Evolving Partner vs. Random Gibberish** | Mean $I_{\text{rel}}$ / Net $\mathcal{J}$ under honest 6-term fuel & steady $\beta$ | **`+0.314` / `+0.288`** vs. **`+0.010` / `-2.324`** | **PASS** |
 | **3. Spam & Repetition Immunity (`"l"` every `0.5s` × 28)** | Late $I_{\text{space}}$ / $I_{\text{time}}$ / $J_{\text{net}}$; Physical fuel `E_0 → E_end` | **`-0.001` / `-0.013` / `-0.018`**; **`2.000 → 1.706`** (exact 6-term FLOPs drain!) | **PASS** |
-| **4. Anti-Wireheading & Organic Drift Recovery** | Self-play `c_think` fuel burn; `Omi-Nova` drift → recovery | **Burns real fuel**; `-2.816` → **`-0.368`** | **PASS** |
-| **5. Friend Circle, Per-Peer Clocks, Unified Memory & Compatibility** | Non-friend block → human add; `You` clock after friend ping; aligned vs. orthogonal match | **Blocked → Allowed**; **`1200.1s` isolated**; unified memory; **`68.5%` vs. `44.7%`** | **PASS** |
+| **4. Anti-Wireheading & Organic Drift Recovery** | Self-play `c_think` fuel burn; `Omi-Nova` drift → recovery | **Burns real fuel**; `-2.816` → **`-1.133`** | **PASS** |
+| **5. Friend Circle, Per-Peer Clocks, Unified Memory & Compatibility** | Non-friend block → human add; `You` clock after friend ping; aligned vs. orthogonal match | **Blocked → Allowed**; **`1201.1s` isolated**; unified memory; **`68.5%` vs. `44.7%`** | **PASS** |
 | **6. Silence Respect, Basal Invariance, `E=0` Auto-Pause & `0 W` Manual Pause** | Alone `280s` quiet %; basal err; `+1d` auto-pause → `+1.5 E` wake; `0 W` manual pause | **`93.8%` quiet** (`E=1.693`); err **`0.0`**; **woke w/ memory**; **`0.000 W` frozen** | **PASS** |
 
 ---
@@ -71,4 +71,4 @@ python3 main.py eval
 pytest -v
 ```
 
-The Studio opens directly into quiet `You ↔ Your Omi` conversation with the **`≡` Glass Box** collapsed by default (press **`I`** or click **`≡`** to inspect Space–Time Free Energy, 6-term Fuel & `+1.0 E` / `Pause (0 W)` controls, steady Pareto $\beta$ slider, Silence Clock Steps `+1m..+3d`, $S_Q(t)$ vs. $S_P(t \mid c_k)$, Massey symmetry, $z_{\text{act}}$, and your human-controlled Friend Circle & Compatibility Recommendations).
+The Studio opens directly into quiet `You ↔ Your Omi` conversation with the **`≡` Glass Box** collapsed by default (press **`I`** or click **`≡`** to inspect Space–Time Free Energy, 6-term Fuel & `+1.0 E` / `Pause (0 W)` controls, steady Pareto $\beta$ slider, **Gillespie Fast-Forward (`+1m..+3d`)** simulating genuine spontaneous messages, thinking, PPO learning, fuel depletion & Portal exchanges, $S_Q(t)$ vs. $S_P(t \mid c_k)$, Massey symmetry, $z_{\text{act}}$, and your human-controlled Friend Circle & Compatibility Recommendations).

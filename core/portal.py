@@ -324,32 +324,67 @@ class OmiPortal:
                     allow_spontaneous_express=allow_spontaneous_express,
                 )
             else:
+                with self._lock:
+                    friend_ids = [
+                        k for k in self.friends.get(nid, set())
+                        if k in self.nodes and self.nodes[k].is_active
+                    ]
+                can_chatter = allow_spontaneous_express and allow_portal_chatter and bool(friend_ids)
                 prev_msg_count = len(node.messages)
                 node.tick_continuous(
                     dt_beat_override=dt_beat_override,
-                    allow_spontaneous_express=(allow_spontaneous_express and allow_portal_chatter),
+                    allow_spontaneous_express=can_chatter,
                 )
-                if allow_portal_chatter and len(node.messages) > prev_msg_count and node.is_active:
+                if can_chatter and len(node.messages) > prev_msg_count and node.is_active:
                     spont_text = node.messages[-1].text
-                    with self._lock:
-                        friend_ids = [
-                            k for k in self.friends.get(nid, set())
-                            if k in self.nodes and self.nodes[k].is_active
-                        ]
-                    if friend_ids:
-                        target_id = friend_ids[tick_idx % len(friend_ids)]
-                        self.exchange_portal_turn(
-                            nid, target_id, spont_text, allow_reply_bounce=False, require_friendship=True
-                        )
+                    target_id = friend_ids[tick_idx % len(friend_ids)]
+                    self.exchange_portal_turn(
+                        nid, target_id, spont_text, allow_reply_bounce=False, require_friendship=True
+                    )
         return self.snapshot()
 
-    def advance_clock(self, seconds: float) -> dict[str, Any]:
-        """Advance continuous silence clock across all active (non-paused) Omis (+1m..+3d)."""
-        return self.tick_network(
-            dt_beat_override=max(1.0, float(seconds)),
-            allow_spontaneous_express=False,
-            allow_portal_chatter=False,
-        )
+    def advance_clock(self, seconds: float, *, simulate: bool = True) -> dict[str, Any]:
+        """True continuous-time Gillespie fast-forward across all active Omis (+1m..+3d).
+
+        Simulates Omi-You's genuine spontaneous messages (shown in chat with exact time dividers!),
+        thinking, PPO learning, fuel burn / E=0 Auto-Pause, AND connected Friend-Circle Portal exchanges.
+        """
+        sec = max(1.0, float(seconds))
+        with self._lock:
+            items = list(self.nodes.items())
+            primary_id = self.primary.node_id
+
+        # 1. Fast-forward Omi-You first (emits any genuine spontaneous messages into personal chat!)
+        self.primary.advance_clock(sec, simulate=simulate)
+
+        # 2. Fast-forward peer Omis; deliver any spontaneous messages from connected friends onto the Portal!
+        friend_exp_budget = (2 if self.primary.router.get().tier == "micro" else 1) if simulate else 0
+        for idx, (nid, node) in enumerate(items):
+            if nid == primary_id:
+                continue
+            with self._lock:
+                friend_ids = [
+                    k for k in self.friends.get(nid, set())
+                    if k in self.nodes and self.nodes[k].is_active
+                ]
+            prev_len = len(node.messages)
+            # Only spend LLM outward generation on connected friends within the per-click budget!
+            peer_max_exp = (min(1, friend_exp_budget) if friend_ids else 0) if simulate else 0
+            node.advance_clock(sec, simulate=simulate, max_express=peer_max_exp)
+            if simulate and friend_ids and len(node.messages) > prev_len:
+                new_msgs = node.messages[prev_len:]
+                friend_exp_budget = max(0, friend_exp_budget - len(new_msgs))
+                for m_idx, msg in enumerate(new_msgs):
+                    target_id = friend_ids[(idx + m_idx) % len(friend_ids)]
+                    if self.nodes[target_id].is_active:
+                        self.exchange_portal_turn(
+                            nid,
+                            target_id,
+                            msg.text,
+                            allow_reply_bounce=False,
+                            require_friendship=True,
+                        )
+        return self.snapshot()
 
     def set_substrate(self, name: str) -> dict[str, Any]:
         with self._lock:

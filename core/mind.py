@@ -220,6 +220,17 @@ class OmiChatMind(nn.Module):
         probs = probs / probs.sum()
         return Categorical(probs=probs), rate_hz
 
+    @torch.no_grad()
+    def silence_hazard_rates(self, obs_np: np.ndarray) -> tuple[float, float]:
+        """Exact continuous-time Poisson hazard rates (lambda_exp, lambda_sp) in Hz without mutating h."""
+        obs = torch.as_tensor(obs_np, dtype=torch.float32).reshape(self.obs_dim)
+        h_preview = self._recurrence(obs, self.h)
+        mode_logits, _, _, _ = self._heads(h_preview)
+        base_rate = float(self.physics.world_cadence_rate)
+        d_exp = (mode_logits[MODE_EXPRESS] - mode_logits[MODE_SILENCE]).clamp(min=-8.0, max=4.0)
+        d_sp = (mode_logits[MODE_SELF_PLAY] - mode_logits[MODE_SILENCE]).clamp(min=-8.0, max=4.0)
+        return float((base_rate * torch.exp(d_exp)).item()), float((base_rate * torch.exp(d_sp)).item())
+
     @staticmethod
     def encode_action_feat(mode: int, z_act: torch.Tensor) -> torch.Tensor:
         onehot = torch.zeros(3, dtype=torch.float32)
