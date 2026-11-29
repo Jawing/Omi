@@ -75,17 +75,28 @@ def test_hf_open_substrate_real_smollm2_exact_logprob_steering_and_distill() -> 
     prompt_str = sub._format_context(ctx, add_gen_prompt=True)
     assert "<|im_start|>system" not in prompt_str.lower()
 
+    # Unified memory speaker-tag preservation: Friend-Circle peer names are kept visible!
+    portal_ctx = [
+        {"sender": "You", "text": "We value calm pauses."},
+        {"sender": "Omi-Nova", "text": "Nova noticed a steady rhythm too."},
+    ]
+    portal_prompt = sub._format_context(portal_ctx, add_gen_prompt=True)
+    assert "[Omi-Nova]: Nova noticed a steady rhythm too." in portal_prompt
+
     z_act = np.array([0.5, -0.2, 0.3, 0.1, -0.4, 0.2, 0.0, 0.6], dtype=np.float32)
-    reply, reply_emb, meta, c_gen = sub.generate(ctx, z_act, max_new_tokens=18)
+    reply, reply_emb, meta, c_gen = sub.generate(ctx, z_act, max_new_tokens=18, node_id="Omi-You")
     assert isinstance(reply, str) and len(reply) > 0
     assert reply_emb.shape == (32,)
     assert meta["mode"] == "whitebox_residual_steering"
     assert meta["steer_norm"] > 0.0
     assert c_gen.tokens_out > 0 and c_gen.flops_m > 0
 
-    e1 = sub.distill_step(z_act, emb_coh, lr=0.05)
-    e2 = sub.distill_step(z_act, emb_coh, lr=0.05)
+    # Per-Omi isolated plastic steering: distilling Omi-Nova must NOT mutate Omi-You's w_steer!
+    w_you_before = sub._get_w_steer("Omi-You").clone()
+    e1 = sub.distill_step(z_act, emb_coh, lr=0.05, node_id="Omi-Nova")
+    e2 = sub.distill_step(z_act, emb_coh, lr=0.05, node_id="Omi-Nova")
     assert e1 > 0.0 and e2 < e1
+    assert float((sub._get_w_steer("Omi-You") - w_you_before).abs().max().item()) < 1e-7
 
 
 def test_substrate_router_registration_and_switching() -> None:

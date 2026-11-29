@@ -30,13 +30,25 @@ class MicroStatisticalSubstrate(WorldNormSubstrate):
         self.nominal_cost = 0.03
         self.rng = np.random.default_rng(seed)
 
-        # Plastic orthogonal steering map from 8d z_act -> 32d semantic direction
+        # Per-node plastic orthogonal steering maps from 8d z_act -> 32d semantic direction
         raw = self.rng.standard_normal((self.latent_dim, 8)).astype(np.float32)
         q, _ = np.linalg.qr(raw)
-        self.w_steer = q[:, :8].copy()
+        self._base_w_steer = q[:, :8].copy()
+        self._w_steer_by_node: dict[str, np.ndarray] = {"default": self._base_w_steer.copy()}
+
+    def _get_w_steer(self, node_id: str = "default") -> np.ndarray:
+        w = self._w_steer_by_node.get(node_id)
+        if w is None:
+            w = self._base_w_steer.copy()
+            self._w_steer_by_node[node_id] = w
+        return w
+
+    @property
+    def w_steer(self) -> np.ndarray:
+        return self._get_w_steer("default")
 
     def _build_local_graph(self, context: list[dict[str, Any]]) -> tuple[list[str], dict[str, np.ndarray], dict[str, list[str]]]:
-        """Build token graph strictly from the passed context (100% privacy-isolated, zero global vocab leakage!)."""
+        """Build token graph strictly from the passed context (100% stateless across conversations!)."""
         vocab: list[str] = []
         vocab_embs: dict[str, np.ndarray] = {}
         edges: dict[str, list[str]] = {}
@@ -78,6 +90,7 @@ class MicroStatisticalSubstrate(WorldNormSubstrate):
         *,
         max_new_tokens: int = 48,
         scorer_fn: Callable[[str, np.ndarray], float] | None = None,
+        node_id: str = "default",
     ) -> tuple[str, np.ndarray, dict[str, Any], MetabolicCost]:
         t0 = time.perf_counter()
         vocab, vocab_embs, edges = self._build_local_graph(context)
@@ -85,7 +98,8 @@ class MicroStatisticalSubstrate(WorldNormSubstrate):
         z = np.asarray(z_act, dtype=np.float32).reshape(-1)
         if z.size < 8:
             z = np.pad(z, (0, 8 - z.size))
-        steer_dir = self.w_steer @ z[:8]
+        w_node = self._get_w_steer(node_id)
+        steer_dir = w_node @ z[:8]
         sn = float(np.linalg.norm(steer_dir))
         if sn > 1e-6:
             steer_dir = steer_dir / sn
@@ -138,7 +152,6 @@ class MicroStatisticalSubstrate(WorldNormSubstrate):
         n_in = max(1, len(ctx_txt.split()))
         n_out = max(1, len(reply.split()))
         dt_ms = (time.perf_counter() - t0) * 1000.0
-        # Pure proportional token + latency compute cost
         c_scalar = 0.0012 * (n_in + 3.0 * n_out) + 0.005 * (dt_ms / 1000.0)
         cost = MetabolicCost(
             substrate=self.name,
@@ -149,11 +162,12 @@ class MicroStatisticalSubstrate(WorldNormSubstrate):
         )
         return reply, emb, {"mode": "micro_latent_steered", "steer_norm": round(sn, 4)}, cost
 
-    def distill_step(self, z_act: np.ndarray, target_emb: np.ndarray, lr: float = 0.02) -> float:
+    def distill_step(self, z_act: np.ndarray, target_emb: np.ndarray, lr: float = 0.02, *, node_id: str = "default") -> float:
         z = np.asarray(z_act[:8], dtype=np.float32)
         zn2 = float(np.dot(z, z))
         if zn2 < 1e-4:
             return 0.0
-        err = np.asarray(target_emb[: self.latent_dim], dtype=np.float32) - (self.w_steer @ z)
-        self.w_steer = self.w_steer + (float(lr) / (1.0 + zn2)) * np.outer(err, z)
+        w_node = self._get_w_steer(node_id)
+        err = np.asarray(target_emb[: self.latent_dim], dtype=np.float32) - (w_node @ z)
+        self._w_steer_by_node[node_id] = w_node + (float(lr) / (1.0 + zn2)) * np.outer(err, z)
         return float(np.linalg.norm(err))

@@ -1,4 +1,4 @@
-# Omi Chat (v13.0)
+# Omi Chat (v13.1)
 
 > *What if the most fundamental game is communication itself — and Space, Time, and Real Energy are the only currency?*
 
@@ -44,12 +44,12 @@ $$\mathcal{J} \;=\; \lim_{T \to \infty}\frac{1}{T}\,\mathbb{E}\!\left[\sum_{j \i
 
 | Experiment | Metric | Result | Status |
 |---|---|---|---|
-| **1. Informed 3-Day Pause vs. Ghosting + Zero-Drift Telescoping** | Informed $S_Q(1\text{d})$ / $I_{\text{time}}(3\text{d})$ vs. Ghosting; mid-gap telescoping err | **`0.9999` / `+2.142`** vs. **`0.0000` / `-2.500`**; err **`0.0`** | **PASS** |
-| **2. Coherent Evolving Partner vs. Random Gibberish** | Mean $I_{\text{rel}}$ / Net $\mathcal{J}$ under honest 6-term fuel & steady $\beta$ | **`+0.356` / `+0.330`** vs. **`+0.188` / `-2.145`** | **PASS** |
-| **3. Spam & Repetition Immunity (`"l"` every `0.5s` × 28)** | Late $I_{\text{space}}$ / $I_{\text{time}}$ / $J_{\text{net}}$; Physical fuel `E_0 → E_end` | **`-0.001` / `-0.004` / `-0.011`**; **`2.000 → 1.411`** (6-term drain!) | **PASS** |
-| **4. Anti-Wireheading & Organic Drift Recovery** | Self-play `c_think` fuel burn; `Omi-Nova` drift → recovery | **Burns real fuel**; `-2.817` → **`+1.376`** | **PASS** |
-| **5. Friend Circle, Per-Peer Clocks, Unified Memory & Compatibility** | Non-friend block → human add; `You` clock after friend ping; aligned vs. orthogonal match | **Blocked → Allowed**; **`1200.4s` isolated**; unified memory; **`68.5%` vs. `44.7%`** | **PASS** |
-| **6. Silence Respect, Basal Invariance, `E=0` Auto-Pause & `0 W` Manual Pause** | Alone `280s` quiet %; basal err; `+1d` auto-pause → `+1.5 E` wake; `0 W` manual pause | **`95.0%` quiet** (`69×` rate drop); err **`0.0`**; **woke w/ memory**; **`0.000 W` frozen** | **PASS** |
+| **1. Informed 3-Day Pause vs. Ghosting + Zero-Drift Telescoping** | Informed $S_Q(1\text{d})$ / $I_{\text{time}}(3\text{d})$ vs. Ghosting; mid-gap telescoping err | **`0.9990` / `+2.500`** vs. **`0.0000` / `-2.500`**; err **`0.0`** | **PASS** |
+| **2. Coherent Evolving Partner vs. Random Gibberish** | Mean $I_{\text{rel}}$ / Net $\mathcal{J}$ under honest 6-term fuel & steady $\beta$ | **`+0.314` / `+0.288`** vs. **`-0.046` / `-2.380`** | **PASS** |
+| **3. Spam & Repetition Immunity (`"l"` every `0.5s` × 28)** | Late $I_{\text{space}}$ / $I_{\text{time}}$ / $J_{\text{net}}$; Physical fuel `E_0 → E_end` | **`-0.001` / `-0.013` / `-0.018`**; **`2.000 → 1.706`** (exact 6-term FLOPs drain!) | **PASS** |
+| **4. Anti-Wireheading & Organic Drift Recovery** | Self-play `c_think` fuel burn; `Omi-Nova` drift → recovery | **Burns real fuel**; `-2.816` → **`-0.368`** | **PASS** |
+| **5. Friend Circle, Per-Peer Clocks, Unified Memory & Compatibility** | Non-friend block → human add; `You` clock after friend ping; aligned vs. orthogonal match | **Blocked → Allowed**; **`1200.1s` isolated**; unified memory; **`68.5%` vs. `44.7%`** | **PASS** |
+| **6. Silence Respect, Basal Invariance, `E=0` Auto-Pause & `0 W` Manual Pause** | Alone `280s` quiet %; basal err; `+1d` auto-pause → `+1.5 E` wake; `0 W` manual pause | **`93.8%` quiet** (`E=1.693`); err **`0.0`**; **woke w/ memory**; **`0.000 W` frozen** | **PASS** |
 
 ---
 

@@ -55,12 +55,13 @@ class WorldNormSubstrate(ABC):
         *,
         max_new_tokens: int = 48,
         scorer_fn: Callable[[str, np.ndarray], float] | None = None,
+        node_id: str = "default",
     ) -> tuple[str, np.ndarray, dict[str, Any], MetabolicCost]:
         """Express outward given raw context + unlabeled latent z_act. Returns (text, emb_32d, meta, metabolic_cost)."""
 
-    def distill_step(self, z_act: np.ndarray, target_emb: np.ndarray, lr: float = 0.02) -> float:
-        """Optional plastic fast-weights update (available on white-box open-weights substrates)."""
-        _ = (z_act, target_emb, lr)
+    def distill_step(self, z_act: np.ndarray, target_emb: np.ndarray, lr: float = 0.02, *, node_id: str = "default") -> float:
+        """Optional plastic fast-weights update isolated per Omi node_id (available on white-box open-weights substrates)."""
+        _ = (z_act, target_emb, lr, node_id)
         return 0.0
 
     def info(self) -> dict[str, Any]:

@@ -267,7 +267,9 @@ class HTTPSubstrate(WorldNormSubstrate):
         *,
         max_new_tokens: int = 48,
         scorer_fn: Callable[[str, np.ndarray], float] | None = None,
+        node_id: str = "default",
     ) -> tuple[str, np.ndarray, dict[str, Any], MetabolicCost]:
+        _ = node_id
         t0 = time.perf_counter()
         z = np.asarray(z_act, dtype=np.float32).reshape(-1)
         z0 = float(z[0]) if z.size > 0 else 0.0
@@ -282,10 +284,13 @@ class HTTPSubstrate(WorldNormSubstrate):
         used_ctx = list(context) if context else []
         messages: list[dict[str, str]] = []
         for turn in used_ctx:
-            role = "assistant" if turn.get("sender") == "omi" else "user"
+            sender = str(turn.get("sender", "You")).strip() or "You"
+            role = "assistant" if sender == "omi" else "user"
             txt = str(turn.get("text", "")).strip()
-            if txt:
-                messages.append({"role": role, "content": txt})
+            if not txt:
+                continue
+            content = txt if sender in ("omi", "You", "User") else f"[{sender}]: {txt}"
+            messages.append({"role": role, "content": content})
         if not messages:
             messages = [{"role": "user", "content": "..."}]
 

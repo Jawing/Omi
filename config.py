@@ -57,13 +57,13 @@ class ChatPhysicsConfig:
     # Steady physical exchange rate beta (Pareto slope dI*/dc: nats per compute unit)
     metabolic_beta: float = 0.35       # Low = expressive & social | High = quiet, concise & thrifty
     beta_min: float = 0.05
-    beta_max: float = 2.0
+    beta_max: float = 3.0
 
     # Complete 6-term physical energy rates (drained 1:1 from E(t) — zero artificial caps!)
-    basal_cost_per_sec: float = 0.0006 # Passive listener + RAM keepalive (~55m on E=2.0, ~1.8h on E=4.0)
-    self_play_cost: float = 0.04       # Internal GRU rehearsal compute cost
-    learn_cost_per_ms: float = 0.0005  # Measured backprop/Adam plasticity compute cost per wall-clock ms
-    net_cost_per_msg: float = 0.003    # Portal network relay transport cost per message
+    basal_cost_per_sec: float = 0.0006  # Passive listener + RAM keepalive (~55m on E=2.0, ~1.8h on E=4.0)
+    self_play_cost: float = 0.04        # Internal GRU rehearsal compute cost
+    learn_cost_per_mflop: float = 0.0002 # Exact silicon FLOPs-based plasticity cost (zero OS scheduler jitter!)
+    net_cost_per_msg: float = 0.003     # Portal network relay transport cost per message
 
     # Physical fuel reservoir E(t) supplied solely by human supporter (E=0 => Auto-Pause, memory preserved)
     energy_init: float = 2.0           # Initial granted energy reserve E(0)
@@ -89,7 +89,7 @@ class RLConfig:
     gamma: float = 0.96
     gae_lambda: float = 0.92
     clip_eps: float = 0.2
-    rest_kl_coef: float = 0.005        # KL regularization toward neutral resting prior (ZERO spam push!)
+    rest_kl_coef: float = 0.03         # Resting-prior KL (calm in silence, prevents premature Turn-4 mutism!)
     value_coef: float = 0.5
     max_grad_norm: float = 0.5
     online_update_every: int = 4

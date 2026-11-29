@@ -19,7 +19,7 @@ def test_room_birth_state_clean_stream_and_spontaneous_self_activation() -> None
     )
     s0 = room.snapshot()
     assert s0["step"] == 0
-    assert s0["version"] == "13.0.0"
+    assert s0["version"] == "13.1.0"
     assert s0["active"] is True
     assert s0["manual_paused"] is False
     assert s0["auto_paused"] is False

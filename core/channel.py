@@ -1,16 +1,15 @@
-"""Continuous-Time Autonomous Mortal Omi Node (OmiChatRoom) — Omi 13.0.
+"""Continuous-Time Autonomous Omi Node (OmiChatRoom) — Omi 13.1.
 
 Pure First-Principles Physics:
   (1) Objective:
         J = lim_{T->inf} (1/T) * E[ sum_{j in N(i)} I(A_j ; B_i | W)|_{[0,T]} - beta * integral_0^T c_total(a_t) dt ]
       Steady physical exchange rate beta (Pareto slope dI*/dc: low = expressive/social, high = quiet/thrifty).
-  (2) Honest Physical Fuel Tank (ZERO fake I_rel electricity, ZERO beta*c battery bug!):
+  (2) Exact 1:1 Physical Fuel Conservation (ZERO fake I_rel electricity, ZERO beta*c battery bug):
         dE / dt = r_supporter(t) - 1.0 * (c_basal + c_read + c_think + c_speak + c_learn + c_net)
-      E(t) <= 0 => Auto-Pause (0 watts, memory preserved until human grants energy or resets).
-      Manual Pause => 0.000 watts immediately, clock frozen until resumed.
-  (3) Unified Speaker-Tagged Lived Memory (ZERO artificial context vs. portal_context safety firewall).
-  (4) Exact Per-Peer sum_j Clocks & Context-Conditioned World Norms:
-      Portal exchanges with friends NEVER overwrite or reset your personal silence timer or rhythm.
+      E(t) <= 0 => Auto-Pause (0.000 W, memory preserved until human grants energy or resets).
+      Manual Pause => 0.000 W immediately, clock frozen until resumed.
+  (3) Unified Speaker-Tagged Lived Memory (zero artificial privacy firewall; speaker tags preserved).
+  (4) Exact Per-Peer sum_j Clocks & Context-Conditioned World Norms (Portal pings never clobber You's timer).
 """
 
 from __future__ import annotations
@@ -26,7 +25,7 @@ import numpy as np
 import torch
 
 from config import ChatPhysicsConfig, RLConfig, SubstrateConfig
-from core.mind import MODE_EXPRESS, MODE_NAMES, MODE_SELF_PLAY, MODE_SILENCE, OmiChatMind, build_obs_vector
+from core.mind import MODE_EXPRESS, MODE_SELF_PLAY, MindAction, OmiChatMind, build_obs_vector
 from core.spacetime import SpaceTimeEstimate, SpaceTimeResidualModel, lognormal_survival_scalar
 from core.trace import TraceLogger
 from substrates.base import MetabolicCost
@@ -72,7 +71,7 @@ class ChatMessage:
 
 
 class OmiChatRoom:
-    """One independent (User, Omi) node with honest 6-term physical fuel, auto-pause, unified memory & per-peer sum_j."""
+    """One independent (User, Omi) node with honest 6-term fuel, auto-pause, unified memory & per-peer sum_j."""
 
     def __init__(
         self,
@@ -83,7 +82,6 @@ class OmiChatRoom:
         node_id: str = "Omi-You",
         owner_name: str = "You",
         router: SubstrateRouter | None = None,
-        auto_route_substrate: bool = False,
         enable_heartbeat: bool = False,
     ) -> None:
         self._lock = threading.RLock()
@@ -92,7 +90,6 @@ class OmiChatRoom:
         self.physics = copy.deepcopy(physics) if physics is not None else ChatPhysicsConfig()
         self.substrate_cfg = copy.deepcopy(substrate_cfg) if substrate_cfg is not None else SubstrateConfig()
         self.rl_cfg = copy.deepcopy(rl_cfg) if rl_cfg is not None else RLConfig()
-        self.auto_route_substrate = bool(auto_route_substrate)
 
         self.router = router or SubstrateRouter(
             self.substrate_cfg,
@@ -109,8 +106,7 @@ class OmiChatRoom:
             self.start_heartbeat()
 
     def _init_state(self) -> None:
-        n_subs = max(1, len(self.router.substrates))
-        self.mind = OmiChatMind(self.physics, self.rl_cfg, n_substrates=n_subs, seed=int(self.rl_cfg.seed))
+        self.mind = OmiChatMind(self.physics, self.rl_cfg, seed=int(self.rl_cfg.seed))
         self.spacetime = SpaceTimeResidualModel(
             hidden_dim=self.physics.hidden_dim,
             action_feat_dim=self.mind.action_feat_dim,
@@ -119,8 +115,10 @@ class OmiChatRoom:
             lr=self.rl_cfg.lr_predictor,
         )
         self.spacetime.default_peer_id = self.owner_name
+        self._n_params_mind = sum(p.numel() for p in self.mind.parameters())
+        self._n_params_st = sum(p.numel() for p in self.spacetime.parameters())
 
-        # Continuous virtual + wall clock with clean manual-pause freezing (0 watts, 0 time drift when manually paused!)
+        # Continuous virtual + wall clock with 0-watt manual-pause freezing
         self._start_mono = time.monotonic()
         self.time_offset_sec = 0.0
         self.manual_paused: bool = False
@@ -130,8 +128,9 @@ class OmiChatRoom:
         self.last_omi_speak_t = -60.0
         self.last_beat_t = 0.0
 
-        # Independent per-peer arrival clocks & last embeddings (exact sum_j isolation!)
+        # Independent per-peer arrival clocks, message counts & last embeddings (exact sum_j isolation!)
         self.peer_last_t: dict[str, float] = {self.owner_name: 0.0}
+        self.peer_msg_count: dict[str, int] = {self.owner_name: 0}
         self.peer_last_emb: dict[str, np.ndarray] = {
             self.owner_name: np.zeros(self.physics.latent_dim, dtype=np.float32)
         }
@@ -150,7 +149,7 @@ class OmiChatRoom:
         self.last_sq: float = 1.0
         self.status: str = "neutral"  # "neutral" | "coherent" | "drifting" | "paused" | "auto_paused"
 
-        # Complete 6-term cumulative & last-step energy breakdown
+        # Complete 6-term cumulative & last-step physical energy breakdown
         self.cost_breakdown_cum: dict[str, float] = {
             "basal": 0.0,
             "read": 0.0,
@@ -162,10 +161,8 @@ class OmiChatRoom:
         self.cost_breakdown_last: dict[str, float] = dict(self.cost_breakdown_cum)
 
         self._next_id = 1
-        # Clean personal You <-> Omi visual stream
-        self.messages: list[ChatMessage] = []
-        # ONE unified speaker-tagged lived memory stream (ZERO artificial context vs. portal_context firewall!)
-        self.context: list[dict[str, Any]] = []
+        self.messages: list[ChatMessage] = []  # Clean personal You <-> Omi visual stream
+        self.context: list[dict[str, Any]] = []  # ONE unified speaker-tagged lived memory stream
         self.telemetry: list[dict[str, Any]] = []
 
         self.step_count = 0
@@ -177,7 +174,6 @@ class OmiChatRoom:
         self.last_omi_emb = np.zeros(self.physics.latent_dim, dtype=np.float32)
         self.last_omi_z = np.zeros(self.physics.action_latent_dim, dtype=np.float32)
         self.last_cost = MetabolicCost(substrate=self.router.active_name)
-
         self._world_entropies: list[float] = []
 
         self.spacetime.begin_interval(
@@ -247,18 +243,16 @@ class OmiChatRoom:
         return (ref - self._start_mono) + self.time_offset_sec
 
     def peer_silence_elapsed(self, peer_id: str | None = None) -> float:
-        """Exact elapsed silence since peer j last spoke (independent per peer; NEVER reset by Omi or other peers!)."""
+        """Exact elapsed silence since peer j last spoke (independent per peer; never reset by other peers!)."""
         pid = peer_id or self.owner_name
         last_t = self.peer_last_t.get(pid, 0.0)
         return max(0.0, self.now() - last_t)
 
-    def _burn_fuel(self, breakdown: dict[str, float], now_t: float) -> tuple[float, bool]:
+    def _burn_fuel(self, breakdown: dict[str, float], now_t: float, *, merge_last: bool = False) -> tuple[float, bool]:
         """Exact 1:1 physical fuel conservation: dE = -1.0 * (basal + read + think + speak + learn + net).
 
-        ZERO fake I_rel calories! ZERO beta*c battery bug!
         When the fuel tank reaches E = 0, compute halts instantaneously at auto-pause — Omi never
         burns more energy than physically existed in its tank (exact conservation of energy).
-        Returns (c_burned, newly_auto_paused).
         """
         raw: dict[str, float] = {
             k: max(0.0, float(breakdown.get(k, 0.0)))
@@ -267,8 +261,9 @@ class OmiChatRoom:
         c_raw = sum(raw.values())
 
         if self.manual_paused or self.auto_paused:
-            for k in raw:
-                self.cost_breakdown_last[k] = 0.0
+            if not merge_last:
+                for k in raw:
+                    self.cost_breakdown_last[k] = 0.0
             return 0.0, False
 
         scale = 1.0
@@ -287,7 +282,10 @@ class OmiChatRoom:
 
         for k, v in raw.items():
             vb = v * scale
-            self.cost_breakdown_last[k] = round(vb, 5)
+            if merge_last:
+                self.cost_breakdown_last[k] = round(self.cost_breakdown_last.get(k, 0.0) + vb, 5)
+            else:
+                self.cost_breakdown_last[k] = round(vb, 5)
             self.cost_breakdown_cum[k] += vb
 
         if newly_auto_paused:
@@ -307,8 +305,10 @@ class OmiChatRoom:
         with self._lock:
             add = max(0.0, float(amount))
             if add > 0.0:
+                before = self.energy
                 self.energy = float(min(float(self.physics.energy_max), self.energy + add))
-                self.total_energy_granted += add
+                actual_added = self.energy - before
+                self.total_energy_granted += actual_added
                 if self.auto_paused and self.energy > 1e-6:
                     self.auto_paused = False
                     self.pause_reason = ""
@@ -319,7 +319,10 @@ class OmiChatRoom:
                 self.last_metrics["auto_paused"] = bool(self.auto_paused)
                 if self.is_active and self.last_metrics.get("mode") == "auto_paused":
                     self.last_metrics["mode"] = "hold_silence"
-                self.logger.log("grant_energy", {"node_id": self.node_id, "amount": round(add, 4), "energy": round(self.energy, 4)})
+                self.logger.log(
+                    "grant_energy",
+                    {"node_id": self.node_id, "amount": round(actual_added, 4), "energy": round(self.energy, 4)},
+                )
             return self.snapshot()
 
     def set_paused(self, paused: bool) -> dict[str, Any]:
@@ -370,16 +373,7 @@ class OmiChatRoom:
             self.logger.log("reset", {"node_id": self.node_id, "substrate": self.router.active_name})
             return self.snapshot()
 
-    def _pick_substrate_name(self, sub_idx: int) -> str:
-        if not self.auto_route_substrate:
-            return self.router.active_name
-        candidates = ["micro", "hf_instruct"]
-        if self.router.active_name not in candidates:
-            candidates.append(self.router.active_name)
-        return candidates[int(sub_idx) % len(candidates)]
-
     def _append_unified_context(self, sender: str, text: str, t_rel: float) -> None:
-        """Append to ONE unified speaker-tagged lived memory stream (no artificial privacy firewall!)."""
         self.context.append({"sender": sender, "text": text, "t_rel": t_rel})
         if len(self.context) > self.physics.max_context_turns * 2:
             self.context = self.context[-self.physics.max_context_turns * 2 :]
@@ -414,7 +408,6 @@ class OmiChatRoom:
 
     def _run_internal_rehearsal(self, now_t: float, peer_id: str) -> float:
         """Genuine internal mental rehearsal: burns c_think, mints strictly 0.0 external I_rel."""
-        t0 = time.perf_counter()
         self.self_play_steps += 1
         prev_e = self.peer_last_emb.get(peer_id, self.peer_last_emb[self.owner_name])
         with torch.no_grad():
@@ -439,20 +432,17 @@ class OmiChatRoom:
             latent_dim=self.physics.latent_dim,
         )
         self.mind.rehearse_internal(obs_sim, blend=0.22)
-        dt_ms = (time.perf_counter() - t0) * 1000.0
-        return float(self.physics.self_play_cost + self.physics.learn_cost_per_ms * dt_ms)
+        mflops = (2.0 * self._n_params_mind) / 1e6
+        return float(self.physics.self_play_cost + self.physics.learn_cost_per_mflop * mflops)
 
     def _express_outward(
         self,
         action_z: np.ndarray,
-        sub_idx: int,
         action_feat: torch.Tensor,
         *,
         peer_id: str,
     ) -> tuple[str, dict[str, Any], MetabolicCost]:
-        chosen_name = self._pick_substrate_name(sub_idx)
-        sub_gen = self.router.get(chosen_name)
-        # ONE unified lived memory stream — Omi genuinely carries shared understanding onto your Friend Circle!
+        sub_gen = self.router.get()
         use_ctx = self.context[-self.physics.max_context_turns :]
         prev_e = self.peer_last_emb.get(peer_id, self.peer_last_emb[self.owner_name])
         scorer = (
@@ -466,6 +456,7 @@ class OmiChatRoom:
                 action_z,
                 max_new_tokens=self.substrate_cfg.max_new_tokens,
                 scorer_fn=scorer,
+                node_id=self.node_id,
             )
             self.last_omi_emb = omi_emb
             self.last_omi_z = action_z.copy()
@@ -473,11 +464,104 @@ class OmiChatRoom:
             return omi_text, {**gen_meta, "substrate": sub_gen.name, "tier": sub_gen.tier}, gen_cost
         except Exception as exc:
             fallback = self.router.get("micro")
-            omi_text, omi_emb, gen_meta, gen_cost = fallback.generate(use_ctx, action_z)
+            omi_text, omi_emb, gen_meta, gen_cost = fallback.generate(use_ctx, action_z, node_id=self.node_id)
             self.last_omi_emb = omi_emb
             self.last_omi_z = action_z.copy()
             self.router.record_cost(gen_cost)
             return omi_text, {**gen_meta, "substrate": fallback.name, "fallback_reason": str(exc)[:120]}, gen_cost
+
+    def _commit_step(
+        self,
+        *,
+        est: SpaceTimeEstimate,
+        action: MindAction,
+        breakdown: dict[str, float],
+        now_t: float,
+        omi_sub_name: str,
+        omi_cost_obj: MetabolicCost,
+        is_incoming: bool,
+        mu_display: float,
+        sig_display: float,
+        pub_mu_display: float,
+        pub_sig_display: float,
+    ) -> dict[str, Any]:
+        """Single unified step finalizer: exact 6-term fuel burn + exact PPO fuel metering + telemetry."""
+        total_c, newly_paused = self._burn_fuel(breakdown, now_t, merge_last=False)
+        beta_now = float(self.physics.metabolic_beta)
+
+        # Brand-new action a_k receives ONLY its realized metabolic cost -beta * c_total (strictly causal!)
+        n_ppo_steps = len(self.mind.buffer)
+        will_ppo = n_ppo_steps >= self.rl_cfg.online_update_every or newly_paused
+        self.mind.assign_last_reward(-beta_now * total_c, done=newly_paused)
+        if will_ppo and n_ppo_steps >= 2:
+            ppo_epochs = 3
+            self.mind.update_ppo(epochs=ppo_epochs)
+            ppo_mflops = (6.0 * self._n_params_mind * n_ppo_steps * ppo_epochs) / 1e6
+            ppo_raw = self.physics.learn_cost_per_mflop * ppo_mflops
+            if ppo_raw > 0.0:
+                ppo_burned, ppo_paused = self._burn_fuel({"learn": ppo_raw}, self.now(), merge_last=True)
+                total_c += ppo_burned
+                newly_paused = newly_paused or ppo_paused
+
+        # Compute J_net AFTER all real fuel (including PPO plasticity) is accounted for!
+        j_net = est.i_rel - beta_now * total_c
+
+        if is_incoming:
+            self.ema_external_mi = 0.72 * self.ema_external_mi + 0.28 * est.i_rel
+            self.ema_cost = 0.75 * self.ema_cost + 0.25 * total_c
+        else:
+            self.ema_cost = 0.80 * self.ema_cost + 0.20 * total_c
+
+        self.last_mode = "auto_paused" if self.auto_paused else action.mode_name
+        self.last_ci_rev = action.ci_peer_to_omi
+        self.last_sq = est.sq_survival
+        self.step_count += 1
+        self._update_status()
+
+        self.cum_i_rel += est.i_rel
+        self.cum_cost += total_c
+        self.cum_j += j_net
+        self.last_cost = MetabolicCost(
+            substrate=omi_sub_name,
+            latency_ms=omi_cost_obj.latency_ms,
+            tokens_in=omi_cost_obj.tokens_in,
+            tokens_out=omi_cost_obj.tokens_out,
+            flops_m=omi_cost_obj.flops_m,
+            cost_usd=omi_cost_obj.cost_usd,
+            c_scalar=total_c,
+        )
+
+        metrics = {
+            "i_space": round(est.i_space if is_incoming else 0.0, 4),
+            "i_time": round(est.i_time, 4),
+            "i_silence_log_ratio": round(est.i_silence_log_ratio, 4),
+            "i_rel": round(est.i_rel, 4),
+            "c_burn": round(total_c, 4),
+            "j_net": round(j_net, 4),
+            "energy": round(self.energy, 4),
+            "energy_max": round(float(self.physics.energy_max), 4),
+            "beta": round(beta_now, 4),
+            "active": bool(self.is_active),
+            "manual_paused": bool(self.manual_paused),
+            "auto_paused": bool(self.auto_paused),
+            "sq_survival": round(est.sq_survival, 4),
+            "sp_survival": round(est.sp_survival, 4),
+            "mu_tau": round(mu_display, 4),
+            "sigma_tau": round(sig_display, 4),
+            "pub_mu_tau": round(pub_mu_display, 4),
+            "pub_sigma_tau": round(pub_sig_display, 4),
+            "expected_wait_sec": round(min(1e7, math.exp(mu_display)), 2),
+            "express_rate_hz": round(action.express_rate_hz, 5),
+            "ci_omi_to_peer": round(est.ci_omi_to_peer, 4),
+            "ci_peer_to_omi": round(action.ci_peer_to_omi, 4),
+            "mode": self.last_mode,
+            "mode_probs": action.mode_probs,
+            "z_act": [round(float(v), 4) for v in action.z_act.tolist()],
+            "cost_breakdown": dict(self.cost_breakdown_last),
+        }
+        self.last_metrics = metrics
+        self._record_telemetry(self.now(), metrics["mode"], metrics)
+        return metrics
 
     def _process_incoming(
         self,
@@ -496,40 +580,48 @@ class OmiChatRoom:
         clean_sender = (sender or self.owner_name).strip() or self.owner_name
 
         with self._lock:
-            # If manually paused or auto-paused (E == 0), zero compute & zero response!
             if not self.is_active:
                 return None, self.snapshot()
 
             now_t = self.now()
             dt_since_beat = max(0.25, now_t - self.last_beat_t)
             prev_t_peer = self.peer_last_t.get(clean_sender, 0.0)
-            dt_sec = float(dt_override) if dt_override is not None else max(0.25, now_t - prev_t_peer)
-            if dt_override is not None and dt_override > 0:
-                advance = max(0.0, dt_override - max(0.0, now_t - prev_t_peer))
-                self.time_offset_sec += advance
-                now_t = self.now()
-                dt_since_beat = float(dt_override)
+            is_first_live_turn = (dt_override is None) and (self.peer_msg_count.get(clean_sender, 0) == 0)
 
-            # Snapshot unified context prior to appending this incoming turn
+            if dt_override is not None:
+                dt_sec = max(0.25, float(dt_override))
+                if dt_override > 0:
+                    advance = max(0.0, dt_override - max(0.0, now_t - prev_t_peer))
+                    self.time_offset_sec += advance
+                    now_t = self.now()
+                    dt_since_beat = float(dt_override)
+            elif is_first_live_turn:
+                # Turn 1 has no prior inter-message gap yet — use neutral prior cadence so page-load delay never distorts E[dt]!
+                dt_sec = 1.0 / max(1e-4, float(self.physics.world_cadence_rate))
+            else:
+                dt_sec = max(0.25, now_t - prev_t_peer)
+
             recent_ctx = list(self.context[-self.physics.max_context_turns :])
             if is_portal_omi:
                 self._append_unified_context(clean_sender, clean_text, now_t)
                 self.portal_turns += 1
             else:
+                dt_visual = max(0.25, now_t - self.last_event_t) if self.messages else 0.0
                 peer_msg = ChatMessage(
                     id=self._next_id,
                     kind="peer",
                     sender=clean_sender,
                     text=clean_text,
                     t_rel=now_t,
-                    dt_prev=dt_sec,
+                    dt_prev=float(dt_override) if dt_override is not None else dt_visual,
                     substrate=self.router.active_name,
                 )
                 self._next_id += 1
                 self._append_personal_message(peer_msg)
 
-            # Update ONLY this specific peer's arrival clock (never clobbering other peers!)
+            # Update ONLY this peer's clock & count (never clobbering other peers!)
             self.peer_last_t[clean_sender] = now_t
+            self.peer_msg_count[clean_sender] = self.peer_msg_count.get(clean_sender, 0) + 1
             self.last_event_t = now_t
             self.last_beat_t = now_t
 
@@ -541,7 +633,7 @@ class OmiChatRoom:
             prev_peer_emb = self.peer_last_emb.get(
                 clean_sender, np.zeros(self.physics.latent_dim, dtype=np.float32)
             ).copy()
-            use_interval = dt_override is None
+            use_interval = (dt_override is None) and (not is_first_live_turn)
             est: SpaceTimeEstimate = self.spacetime.evaluate_arrival(
                 self.mind.h,
                 self.mind.last_action_feat,
@@ -553,19 +645,20 @@ class OmiChatRoom:
                 use_interval=use_interval,
             )
 
-            # 2. Strictly causal credit to preceding action a_{k-1} + online learning (metered into c_learn!)
-            t_learn0 = time.perf_counter()
+            # 2. Strictly causal credit to preceding action a_{k-1} + online learning (exact FLOPs metered!)
+            distill_mflops = 0.0
             if self.mind.buffer:
                 self.mind.credit_last_step(est.i_rel)
                 prev_j = est.i_rel - self.physics.metabolic_beta * float(self.last_cost.c_scalar)
                 if prev_j > 0.05 and float(np.linalg.norm(self.last_omi_z)) > 1e-3:
-                    for local_name in ("hf_instruct", "micro"):
-                        if local_name in self.router.substrates:
-                            err = self.router.substrates[local_name].distill_step(self.last_omi_z, emb_obs, lr=0.02)
-                            if err > 0.0:
-                                self.distill_updates += 1
-                                self.last_distill_err = err
+                    # Distill ONLY into the active substrate's matching embedding space, isolated per node_id!
+                    err = sub_eval.distill_step(self.last_omi_z, emb_obs, lr=0.02, node_id=self.node_id)
+                    if err > 0.0:
+                        self.distill_updates += 1
+                        self.last_distill_err = err
+                        distill_mflops = 0.05
 
+            st_steps = 5
             self.spacetime.update_on_arrival(
                 self.mind.h,
                 self.mind.last_action_feat,
@@ -573,9 +666,10 @@ class OmiChatRoom:
                 dt_sec,
                 peer_id=clean_sender,
                 prev_emb=prev_peer_emb,
-                steps=5,
+                steps=st_steps,
             )
-            learn_ms = (time.perf_counter() - t_learn0) * 1000.0
+            st_batch = max(1, len(self.spacetime._replay))
+            learn_mflops = (6.0 * self._n_params_st * st_batch * st_steps) / 1e6 + distill_mflops
 
             self._world_entropies.append(float(est.world_entropy_cap))
             if len(self._world_entropies) > 24:
@@ -603,7 +697,6 @@ class OmiChatRoom:
                 null_sem=self.spacetime.peer_sem_mean(clean_sender).cpu().numpy(),
                 is_silence_beat=False,
                 force_mode=force_mode,
-                route_substrate=self.auto_route_substrate,
             )
 
             # 4. Execute chosen action & tally all 6 physical cost terms
@@ -618,7 +711,7 @@ class OmiChatRoom:
 
             if action.mode == MODE_EXPRESS:
                 omi_text, omi_meta, gen_cost = self._express_outward(
-                    action.z_act, action.substrate_idx, action.action_feat, peer_id=clean_sender
+                    action.z_act, action.action_feat, peer_id=clean_sender
                 )
                 reply_text = omi_text
                 c_speak = float(gen_cost.c_scalar)
@@ -648,62 +741,19 @@ class OmiChatRoom:
                 c_think = self._run_internal_rehearsal(now_t, clean_sender)
                 omi_sub_name = "internal_rehearsal"
 
-            # Optional PPO step (also metered into c_learn!)
-            will_ppo = len(self.mind.buffer) >= self.rl_cfg.online_update_every
-            c_learn = self.physics.learn_cost_per_ms * learn_ms
-
             breakdown = {
                 "basal": c_basal,
                 "read": c_read,
                 "think": c_think,
                 "speak": c_speak,
-                "learn": c_learn,
+                "learn": self.physics.learn_cost_per_mflop * learn_mflops,
                 "net": c_net,
             }
-            total_c, newly_paused = self._burn_fuel(breakdown, self.now())
-
-            beta_now = float(self.physics.metabolic_beta)
-            j_net = est.i_rel - beta_now * total_c
-
-            # Brand-new action a_k receives ONLY its immediate metabolic cost -beta * c_total!
-            self.mind.assign_last_reward(-beta_now * total_c, done=newly_paused)
-            if will_ppo or newly_paused:
-                t_ppo0 = time.perf_counter()
-                self.mind.update_ppo(epochs=3)
-                ppo_c = self.physics.learn_cost_per_ms * ((time.perf_counter() - t_ppo0) * 1000.0)
-                if ppo_c > 0.0 and self.is_active:
-                    self.cost_breakdown_last["learn"] = round(self.cost_breakdown_last["learn"] + ppo_c, 5)
-                    self.cost_breakdown_cum["learn"] += ppo_c
-                    self.energy = float(max(0.0, self.energy - ppo_c))
-                    total_c += ppo_c
 
             # Snapshot frozen prequential forecast for this peer's next silence interval
             self.spacetime.begin_interval(
                 self.mind.h, action.action_feat, self.peer_last_emb[clean_sender], peer_id=clean_sender
             )
-
-            self.ema_external_mi = 0.72 * self.ema_external_mi + 0.28 * est.i_rel
-            self.ema_cost = 0.75 * self.ema_cost + 0.25 * total_c
-            self.last_mode = "auto_paused" if self.auto_paused else action.mode_name
-            self.last_ci_rev = action.ci_peer_to_omi
-            self.last_sq = est.sq_survival
-            self.step_count += 1
-            self._update_status()
-
-            self.cum_i_rel += est.i_rel
-            self.cum_cost += total_c
-            self.cum_j += j_net
-            self.last_cost = MetabolicCost(
-                substrate=omi_sub_name,
-                latency_ms=omi_cost_obj.latency_ms,
-                tokens_in=omi_cost_obj.tokens_in,
-                tokens_out=omi_cost_obj.tokens_out,
-                flops_m=omi_cost_obj.flops_m,
-                cost_usd=omi_cost_obj.cost_usd,
-                c_scalar=total_c,
-            )
-
-            # Read primary owner's curve stats for clean dashboard continuity
             owner_ps = self.spacetime._get_peer(self.owner_name)
             with torch.no_grad():
                 _, _, mu_t_post, sig_t_post = self.spacetime.predict_params(
@@ -712,36 +762,19 @@ class OmiChatRoom:
                 mu_post_f = float(mu_t_post.item())
                 sig_post_f = float(sig_t_post.item())
 
-            metrics = {
-                "i_space": round(est.i_space, 4),
-                "i_time": round(est.i_time, 4),
-                "i_silence_log_ratio": round(est.i_silence_log_ratio, 4),
-                "i_rel": round(est.i_rel, 4),
-                "c_burn": round(total_c, 4),
-                "j_net": round(j_net, 4),
-                "energy": round(self.energy, 4),
-                "energy_max": round(float(self.physics.energy_max), 4),
-                "beta": round(beta_now, 4),
-                "active": bool(self.is_active),
-                "manual_paused": bool(self.manual_paused),
-                "auto_paused": bool(self.auto_paused),
-                "sq_survival": round(est.sq_survival, 4),
-                "sp_survival": round(est.sp_survival, 4),
-                "mu_tau": round(mu_post_f, 4),
-                "sigma_tau": round(sig_post_f, 4),
-                "pub_mu_tau": round(owner_ps.pub_mu_t, 4),
-                "pub_sigma_tau": round(owner_ps.pub_sigma_t, 4),
-                "expected_wait_sec": round(min(1e7, math.exp(mu_post_f)), 2),
-                "express_rate_hz": round(action.express_rate_hz, 5),
-                "ci_omi_to_peer": round(est.ci_omi_to_peer, 4),
-                "ci_peer_to_omi": round(action.ci_peer_to_omi, 4),
-                "mode": self.last_mode,
-                "mode_probs": action.mode_probs,
-                "z_act": [round(float(v), 4) for v in action.z_act.tolist()],
-                "cost_breakdown": dict(self.cost_breakdown_last),
-            }
-            self.last_metrics = metrics
-            self._record_telemetry(self.now(), metrics["mode"], metrics)
+            metrics = self._commit_step(
+                est=est,
+                action=action,
+                breakdown=breakdown,
+                now_t=self.now(),
+                omi_sub_name=omi_sub_name,
+                omi_cost_obj=omi_cost_obj,
+                is_incoming=True,
+                mu_display=mu_post_f,
+                sig_display=sig_post_f,
+                pub_mu_display=owner_ps.pub_mu_t,
+                pub_sig_display=owner_ps.pub_sigma_t,
+            )
 
             self.logger.log(
                 "turn",
@@ -791,7 +824,7 @@ class OmiChatRoom:
         force_mode: int | None = None,
         allow_spontaneous_express: bool = True,
     ) -> dict[str, Any]:
-        """Autonomous continuous-time heartbeat: exact point-process hazard, zero-drift silence & honest 6-term fuel burn."""
+        """Autonomous continuous-time heartbeat: exact point-process hazard, zero-drift silence & honest 6-term burn."""
         with self._lock:
             if not self.is_active:
                 return self.snapshot()
@@ -816,14 +849,13 @@ class OmiChatRoom:
                 use_interval=True,
             )
 
-            # 2. Strictly causal credit to preceding action a_{k-1} + right-censored survival MLE (metered!)
+            # 2. Strictly causal credit to preceding action a_{k-1} + right-censored survival MLE
             if self.mind.buffer:
                 self.mind.credit_last_step(est.i_rel)
-            t_l0 = time.perf_counter()
-            self.spacetime.update_on_silence(
+            sil_loss = self.spacetime.update_on_silence(
                 self.mind.h, self.mind.last_action_feat, elapsed_owner, prev_emb=owner_emb, peer_id=owner
             )
-            learn_ms = (time.perf_counter() - t_l0) * 1000.0
+            sil_mflops = (6.0 * self._n_params_st) / 1e6 if sil_loss >= 0.05 else (2.0 * self._n_params_st) / 1e6
 
             c_basal = self.physics.basal_cost_per_sec * dt_beat
             obs = build_obs_vector(
@@ -847,7 +879,6 @@ class OmiChatRoom:
                 is_silence_beat=True,
                 dt_beat=dt_beat,
                 force_mode=force_mode,
-                route_substrate=self.auto_route_substrate,
             )
 
             c_think = 0.0
@@ -856,9 +887,7 @@ class OmiChatRoom:
             omi_cost_obj = MetabolicCost(substrate="idle")
 
             if act.mode == MODE_EXPRESS and allow_spontaneous_express:
-                omi_text, omi_meta, gen_cost = self._express_outward(
-                    act.z_act, act.substrate_idx, act.action_feat, peer_id=owner
-                )
+                omi_text, omi_meta, gen_cost = self._express_outward(act.z_act, act.action_feat, peer_id=owner)
                 c_speak = float(gen_cost.c_scalar)
                 omi_sub_name = gen_cost.substrate
                 omi_cost_obj = gen_cost
@@ -881,95 +910,37 @@ class OmiChatRoom:
                 c_think = self._run_internal_rehearsal(now_t, owner)
                 omi_sub_name = "internal_rehearsal"
 
-            c_learn = self.physics.learn_cost_per_ms * learn_ms
             breakdown = {
                 "basal": c_basal,
                 "read": 0.0,
                 "think": c_think,
                 "speak": c_speak,
-                "learn": c_learn,
+                "learn": self.physics.learn_cost_per_mflop * sil_mflops,
                 "net": 0.0,
             }
-            total_c, newly_paused = self._burn_fuel(breakdown, now_t)
-
-            beta_now = float(self.physics.metabolic_beta)
-            j_net = est.i_rel - beta_now * total_c
-
-            self.mind.assign_last_reward(-beta_now * total_c, done=newly_paused)
-            if len(self.mind.buffer) >= self.rl_cfg.online_update_every or newly_paused:
-                t_ppo0 = time.perf_counter()
-                self.mind.update_ppo(epochs=3)
-                ppo_c = self.physics.learn_cost_per_ms * ((time.perf_counter() - t_ppo0) * 1000.0)
-                if ppo_c > 0.0 and self.is_active:
-                    self.cost_breakdown_last["learn"] = round(self.cost_breakdown_last["learn"] + ppo_c, 5)
-                    self.cost_breakdown_cum["learn"] += ppo_c
-                    self.energy = float(max(0.0, self.energy - ppo_c))
-                    total_c += ppo_c
-
-            self.ema_cost = 0.80 * self.ema_cost + 0.20 * total_c
-            self.last_mode = "auto_paused" if self.auto_paused else act.mode_name
-            self.last_ci_rev = act.ci_peer_to_omi
-            self.last_sq = est.sq_survival
-            self.step_count += 1
-            self._update_status()
-
-            self.cum_i_rel += est.i_rel
-            self.cum_cost += total_c
-            self.cum_j += j_net
-            self.last_cost = MetabolicCost(
-                substrate=omi_sub_name,
-                latency_ms=omi_cost_obj.latency_ms,
-                tokens_in=omi_cost_obj.tokens_in,
-                tokens_out=omi_cost_obj.tokens_out,
-                flops_m=omi_cost_obj.flops_m,
-                cost_usd=omi_cost_obj.cost_usd,
-                c_scalar=total_c,
+            self._commit_step(
+                est=est,
+                action=act,
+                breakdown=breakdown,
+                now_t=now_t,
+                omi_sub_name=omi_sub_name,
+                omi_cost_obj=omi_cost_obj,
+                is_incoming=False,
+                mu_display=est.mu_tau,
+                sig_display=est.sigma_tau,
+                pub_mu_display=est.pub_mu_tau,
+                pub_sig_display=est.pub_sigma_tau,
             )
-
-            metrics = {
-                "i_space": 0.0,
-                "i_time": round(est.i_time, 4),
-                "i_silence_log_ratio": round(est.i_silence_log_ratio, 4),
-                "i_rel": round(est.i_rel, 4),
-                "c_burn": round(total_c, 4),
-                "j_net": round(j_net, 4),
-                "energy": round(self.energy, 4),
-                "energy_max": round(float(self.physics.energy_max), 4),
-                "beta": round(beta_now, 4),
-                "active": bool(self.is_active),
-                "manual_paused": bool(self.manual_paused),
-                "auto_paused": bool(self.auto_paused),
-                "sq_survival": round(est.sq_survival, 4),
-                "sp_survival": round(est.sp_survival, 4),
-                "mu_tau": round(est.mu_tau, 4),
-                "sigma_tau": round(est.sigma_tau, 4),
-                "pub_mu_tau": round(est.pub_mu_tau, 4),
-                "pub_sigma_tau": round(est.pub_sigma_tau, 4),
-                "expected_wait_sec": round(est.expected_wait_sec, 2),
-                "express_rate_hz": round(act.express_rate_hz, 5),
-                "ci_omi_to_peer": round(est.ci_omi_to_peer, 4),
-                "ci_peer_to_omi": round(act.ci_peer_to_omi, 4),
-                "mode": self.last_mode,
-                "mode_probs": act.mode_probs,
-                "z_act": [round(float(v), 4) for v in act.z_act.tolist()],
-                "cost_breakdown": dict(self.cost_breakdown_last),
-            }
-            self.last_metrics = metrics
-            self._record_telemetry(now_t, metrics["mode"], metrics)
             return self.snapshot()
 
     def advance_clock(self, seconds: float) -> dict[str, Any]:
-        """Advance continuous silence clock cleanly (exact telescoping + exact linear basal burn!)."""
+        """Advance continuous silence clock cleanly (exact telescoping + exact linear basal burn)."""
         return self.tick_continuous(dt_beat_override=max(1.0, float(seconds)), allow_spontaneous_express=False)
 
     def set_substrate(self, name: str) -> dict[str, Any]:
         with self._lock:
-            if name == "auto":
-                self.auto_route_substrate = True
-            else:
-                self.auto_route_substrate = False
-                self.router.set_active(name)
-            self.logger.log("substrate_switch", {"active": self.router.active_name, "auto": self.auto_route_substrate})
+            self.router.set_active(name)
+            self.logger.log("substrate_switch", {"active": self.router.active_name})
             return self.snapshot()
 
     def configure_api(
@@ -978,7 +949,6 @@ class OmiChatRoom:
         with self._lock:
             name = self.router.register_api(provider=provider, model_id=model_id, base_url=base_url, api_key=api_key)
             if activate:
-                self.auto_route_substrate = False
                 self.router.set_active(name)
             return self.snapshot()
 
@@ -1051,7 +1021,7 @@ class OmiChatRoom:
 
             return {
                 "app": "Omi Chat",
-                "version": "13.0.0",
+                "version": "13.1.0",
                 "node_id": self.node_id,
                 "owner": self.owner_name,
                 "step": self.step_count,
@@ -1083,7 +1053,7 @@ class OmiChatRoom:
                 },
                 "ppo": dict(self.mind.last_ppo_stats),
                 "physics": self.physics.to_dict(),
-                "substrate_active": "auto" if self.auto_route_substrate else self.router.active_name,
+                "substrate_active": self.router.active_name,
                 "substrate_resolved": self.router.active_name,
                 "substrates": self.router.list_info(),
                 "last_cost": self.last_cost.to_dict(),

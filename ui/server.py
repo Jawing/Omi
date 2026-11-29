@@ -43,7 +43,7 @@ def create_app(
 
     @app.get("/api/health")
     def health() -> Any:
-        return jsonify({"status": "ok", "app": "Omi Chat", "version": "13.0.0"})
+        return jsonify({"status": "ok", "app": "Omi Chat", "version": "13.1.0"})
 
     @app.get("/api/state")
     def get_state() -> Any:

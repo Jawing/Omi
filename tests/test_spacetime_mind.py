@@ -79,8 +79,9 @@ def test_uncorrelated_white_noise_cannot_farm_positive_space_mi() -> None:
 
 
 def test_mind_neutral_birth_causal_credit_and_exact_zero_kl_bptt_ppo() -> None:
-    mind = OmiChatMind(ChatPhysicsConfig(), RLConfig(seed=7), n_substrates=4, seed=7)
+    mind = OmiChatMind(ChatPhysicsConfig(), RLConfig(seed=7), seed=7)
     assert not hasattr(mind, "gate_net")
+    assert not hasattr(mind, "sub_head")
     obs = build_obs_vector(
         np.zeros(32, dtype=np.float32),
         10.0,
@@ -114,7 +115,7 @@ def test_mind_neutral_birth_causal_credit_and_exact_zero_kl_bptt_ppo() -> None:
             last_sq=0.8,
         )
         mind.credit_last_step(0.35 if k % 2 == 0 else 0.1)
-        mind.act(o, force_mode=MODE_EXPRESS if k % 2 == 0 else MODE_SILENCE, route_substrate=(k % 2 == 0))
+        mind.act(o, force_mode=MODE_EXPRESS if k % 2 == 0 else MODE_SILENCE)
         mind.assign_last_reward(-0.05)
 
     stats = mind.update_ppo(epochs=2)

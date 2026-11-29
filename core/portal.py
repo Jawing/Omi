@@ -364,11 +364,6 @@ class OmiPortal:
         self.primary.configure_api(
             provider=provider, model_id=model_id, base_url=base_url, api_key=api_key, activate=activate
         )
-        if activate:
-            with self._lock:
-                for nid, node in self.nodes.items():
-                    if nid != self.primary.node_id:
-                        node.auto_route_substrate = False
         return self.snapshot()
 
     def update_physics(

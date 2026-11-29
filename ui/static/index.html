@@ -571,12 +571,11 @@
     </div>
 
     <div class="topbar-controls">
-      <select id="substrateSelect" class="ctrl-select" title="World Norm Substrate">
+      <select id="substrateSelect" class="ctrl-select" title="World Norm Model">
         <option value="hf_instruct">SmolLM2-135M Instruct</option>
         <option value="hf_base">SmolLM2-135M Base</option>
         <option value="ollama">Ollama Local</option>
         <option value="micro">Micro (Test)</option>
-        <option value="auto">Auto Route</option>
       </select>
       <button id="btnApi" class="btn" type="button" title="Attach OpenAI / Gemini / Anthropic / Ollama World Norm">API</button>
       <button id="btnInspector" class="btn" type="button" title="Glass Box Inspector (I)">≡</button>
@@ -604,12 +603,12 @@
           <span id="badgeStep" class="ins-badge">step 0</span>
         </div>
         <div class="kpi-grid">
-          <div class="kpi"><div class="kpi-lbl">I_space</div><div id="valISpace" class="kpi-val peri">0.000</div></div>
-          <div class="kpi"><div class="kpi-lbl">I_time</div><div id="valITime" class="kpi-val sage">0.000</div></div>
-          <div class="kpi"><div class="kpi-lbl">I_rel</div><div id="valIRel" class="kpi-val peri">0.000</div></div>
-          <div class="kpi"><div class="kpi-lbl">c_total</div><div id="valCost" class="kpi-val rose">0.000</div></div>
-          <div class="kpi"><div class="kpi-lbl">J_net</div><div id="valJNet" class="kpi-val sage">0.000</div></div>
-          <div class="kpi"><div class="kpi-lbl">S_Q(t)</div><div id="valSQ" class="kpi-val gold">1.000</div></div>
+          <div class="kpi" title="I_space — how much better Omi read what you meant than a generic world model"><div class="kpi-lbl">Meaning</div><div id="valISpace" class="kpi-val peri">0.000</div></div>
+          <div class="kpi" title="I_time — how well Omi read your pause or reply rhythm"><div class="kpi-lbl">Timing</div><div id="valITime" class="kpi-val sage">0.000</div></div>
+          <div class="kpi" title="I_rel — total mutual information gained (Meaning + Timing)"><div class="kpi-lbl">Connection</div><div id="valIRel" class="kpi-val peri">0.000</div></div>
+          <div class="kpi" title="c_total — real physical compute fuel burned across all 6 costs this step"><div class="kpi-lbl">Fuel Used</div><div id="valCost" class="kpi-val rose">0.000</div></div>
+          <div class="kpi" title="J_net — net objective = Connection − β × Fuel Used"><div class="kpi-lbl">Net Value</div><div id="valJNet" class="kpi-val sage">0.000</div></div>
+          <div class="kpi" title="S_Q(t) — Omi's probability that you are pausing rather than gone"><div class="kpi-lbl">Connected</div><div id="valSQ" class="kpi-val gold">1.000</div></div>
         </div>
       </div>
 
@@ -627,16 +626,16 @@
           <button id="btnGrantEnergy" class="btn btn-sage" type="button" title="Supply real fuel (wakes auto-paused Omi with memory intact)">+1.0 E</button>
           <button id="btnPause" class="btn" type="button" title="Freeze at 0.000 W without draining remaining fuel">Pause (0 W)</button>
         </div>
-        <div id="costGrid" class="cost-grid">
-          <span>basal <b>0.000</b></span>
-          <span>read <b>0.000</b></span>
-          <span>think <b>0.000</b></span>
-          <span>speak <b>0.000</b></span>
-          <span>learn <b>0.000</b></span>
-          <span>net <b>0.000</b></span>
+        <div id="costGrid" class="cost-grid" title="Exact 6-term cumulative physical compute consumed">
+          <span title="Idle listening & memory keepalive">basal <b>0.000</b></span>
+          <span title="Reading & scoring incoming messages">read <b>0.000</b></span>
+          <span title="Internal rehearsal / thinking">think <b>0.000</b></span>
+          <span title="Generating outward replies">speak <b>0.000</b></span>
+          <span title="Online predictor & policy updates">learn <b>0.000</b></span>
+          <span title="Portal friend-circle relay">net <b>0.000</b></span>
         </div>
         <div class="slider-row">
-          <span style="font-weight:600;color:#4854A8;width:16px;">β</span>
+          <span style="font-weight:600;color:#4854A8;width:16px;" title="Exchange rate β (Pareto slope dI*/dc)">β</span>
           <input id="betaSlider" type="range" min="0.05" max="3.0" step="0.05" value="0.35" />
           <span id="betaVal" style="width:36px;text-align:right;font-family:monospace;">0.35</span>
         </div>
@@ -644,7 +643,7 @@
           Pareto slope <b>dI*/dc</b> — lower: expressive &amp; social · higher: quiet &amp; battery-saving.
         </div>
         <div class="clock-jump-row">
-          <span class="clock-jump-lbl">Silence step</span>
+          <span class="clock-jump-lbl" title="Simulate continuous quiet time passing">Silence step</span>
           <div class="clock-jump-btns">
             <button class="btn btn-xs clock-step" data-sec="60" type="button">+1m</button>
             <button class="btn btn-xs clock-step" data-sec="900" type="button">+15m</button>
@@ -657,13 +656,13 @@
 
       <div class="ins-card">
         <div class="ins-head">
-          <span class="ins-title">Silence Continuity S_Q(t)</span>
-          <span id="badgeWait" class="ins-badge">E[Δt] 40s</span>
+          <span class="ins-title" title="Probability you are still connected across quiet time">Silence Continuity S_Q(t)</span>
+          <span id="badgeWait" class="ins-badge" title="Omi's expected time until your next message">E[Δt] 40s</span>
         </div>
         <canvas id="survivalCanvas" class="chart" width="354" height="112"></canvas>
         <div class="chart-legend">
-          <span style="color:#5463C7;">— S_Q</span>
-          <span style="color:#8D95B5;">-- S_P(cₖ)</span>
+          <span style="color:#5463C7;">— Omi S_Q</span>
+          <span style="color:#8D95B5;">-- World S_P</span>
           <span id="lblMuSig">Q:3.69/2.2 P:3.69/2.2</span>
         </div>
       </div>
@@ -675,38 +674,38 @@
         </div>
         <canvas id="trajCanvas" class="chart" width="354" height="112"></canvas>
         <div class="chart-legend">
-          <span style="color:#5463C7;">— I_rel</span>
-          <span style="color:#3A7D6D;">— J_net</span>
-          <span style="color:#B84A60;">— c_total</span>
+          <span style="color:#5463C7;">— Connection</span>
+          <span style="color:#3A7D6D;">— Net Value</span>
+          <span style="color:#B84A60;">— Fuel</span>
         </div>
       </div>
 
       <div class="ins-card">
         <div class="ins-head">
-          <span class="ins-title">Massey Symmetry &amp; Policy</span>
+          <span class="ins-title" title="Massey directed causal influence between You and Omi">Two-Way Influence</span>
           <span id="badgeMode" class="ins-badge">hold_silence</span>
         </div>
-        <div class="meter-row">
-          <span style="width:94px;">I(Omi → Peer)</span>
+        <div class="meter-row" title="How much Omi's actions shape your replies">
+          <span style="width:94px;">Omi → You</span>
           <div class="meter-track"><div id="barCiFwd" class="meter-fill" style="width:0%"></div></div>
           <span id="valCiFwd" style="width:42px;text-align:right;font-family:monospace;">0.00</span>
         </div>
-        <div class="meter-row">
-          <span style="width:94px;">I(Peer → Omi)</span>
+        <div class="meter-row" title="How much your messages shift Omi's next response">
+          <span style="width:94px;">You → Omi</span>
           <div class="meter-track"><div id="barCiRev" class="meter-fill gold" style="width:0%"></div></div>
           <span id="valCiRev" style="width:42px;text-align:right;font-family:monospace;">0.00</span>
         </div>
         <div style="font-size:11px;color:#6E769A;margin-top:6px;display:flex;justify-content:space-between;font-family:monospace;">
-          <span id="probSil">Sil 84%</span>
-          <span id="probExp">Exp 8%</span>
-          <span id="probSp">Self 8%</span>
+          <span id="probSil">Quiet 84%</span>
+          <span id="probExp">Speak 8%</span>
+          <span id="probSp">Think 8%</span>
         </div>
       </div>
 
       <div class="ins-card">
         <div class="ins-head">
-          <span class="ins-title">Unlabeled Latent z_act ∈ ℝ⁸</span>
-          <span class="ins-badge">steering</span>
+          <span class="ins-title" title="8 continuous steering dials Omi learns on its own">Learned Tone (z_act ∈ ℝ⁸)</span>
+          <span class="ins-badge">8 dials</span>
         </div>
         <div id="zBars" class="z-bars"></div>
       </div>
@@ -1144,9 +1143,9 @@
       $("valCiRev").textContent = cr.toFixed(2);
 
       const mp = m.mode_probs || [0.84, 0.08, 0.08];
-      $("probSil").textContent = `Sil ${Math.round(mp[0] * 100)}%`;
-      $("probExp").textContent = `Exp ${Math.round(mp[1] * 100)}%`;
-      $("probSp").textContent = `Self ${Math.round(mp[2] * 100)}%`;
+      $("probSil").textContent = `Quiet ${Math.round(mp[0] * 100)}%`;
+      $("probExp").textContent = `Speak ${Math.round(mp[1] * 100)}%`;
+      $("probSp").textContent = `Think ${Math.round(mp[2] * 100)}%`;
 
       // Fuel, Pause & 6-term cost breakdown
       const en = Number(snap.energy ?? m.energy ?? 2.0);
@@ -1173,12 +1172,12 @@
 
       const cb = snap.cost_breakdown_cum || {};
       $("costGrid").innerHTML = `
-        <span>basal <b>${Number(cb.basal || 0).toFixed(3)}</b></span>
-        <span>read <b>${Number(cb.read || 0).toFixed(3)}</b></span>
-        <span>think <b>${Number(cb.think || 0).toFixed(3)}</b></span>
-        <span>speak <b>${Number(cb.speak || 0).toFixed(3)}</b></span>
-        <span>learn <b>${Number(cb.learn || 0).toFixed(3)}</b></span>
-        <span>net <b>${Number(cb.net || 0).toFixed(3)}</b></span>
+        <span title="Idle listening &amp; memory keepalive">basal <b>${Number(cb.basal || 0).toFixed(3)}</b></span>
+        <span title="Reading &amp; scoring incoming messages">read <b>${Number(cb.read || 0).toFixed(3)}</b></span>
+        <span title="Internal rehearsal / thinking">think <b>${Number(cb.think || 0).toFixed(3)}</b></span>
+        <span title="Generating outward replies">speak <b>${Number(cb.speak || 0).toFixed(3)}</b></span>
+        <span title="Online predictor &amp; policy updates">learn <b>${Number(cb.learn || 0).toFixed(3)}</b></span>
+        <span title="Portal friend-circle relay">net <b>${Number(cb.net || 0).toFixed(3)}</b></span>
       `;
 
       const betaNow = Number(m.beta ?? snap.physics?.metabolic_beta ?? 0.35);

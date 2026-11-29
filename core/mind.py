@@ -5,15 +5,15 @@ Key Mathematical Properties:
      During continuous silence beats of width dt_beat, mode logits define continuous hazard intensities
          lambda_exp = Lambda_P * exp(l_exp - l_sil),   lambda_sp = Lambda_P * exp(l_sp - l_sil)
      so P(hold_silence over dt_beat) = exp(-(lambda_exp + lambda_sp) * dt_beat).
-  2. Resting-Prior KL Regularization (Replaces Max-Entropy Spam Bias!):
+  2. Resting-Prior KL Regularization (Replaces Max-Entropy Spam Bias):
      Minimizes rest_kl_coef * D_KL(pi || pi_rest), where pi_rest is calm stillness during silence beats
-     and neutral uniform on active peer turns — NEVER pushing Omi away from learned silence!
-  3. True Critic-Baselined Online GAE (No 4-step mean erasure) + Strictly Causal Credit Assignment:
+     and neutral uniform on active peer turns — never pushing Omi away from learned silence.
+  3. True Critic-Baselined Online GAE + Strictly Causal Credit Assignment:
      credit_last_step() attributes realized future I_rel ONLY to the preceding action a_{k-1}.
-  4. Exact Unweighted Joint Counterfactual Reverse KL: I(Peer -> Omi | W) = kl_mode + kl_z (exact 1.0 + 1.0).
+  4. Exact Unweighted Joint Counterfactual Reverse KL: I(Peer -> Omi | W) = kl_mode + kl_z.
   5. Direct Metabolic & Social Portal Interoception:
-     Omi perceives its own energy reserve E(t)/E_max, compute cost, own speech clock, and whether an
-     incoming utterance came from its human peer or another independent Omi on the online Portal.
+     Omi perceives its live normalized fuel E(t)/E_max, compute cost, own speech clock, and whether an
+     incoming utterance came from its human peer or a Friend-Circle Omi on the Portal.
 """
 
 from __future__ import annotations
@@ -43,7 +43,6 @@ class MindAction:
     mode_probs: list[float]
     express_rate_hz: float
     z_act: np.ndarray
-    substrate_idx: int
     logp: float
     value: float
     ci_peer_to_omi: float
@@ -56,10 +55,8 @@ class _RolloutStep:
     h_init: torch.Tensor
     mode: int
     z_act: torch.Tensor
-    sub_idx: int
     is_silence_beat: bool
     dt_beat: float
-    route_substrate: bool
     logp: float
     value: float
     reward: float = 0.0
@@ -113,14 +110,13 @@ def build_obs_vector(
 
 
 class OmiChatMind(nn.Module):
-    """From-0 recurrent relational mind optimizing Space-Time Mutual Information minus Simulated Metabolism."""
+    """From-0 recurrent relational mind optimizing Space-Time Mutual Information minus Real Compute Cost."""
 
     def __init__(
         self,
         physics: ChatPhysicsConfig | None = None,
         rl: RLConfig | None = None,
         *,
-        n_substrates: int = 4,
         seed: int | None = None,
     ) -> None:
         super().__init__()
@@ -129,7 +125,6 @@ class OmiChatMind(nn.Module):
         self.latent_dim = int(self.physics.latent_dim)
         self.action_latent_dim = int(self.physics.action_latent_dim)
         self.hidden_dim = int(self.physics.hidden_dim)
-        self.n_substrates = max(1, int(n_substrates))
         self.obs_dim = self.latent_dim + 2 + 4 + 5  # 43d
         self.action_feat_dim = 3 + self.action_latent_dim  # 11d
 
@@ -148,10 +143,9 @@ class OmiChatMind(nn.Module):
         self.mode_head = nn.Linear(self.hidden_dim, 3)
         self.z_mean_head = nn.Linear(self.hidden_dim, self.action_latent_dim)
         self.z_log_std = nn.Parameter(torch.full((self.action_latent_dim,), -0.65))
-        self.sub_head = nn.Linear(self.hidden_dim, self.n_substrates)
         self.value_head = nn.Linear(self.hidden_dim, 1)
 
-        for head in (self.mode_head, self.z_mean_head, self.sub_head, self.value_head):
+        for head in (self.mode_head, self.z_mean_head, self.value_head):
             nn.init.zeros_(head.weight)
             nn.init.zeros_(head.bias)
 
@@ -177,7 +171,7 @@ class OmiChatMind(nn.Module):
     def reset_state(self) -> None:
         self.h = torch.zeros(self.hidden_dim, dtype=torch.float32)
         self.last_action_feat = torch.zeros(self.action_feat_dim, dtype=torch.float32)
-        self.last_z_act = np.zeros(self.action_latent_dim, dtype=torch.float32)
+        self.last_z_act = np.zeros(self.action_latent_dim, dtype=np.float32)
         self.last_mode_probs = [1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0]
         self.last_express_rate_hz = float(self.physics.world_cadence_rate)
         self.last_ci_peer_to_omi = 0.0
@@ -191,13 +185,12 @@ class OmiChatMind(nn.Module):
             h_next = self.gru(x, h_prev)
         return self.h_norm(h_next)
 
-    def _heads(self, h: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    def _heads(self, h: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         mode_logits = self.mode_head(h)
         z_mean = 1.6 * torch.tanh(self.z_mean_head(h))
         z_std = torch.exp(self.z_log_std.clamp(min=-2.2, max=0.25)).expand_as(z_mean)
-        sub_logits = self.sub_head(h)
         value = self.value_head(h).squeeze(-1)
-        return mode_logits, z_mean, z_std, sub_logits, value
+        return mode_logits, z_mean, z_std, value
 
     def mode_distribution(
         self,
@@ -206,7 +199,7 @@ class OmiChatMind(nn.Module):
         is_silence_beat: bool,
         dt_beat: float,
     ) -> tuple[Categorical, float]:
-        """Convert mode_logits into either discrete event response probs or continuous-time point-process hazard probs."""
+        """Convert mode_logits into discrete event response probs or continuous-time point-process hazard probs."""
         base_rate = float(self.physics.world_cadence_rate)
         d_exp = (mode_logits[MODE_EXPRESS] - mode_logits[MODE_SILENCE]).clamp(min=-8.0, max=4.0)
         d_sp = (mode_logits[MODE_SELF_PLAY] - mode_logits[MODE_SILENCE]).clamp(min=-8.0, max=4.0)
@@ -217,7 +210,6 @@ class OmiChatMind(nn.Module):
         if not is_silence_beat:
             return Categorical(logits=mode_logits), rate_hz
 
-        # Exact continuous-time Poisson point-process survival across dt_beat (100% tick-rate invariant!)
         dt = max(0.1, float(dt_beat))
         lam_tot = (lam_exp + lam_sp).clamp(min=1e-8)
         p_sil = torch.exp(-lam_tot * dt).clamp(min=1e-6, max=1.0 - 2e-6)
@@ -244,7 +236,6 @@ class OmiChatMind(nn.Module):
         dt_beat: float = 3.5,
         deterministic: bool = False,
         force_mode: int | None = None,
-        route_substrate: bool = False,
         record_step: bool = True,
     ) -> MindAction:
         """Observe continuous space-time + energy signal and sample emergent action."""
@@ -252,11 +243,10 @@ class OmiChatMind(nn.Module):
         h_before = self.h.detach().clone()
 
         h_next = self._recurrence(obs, h_before)
-        mode_logits, z_mean, z_std, sub_logits, value = self._heads(h_next)
+        mode_logits, z_mean, z_std, value = self._heads(h_next)
 
         mode_dist, rate_hz = self.mode_distribution(mode_logits, is_silence_beat=is_silence_beat, dt_beat=dt_beat)
         z_dist = Normal(z_mean, z_std)
-        sub_dist = Categorical(logits=sub_logits)
 
         if force_mode is not None:
             mode_t = torch.tensor(int(np.clip(force_mode, 0, 2)), dtype=torch.long)
@@ -266,12 +256,7 @@ class OmiChatMind(nn.Module):
             mode_t = mode_dist.sample()
 
         z_t = z_mean if deterministic else z_dist.sample()
-        sub_t = torch.argmax(sub_logits) if deterministic else sub_dist.sample()
-
-        lp_t = mode_dist.log_prob(mode_t) + z_dist.log_prob(z_t).sum()
-        if route_substrate:
-            lp_t = lp_t + sub_dist.log_prob(sub_t)
-        logp = float(lp_t.item())
+        logp = float((mode_dist.log_prob(mode_t) + z_dist.log_prob(z_t).sum()).item())
 
         # Exact Unweighted Symmetric Massey Reverse Causal Influence I(Peer -> Omi | W) = kl_mode + kl_z
         obs_null = obs.clone()
@@ -283,7 +268,7 @@ class OmiChatMind(nn.Module):
         obs_null[self.latent_dim + 4] = 1.0  # is_silence_beat = 1
         obs_null[self.latent_dim + 5] = 0.0  # is_portal_omi = 0
         h_null = self._recurrence(obs_null, h_before)
-        m_logits_0, z_mean_0, z_std_0, _, _ = self._heads(h_null)
+        m_logits_0, z_mean_0, z_std_0, _ = self._heads(h_null)
         p_act = F.softmax(mode_logits, dim=-1).clamp(min=1e-7)
         p_null = F.softmax(m_logits_0, dim=-1).clamp(min=1e-7)
         kl_mode = float((p_act * (torch.log(p_act) - torch.log(p_null))).sum().item())
@@ -299,7 +284,6 @@ class OmiChatMind(nn.Module):
         ci_rev = float(np.clip(kl_mode + kl_z, 0.0, 4.0))
 
         mode_int = int(mode_t.item())
-        sub_int = int(sub_t.item())
         act_feat = self.encode_action_feat(mode_int, z_t)
 
         self.h = h_next.detach()
@@ -316,10 +300,8 @@ class OmiChatMind(nn.Module):
                     h_init=h_before,
                     mode=mode_int,
                     z_act=z_t.detach().clone(),
-                    sub_idx=sub_int,
                     is_silence_beat=bool(is_silence_beat),
                     dt_beat=float(dt_beat),
-                    route_substrate=bool(route_substrate),
                     logp=logp,
                     value=float(value.item()),
                     reward=0.0,
@@ -333,7 +315,6 @@ class OmiChatMind(nn.Module):
             mode_probs=list(self.last_mode_probs),
             express_rate_hz=rate_hz,
             z_act=self.last_z_act.copy(),
-            substrate_idx=sub_int,
             logp=logp,
             value=float(value.item()),
             ci_peer_to_omi=ci_rev,
@@ -345,7 +326,7 @@ class OmiChatMind(nn.Module):
         obs = torch.as_tensor(imagined_obs_np, dtype=torch.float32).reshape(self.obs_dim)
         h_sim = self._recurrence(obs, self.h)
         self.h = self.h_norm((1.0 - blend) * self.h + blend * h_sim).detach()
-        _, _, _, _, v_sim = self._heads(self.h)
+        _, _, _, v_sim = self._heads(self.h)
         return float(v_sim.item())
 
     def assign_last_reward(self, j_reward: float, *, done: bool = False) -> None:
@@ -370,7 +351,6 @@ class OmiChatMind(nn.Module):
         vals: list[torch.Tensor] = []
         kl_rests: list[torch.Tensor] = []
 
-        # Resting ground-state priors: calm stillness during silence beats, neutral uniform on peer turns
         p_rest_sil = torch.tensor([0.98, 0.01, 0.01], dtype=torch.float32)
         p_rest_evt = torch.tensor([1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0], dtype=torch.float32)
 
@@ -378,33 +358,22 @@ class OmiChatMind(nn.Module):
             if idx > 0 and steps[idx - 1].done:
                 h_curr = st.h_init.detach()
             h_curr = self._recurrence(st.obs, h_curr)
-            m_logits, z_mean, z_std, s_logits, val = self._heads(h_curr)
+            m_logits, z_mean, z_std, val = self._heads(h_curr)
 
             m_dist, _ = self.mode_distribution(
                 m_logits, is_silence_beat=st.is_silence_beat, dt_beat=st.dt_beat
             )
             z_dist = Normal(z_mean, z_std)
-            s_dist = Categorical(logits=s_logits)
-
             lp = m_dist.log_prob(torch.tensor(st.mode, dtype=torch.long)) + z_dist.log_prob(st.z_act).sum()
 
-            # KL(pi || pi_rest): prevents premature collapse without EVER forcing unsolicited silence spam!
             p_m = m_dist.probs.clamp(min=1e-7)
             p_ref = p_rest_sil if st.is_silence_beat else p_rest_evt
             kl_m = (p_m * (torch.log(p_m) - torch.log(p_ref))).sum()
-            # KL(N(z_mean, z_std^2) || N(0, 1))
             kl_z = 0.5 * (z_std.pow(2) + z_mean.pow(2) - 1.0 - 2.0 * torch.log(z_std)).mean()
-            kl_r = kl_m + 0.15 * kl_z
-
-            if st.route_substrate:
-                lp = lp + s_dist.log_prob(torch.tensor(st.sub_idx, dtype=torch.long))
-                p_s = s_dist.probs.clamp(min=1e-7)
-                p_s_ref = torch.full_like(p_s, 1.0 / float(self.n_substrates))
-                kl_r = kl_r + 0.20 * (p_s * (torch.log(p_s) - torch.log(p_s_ref))).sum()
 
             logps.append(lp)
             vals.append(val)
-            kl_rests.append(kl_r)
+            kl_rests.append(kl_m + 0.15 * kl_z)
 
         return torch.stack(logps), torch.stack(vals), torch.stack(kl_rests)
 
@@ -421,7 +390,7 @@ class OmiChatMind(nn.Module):
         dones = [s.done for s in steps]
 
         with torch.no_grad():
-            _, _, _, _, next_v = self._heads(self.h)
+            _, _, _, next_v = self._heads(self.h)
             next_val = 0.0 if dones[-1] else float(next_v.item())
 
         adv = torch.zeros(n, dtype=torch.float32)
@@ -434,7 +403,6 @@ class OmiChatMind(nn.Module):
             adv[t] = last_gae
         returns = adv + old_vals
 
-        # Scale by RMS without subtracting mean -> preserves true negative sign on energy-wasting batches!
         rms = float(torch.sqrt(adv.pow(2).mean()).item())
         adv = (adv / max(0.35, rms)).clamp(min=-3.0, max=3.0)
 
@@ -454,7 +422,6 @@ class OmiChatMind(nn.Module):
             v_loss = F.mse_loss(new_vals, returns)
             rest_kl = kl_rests.mean()
 
-            # Minimize KL toward resting prior (ZERO max-entropy spam bias!)
             loss = p_loss + self.rl.value_coef * v_loss + self.rl.rest_kl_coef * rest_kl
             self.optimizer.zero_grad()
             loss.backward()

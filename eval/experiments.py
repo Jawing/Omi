@@ -362,7 +362,7 @@ def exp_silence_respect_fuel_autopause_and_manual_pause(substrate: str = "micro"
 
     # Part B: Exact linear basal tick-rate invariance (60 x 60s beats === 1 x 3600s clock jump!)
     phy_inv = ChatPhysicsConfig(
-        log_dir=None, metabolic_beta=0.35, basal_cost_per_sec=0.0006, learn_cost_per_ms=0.0, energy_init=4.0, energy_max=6.0
+        log_dir=None, metabolic_beta=0.35, basal_cost_per_sec=0.0006, learn_cost_per_mflop=0.0, energy_init=4.0, energy_max=6.0
     )
     r_many = OmiChatRoom(physics=phy_inv, substrate_cfg=SubstrateConfig(active_substrate=substrate), rl_cfg=RLConfig(seed=seed))
     r_jump = OmiChatRoom(physics=phy_inv, substrate_cfg=SubstrateConfig(active_substrate=substrate), rl_cfg=RLConfig(seed=seed))

@@ -28,7 +28,7 @@ def run_cli_chat(substrate: str = "hf_instruct") -> None:
 
     watcher = threading.Thread(target=_watch_spontaneous, daemon=True)
     watcher.start()
-    print(f"Omi Chat (v13.0.0) · {portal.primary.router.active_name} · live Portal & Friend Circle active")
+    print(f"Omi Chat (v13.1.0) · {portal.primary.router.active_name} · live Portal & Friend Circle active")
     print("Commands: '/portal', '/add <id>', '/grant', '/pause', '/resume', '/reset', '/quit'.\n")
 
     try:
