@@ -1,11 +1,11 @@
-"""Zero-dependency HTTP World Norm Substrate for Ollama, OpenAI-compatible, Gemini & Anthropic APIs.
+"""Zero-dependency HTTP World Norm Proxy Substrate for Ollama, OpenAI-compatible, Gemini & Anthropic APIs (Omi v14.0).
 
-Strict Tier-1 Honesty Rule:
+Strict Honesty Contract:
   - ZERO hidden persona adjectives or character scripts injected into prompts.
-  - ZERO hardcoded English word blacklists: surrogate world_log_prob uses pure online empirical
-    context-conditioned unigram/bigram surprisal so ANY repeated message ("l", "ok", "123")
-    naturally converges to -log P_world -> 0.
-  - Unlabeled z_act maps strictly to physical sampling controls + Best-of-K latent selection.
+  - Because remote closed APIs do not expose internal weights/gradients, this substrate runs as an
+    explicit proxy tier: zero-persona remote generation + empirical context-conditioned token-level
+    P_world / local token-odds Q_omi scoring.
+  - Native weight-level Q_omi = P_world + Delta_psi runs on local open weights (HFOpenSubstrate).
 """
 
 from __future__ import annotations
@@ -14,18 +14,18 @@ import hashlib
 import json
 import math
 import time
-from typing import Any, Callable
+from typing import Any
 import urllib.error
 import urllib.request
 
 import numpy as np
 
-from substrates.base import MetabolicCost, WorldNormSubstrate
+from substrates.base import MetabolicCost, TurnScore, WorldNormSubstrate
 
 
-def hash_semantic_32d(text: str, latent_dim: int = 32) -> np.ndarray:
-    """Deterministic bag-of-word + char-trigram random projection into unit-norm 32d vector (zero external API needed)."""
-    vec = np.zeros(latent_dim, dtype=np.float32)
+def hash_semantic_vec(text: str, dim: int = 64) -> np.ndarray:
+    """Deterministic bag-of-word + bigram + char-trigram projection into unit-norm vector (zero external API)."""
+    vec = np.zeros(int(dim), dtype=np.float32)
     low = (text or "").lower().strip()
     if not low:
         return vec
@@ -38,7 +38,7 @@ def hash_semantic_32d(text: str, latent_dim: int = 32) -> np.ndarray:
         feats.append((f"c:{padded[i:i+3]}", 0.25))
     for feat, wt in feats:
         h = hashlib.blake2b(feat.encode("utf-8"), digest_size=8).digest()
-        idx = int.from_bytes(h[:4], "little") % latent_dim
+        idx = int.from_bytes(h[:4], "little") % int(dim)
         sign = 1.0 if (h[4] & 1) == 0 else -1.0
         vec[idx] += sign * wt
     norm = float(np.linalg.norm(vec))
@@ -47,32 +47,29 @@ def hash_semantic_32d(text: str, latent_dim: int = 32) -> np.ndarray:
     return vec
 
 
-def empirical_world_log_prob(text: str, context: list[dict[str, Any]]) -> float:
-    """Pure context-conditioned empirical World Norm log-probability log P_world(x_k | c_k).
+def empirical_world_token_lps(text: str, context: list[dict[str, Any]]) -> tuple[list[str], list[float]]:
+    """Per-token context-conditioned empirical World Norm log-probabilities log P_world(w_t | c_k, w_<t).
 
-    Zero hardcoded word lists! Combines:
-      1. Exact/near-exact utterance repetition predictor over visible recent context c_k
-         (spamming "l", "l", "l" drives P_world(x_k | c_k) -> 1 => -log P_world -> 0.0!).
-      2. Online Laplace-smoothed unigram + bigram model over visible context tokens + character entropy
-         (short low-complexity tokens have higher world probability; novel structured sentences have higher surprisal).
+    Zero hardcoded word lists! Spamming any repeated utterance ("l", "ok", "123") drives P_world -> 0.995
+    so -log P_world -> 0 automatically.
     """
     norm_txt = " ".join((text or "").lower().strip().split())
     if not norm_txt:
-        return 0.0
+        return [], []
     toks = [w.strip(".,!?;:\"'()[]{}") for w in norm_txt.split() if w.strip(".,!?;:\"'()[]{}")]
     if not toks:
         toks = [norm_txt]
 
     recent = context[-12:] if context else []
-    recent_norm = [" ".join(str(tr.get("text", "")).lower().strip().split()) for tr in recent if str(tr.get("text", "")).strip()]
+    recent_norm = [
+        " ".join(str(tr.get("text", "")).lower().strip().split())
+        for tr in recent
+        if str(tr.get("text", "")).strip()
+    ]
 
-    # 1. Exact utterance repetition check in visible transcript c_k (closes single-token "l" spam completely!)
     exact_repeats = sum(1 for r in recent_norm if r == norm_txt)
     if exact_repeats > 0:
-        # Bayesian Dirichlet-multinomial predictive prob of repeating an already-seen utterance:
-        # 1 repeat -> p ~ 0.67 (-lp ~ 0.40), 2 repeats -> p ~ 0.80 (-lp ~ 0.22), 5+ -> -lp < 0.09
         p_rep = float(exact_repeats) / (float(exact_repeats) + 0.5)
-        # If the last 2+ messages are ALL identical, conditional repeat probability approaches 1.0
         tail_same = 0
         for r in reversed(recent_norm):
             if r == norm_txt:
@@ -81,9 +78,9 @@ def empirical_world_log_prob(text: str, context: list[dict[str, Any]]) -> float:
                 break
         if tail_same >= 2:
             p_rep = max(p_rep, float(tail_same + 1) / (float(tail_same) + 1.15))
-        return float(math.log(min(0.995, max(1e-4, p_rep))))
+        lp_rep = float(math.log(min(0.995, max(1e-4, p_rep))))
+        return toks, [lp_rep for _ in toks]
 
-    # 2. Online context-conditioned unigram + bigram probability (zero hardcoded dictionaries!)
     unigram_counts: dict[str, int] = {}
     bigram_counts: dict[tuple[str, str], int] = {}
     total_ctx_toks = 0
@@ -96,20 +93,21 @@ def empirical_world_log_prob(text: str, context: list[dict[str, Any]]) -> float:
                 bg = (w, rtoks[idx + 1])
                 bigram_counts[bg] = bigram_counts.get(bg, 0) + 1
 
-    # Vocabulary prior mass scales smoothly with message lexical specificity (word length & character diversity)
     n_toks = len(toks)
-    uniq_toks = len(set(toks))
-    uniq_ratio = float(uniq_toks) / float(max(1, n_toks))
+    uniq_ratio = float(len(set(toks))) / float(max(1, n_toks))
     mean_word_len = float(sum(len(w) for w in toks)) / float(max(1, n_toks))
-    # Character-level entropy within the message (repetitive chars like "llllll" have H_char = 0!)
     char_counts: dict[str, int] = {}
     for ch in norm_txt:
         char_counts[ch] = char_counts.get(ch, 0) + 1
     n_ch = float(len(norm_txt))
     char_ent = -sum((c / n_ch) * math.log(c / n_ch) for c in char_counts.values())
 
-    # Prior vocabulary mass per token: short 1-2 char tokens live in a tiny symbol space; rich multi-char words live in a larger space
     prior_vocab = 2.0 + 4.0 * max(0.0, mean_word_len - 1.5) * (0.4 + 0.6 * uniq_ratio)
+    complexity_scale = min(1.0, (char_ent / 1.4) * (0.35 + 0.65 * uniq_ratio))
+    if n_toks == 1 and len(toks[0]) <= 2:
+        complexity_scale *= 0.45
+    scale = max(0.05, complexity_scale)
+
     token_lps: list[float] = []
     for i, w in enumerate(toks):
         c_w = unigram_counts.get(w, 0)
@@ -122,29 +120,28 @@ def empirical_world_log_prob(text: str, context: list[dict[str, Any]]) -> float:
             p_tok = 0.6 * p_bi + 0.4 * p_uni
         else:
             p_tok = p_uni
-        token_lps.append(math.log(max(1e-5, min(0.99, p_tok))))
+        token_lps.append(float(math.log(max(1e-5, min(0.99, p_tok))) * scale))
+    return toks, token_lps
 
-    mean_tok_lp = float(sum(token_lps) / max(1, len(token_lps)))
-    # Combine per-token surprisal with internal structural complexity (utterances with char_ent -> 0 like "lll" have near-zero surprisal)
-    complexity_scale = min(1.0, (char_ent / 1.4) * (0.35 + 0.65 * uniq_ratio))
-    if n_toks == 1 and len(toks[0]) <= 2:
-        complexity_scale *= 0.45
-    return float(mean_tok_lp * max(0.05, complexity_scale))
+
+def empirical_world_log_prob(text: str, context: list[dict[str, Any]]) -> float:
+    """Mean empirical context-conditioned World Norm log-probability log P_world(x_k | c_k)."""
+    _, lps = empirical_world_token_lps(text, context)
+    return float(sum(lps) / len(lps)) if lps else 0.0
 
 
 class HTTPSubstrate(WorldNormSubstrate):
-    """Pluggable black-box HTTP substrate (Ollama / OpenAI / Gemini / Anthropic) with strict Tier-1 Best-of-K selection."""
+    """Pluggable black-box HTTP proxy substrate (Ollama / OpenAI / Gemini / Anthropic), zero persona prompts."""
 
     def __init__(
         self,
         *,
         name: str = "ollama",
-        provider: str = "ollama",  # "ollama" | "openai" | "gemini" | "anthropic"
+        provider: str = "ollama",
         model_id: str = "qwen2.5:3b",
         base_url: str = "http://127.0.0.1:11434",
         api_key: str = "",
-        latent_dim: int = 32,
-        best_of_k: int = 3,
+        hidden_dim: int = 64,
         timeout_sec: float = 25.0,
     ) -> None:
         self.name = name
@@ -153,26 +150,61 @@ class HTTPSubstrate(WorldNormSubstrate):
         self.model_id = model_id
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
-        self.latent_dim = int(latent_dim)
-        self.best_of_k = max(1, int(best_of_k))
+        self._hidden_size = int(hidden_dim)
         self.timeout_sec = float(timeout_sec)
-        self.nominal_cost = 0.28 if self.provider == "ollama" else 0.55
+        self.nominal_cost = 0.25 if self.provider == "ollama" else 0.50
 
-    def encode(self, text: str, context: list[dict[str, Any]] | None = None) -> np.ndarray:
-        _ = context
-        return hash_semantic_32d(text, self.latent_dim)
+        # Proxy local token-odds scorer for empirical I_space when remote provider hides weights/logits
+        from substrates.micro import MicroStatisticalSubstrate
 
-    def world_log_prob(self, text: str, context: list[dict[str, Any]]) -> tuple[float, np.ndarray, MetabolicCost]:
-        """Pure empirical context-conditioned World Norm surprise for black-box APIs (zero hardcoded word lists)."""
-        t0 = time.perf_counter()
-        emb = self.encode(text, context)
-        mean_lp = empirical_world_log_prob(text, context)
-        n_toks = max(1, len((text or "").split()))
-        dt_ms = (time.perf_counter() - t0) * 1000.0
-        # Pure measured token + wall-clock compute cost (zero additive magic offset)
-        c_scalar = 0.0004 * n_toks + 0.001 * (dt_ms / 1000.0)
-        cost = MetabolicCost(substrate=self.name, latency_ms=dt_ms, tokens_in=n_toks, tokens_out=0, c_scalar=max(1e-4, c_scalar))
-        return float(mean_lp), emb, cost
+        self._proxy_scorer = MicroStatisticalSubstrate(name=f"{name}_proxy", hidden_dim=self._hidden_size)
+
+    @property
+    def hidden_size(self) -> int:
+        return self._hidden_size
+
+    def score_turn(
+        self,
+        text: str,
+        context: list[dict[str, Any]],
+        *,
+        dt_peer_sec: float = 40.0,
+        dt_omi_sec: float = 40.0,
+        node_id: str = "default",
+        thought_text: str = "",
+    ) -> TurnScore:
+        ts = self._proxy_scorer.score_turn(
+            text, context, dt_peer_sec=dt_peer_sec, dt_omi_sec=dt_omi_sec, node_id=node_id, thought_text=thought_text
+        )
+        ts.cost.substrate = self.name
+        return ts
+
+    def learn_read_step(
+        self,
+        text: str,
+        context: list[dict[str, Any]],
+        *,
+        dt_peer_sec: float = 40.0,
+        dt_omi_sec: float = 40.0,
+        node_id: str = "default",
+        steps: int = 1,
+    ) -> dict[str, float]:
+        return self._proxy_scorer.learn_read_step(
+            text, context, dt_peer_sec=dt_peer_sec, dt_omi_sec=dt_omi_sec, node_id=node_id, steps=steps
+        )
+
+    def encode_context(
+        self,
+        context: list[dict[str, Any]],
+        *,
+        dt_peer_sec: float = 40.0,
+        dt_omi_sec: float = 40.0,
+        node_id: str = "default",
+        thought_text: str = "",
+    ) -> np.ndarray:
+        return self._proxy_scorer.encode_context(
+            context, dt_peer_sec=dt_peer_sec, dt_omi_sec=dt_omi_sec, node_id=node_id, thought_text=thought_text
+        )
 
     def _post_json(self, url: str, payload: dict[str, Any], headers: dict[str, str]) -> dict[str, Any]:
         req = urllib.request.Request(
@@ -239,7 +271,6 @@ class HTTPSubstrate(WorldNormSubstrate):
             um = data.get("usageMetadata") or {}
             return txt, int(um.get("promptTokenCount", 20)), int(um.get("candidatesTokenCount", max(1, len(txt.split()))))
 
-        # Default: OpenAI-compatible (/v1/chat/completions)
         url = self.base_url or "https://api.openai.com/v1/chat/completions"
         if not url.endswith("/chat/completions"):
             url = url + "/chat/completions"
@@ -263,72 +294,61 @@ class HTTPSubstrate(WorldNormSubstrate):
     def generate(
         self,
         context: list[dict[str, Any]],
-        z_act: np.ndarray,
         *,
+        dt_peer_sec: float = 40.0,
+        dt_omi_sec: float = 40.0,
         max_new_tokens: int = 48,
-        scorer_fn: Callable[[str, np.ndarray], float] | None = None,
         node_id: str = "default",
+        thought_text: str = "",
+        is_reflection: bool = False,
     ) -> tuple[str, np.ndarray, dict[str, Any], MetabolicCost]:
-        _ = node_id
+        _ = (dt_peer_sec, dt_omi_sec, node_id)
         t0 = time.perf_counter()
-        z = np.asarray(z_act, dtype=np.float32).reshape(-1)
-        z0 = float(z[0]) if z.size > 0 else 0.0
-        z1 = float(z[1]) if z.size > 1 else 0.0
-        z2 = float(z[2]) if z.size > 2 else 0.0
-
-        # Strict Tier-1 substrate mapping (ZERO persona prompts!)
-        temp = float(np.clip(0.85 + 0.35 * math.tanh(z0), 0.35, 1.45))
-        top_p = float(np.clip(0.90 + 0.08 * math.tanh(z1), 0.72, 0.99))
-        tok_cap = int(np.clip(round(max_new_tokens * (0.55 + 0.45 * (0.5 + 0.5 * math.tanh(z2)))), 12, max_new_tokens))
-
-        used_ctx = list(context) if context else []
         messages: list[dict[str, str]] = []
-        for turn in used_ctx:
+        for turn in context[-12:]:
             sender = str(turn.get("sender", "You")).strip() or "You"
             role = "assistant" if sender == "omi" else "user"
             txt = str(turn.get("text", "")).strip()
             if not txt:
                 continue
             content = txt if sender in ("omi", "You", "User") else f"[{sender}]: {txt}"
-            messages.append({"role": role, "content": content})
+            if messages and messages[-1]["role"] == role:
+                messages[-1]["content"] += "\n" + content
+            else:
+                messages.append({"role": role, "content": content})
+        if thought_text and not is_reflection:
+            messages.append({"role": "assistant", "content": f"(internal note: {thought_text.strip()})"})
         if not messages:
             messages = [{"role": "user", "content": "..."}]
 
-        k_samples = self.best_of_k if scorer_fn is not None else 1
-        candidates: list[tuple[str, np.ndarray, float]] = []
-        tot_in, tot_out = 0, 0
-        for _ in range(k_samples):
-            txt, ni, no = self._call_once(messages, temp, top_p, tok_cap)
-            tot_in += ni
-            tot_out += no
-            if not txt:
-                txt = "..."
-            emb = self.encode(txt, used_ctx)
-            sc = float(scorer_fn(txt, emb)) if scorer_fn is not None else 0.0
-            candidates.append((txt, emb, sc))
-
-        best_txt, best_emb, best_sc = max(candidates, key=lambda c: c[2])
+        txt, tin, tout = self._call_once(messages, temp=0.80, top_p=0.92, max_tokens=max(8, int(max_new_tokens)))
+        reply = txt.strip() or "I am here."
         dt_ms = (time.perf_counter() - t0) * 1000.0
-        usd = 0.0 if self.provider == "ollama" else (tot_in * 0.15e-6 + tot_out * 0.60e-6)
-        # Pure measured token + latency cost proportional to real compute/API usage (zero flat additive hack)
-        tok_weight = 0.002 if self.provider == "ollama" else 0.0045
-        c_scalar = tok_weight * (tot_in + 3.0 * tot_out) + 0.05 * (dt_ms / 1000.0)
+        cost_usd = 0.0 if self.provider == "ollama" else ((tin * 0.15 + tout * 0.60) / 1e6)
+        c_scalar = 0.002 * (tin + 2.0 * tout) + 0.08 * (dt_ms / 1000.0) + 120.0 * cost_usd
         cost = MetabolicCost(
             substrate=self.name,
             latency_ms=dt_ms,
-            tokens_in=tot_in,
-            tokens_out=tot_out,
-            flops_m=0.0,
-            cost_usd=usd,
-            c_scalar=float(c_scalar),
+            tokens_in=tin,
+            tokens_out=tout,
+            cost_usd=cost_usd,
+            c_scalar=float(max(0.05, c_scalar)),
         )
-        meta = {
-            "mode": "blackbox_tier1_best_of_k",
-            "provider": self.provider,
-            "k_samples": k_samples,
-            "selected_score": round(best_sc, 4),
-            "temperature": round(temp, 3),
-            "top_p": round(top_p, 3),
-            "context_turns": len(used_ctx),
-        }
-        return best_txt, best_emb, meta, cost
+        h_ctx = hash_semantic_vec(reply, self._hidden_size)
+        meta = {"mode": "proxy_http_zero_persona", "provider": self.provider, "model_id": self.model_id}
+        return reply, h_ctx, meta, cost
+
+    def adapter_compatibility(self, node_a: str, node_b: str) -> float:
+        return self._proxy_scorer.adapter_compatibility(node_a, node_b)
+
+    def adapter_stats(self, node_id: str = "default") -> dict[str, float]:
+        return self._proxy_scorer.adapter_stats(node_id)
+
+    def reset_adapter(self, node_id: str = "default") -> None:
+        self._proxy_scorer.reset_adapter(node_id)
+
+    def export_adapter(self, node_id: str = "default") -> dict[str, Any]:
+        return self._proxy_scorer.export_adapter(node_id)
+
+    def load_adapter(self, node_id: str, state: dict[str, Any]) -> None:
+        self._proxy_scorer.load_adapter(node_id, state)

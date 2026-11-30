@@ -1,4 +1,4 @@
-"""Interactive Continuous-Time Terminal Chat client for Omi Chat (Omi 13.0)."""
+"""Interactive Continuous-Time Terminal Chat client for Omi Chat (Omi v14.0)."""
 
 from __future__ import annotations
 
@@ -9,14 +9,24 @@ from config import ChatPhysicsConfig, RLConfig, SubstrateConfig
 from core.portal import OmiPortal
 
 
-def run_cli_chat(substrate: str = "hf_instruct") -> None:
+def run_cli_chat(
+    substrate: str = "hf_instruct",
+    *,
+    hf_model: str | None = None,
+    device: str = "auto",
+    state_path: str | None = None,
+) -> None:
+    sub_cfg = SubstrateConfig(active_substrate=substrate, device=device)
+    if hf_model:
+        sub_cfg.hf_instruct_model = hf_model
     portal = OmiPortal(
-        physics=ChatPhysicsConfig(),
-        substrate_cfg=SubstrateConfig(active_substrate=substrate),
+        physics=ChatPhysicsConfig(state_path=state_path),
+        substrate_cfg=sub_cfg,
         rl_cfg=RLConfig(),
         enable_heartbeat=True,
+        state_path=state_path,
     )
-    seen_ids: set[int] = set()
+    seen_ids: set[int] = {m["id"] for m in portal.snapshot()["messages"]}
     stop_evt = threading.Event()
 
     def _watch_spontaneous() -> None:
@@ -28,8 +38,8 @@ def run_cli_chat(substrate: str = "hf_instruct") -> None:
 
     watcher = threading.Thread(target=_watch_spontaneous, daemon=True)
     watcher.start()
-    print(f"Omi Chat (v13.1.0) · {portal.primary.router.active_name} · live Portal & Friend Circle active")
-    print("Commands: '/portal', '/add <id>', '/grant', '/pause', '/resume', '/reset', '/quit'.\n")
+    print(f"Omi Chat (v14.0.0) · {portal.primary.router.active_name} · unified Q_omi = P_world + Delta_psi active")
+    print("Commands: '/portal', '/add <id>', '/grant', '/pause', '/resume', '/save', '/reset', '/quit'.\n")
 
     try:
         while True:
@@ -45,7 +55,11 @@ def run_cli_chat(substrate: str = "hf_instruct") -> None:
             if raw == "/reset":
                 portal.reset()
                 seen_ids.clear()
-                print("— reset to neutral birth —")
+                print("— reset to neutral birth (Delta_psi = 0) —")
+                continue
+            if raw == "/save":
+                info = portal.save_state()
+                print(f"— saved checkpoint ({info['size_kb']} KB -> {info['path']}) —")
                 continue
             if raw == "/grant":
                 s = portal.grant_energy(1.0)

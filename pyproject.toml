@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "omi-chat"
-version = "11.0.0"
-description = "Omi Chat — From-0 continuous-time conversational RL partner driven by symmetric Space x Time Conditional Mutual Information minus real physical metabolism, wrapping transparent open-weights & pluggable API World Norms."
+version = "14.0.0"
+description = "Omi Chat v14 — Unified token-level Space-Time Free-Energy relational partner (Q_omi = P_world + Delta_psi) with zero-init top-K LoRA, continuous time embeddings, 3-component Log-Normal mixture timing, honest 6-term physical fuel, and disk persistence."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

@@ -1,0 +1,89 @@
+"""Atomic disk persistence for Omi Chat v14 (~200 KB per Omi: LoRA Delta_psi + head phi + memory + fuel ledger).
+
+Guarantees multi-day relationship continuity and honest E = 0 Auto-Pause survival across server restarts.
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Any, TYPE_CHECKING
+
+import torch
+
+if TYPE_CHECKING:
+    from core.portal import OmiPortal
+
+
+CHECKPOINT_FORMAT_VERSION = "14.0.0"
+
+
+def save_portal_checkpoint(portal: "OmiPortal", path: str) -> dict[str, Any]:
+    """Atomically save the entire OmiPortal (all nodes' LoRA adapters, phi heads, memory, fuel & Friend Circle)."""
+    abs_path = os.path.abspath(path)
+    parent = os.path.dirname(abs_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+
+    payload: dict[str, Any] = {
+        "format_version": CHECKPOINT_FORMAT_VERSION,
+        "substrate_active": portal.shared_router.active_name,
+        "friends": {k: sorted(v) for k, v in portal.friends.items()},
+        "exchanges": [e.to_dict() for e in portal.exchanges],
+        "next_ex_id": int(portal._next_ex_id),
+        "portal_tick_count": int(portal._portal_tick_count),
+        "nodes": {},
+    }
+
+    for nid, node in portal.nodes.items():
+        payload["nodes"][nid] = node.export_state()
+
+    tmp_path = f"{abs_path}.tmp.{os.getpid()}"
+    torch.save(payload, tmp_path)
+    os.replace(tmp_path, abs_path)
+    size_kb = os.path.getsize(abs_path) / 1024.0
+    return {"saved": True, "path": abs_path, "size_kb": round(size_kb, 1), "nodes": len(payload["nodes"])}
+
+
+def load_portal_checkpoint(portal: "OmiPortal", path: str) -> dict[str, Any]:
+    """Restore a saved OmiPortal checkpoint atomically into an active OmiPortal instance."""
+    abs_path = os.path.abspath(path)
+    if not os.path.exists(abs_path):
+        return {"loaded": False, "path": abs_path, "reason": "not_found"}
+
+    payload: dict[str, Any] = torch.load(abs_path, map_location="cpu", weights_only=False)
+    if not isinstance(payload, dict) or "nodes" not in payload:
+        return {"loaded": False, "path": abs_path, "reason": "invalid_checkpoint"}
+
+    sub_name = payload.get("substrate_active")
+    if isinstance(sub_name, str) and sub_name in portal.shared_router.substrates:
+        portal.shared_router.set_active(sub_name)
+
+    with portal._lock:
+        for nid, node_state in (payload.get("nodes") or {}).items():
+            if nid in portal.nodes:
+                portal.nodes[nid].load_state(node_state)
+
+        saved_friends = payload.get("friends") or {}
+        for nid in portal.nodes:
+            if nid in saved_friends:
+                portal.friends[nid] = {f for f in saved_friends[nid] if f in portal.nodes and f != nid}
+
+        from core.portal import PortalExchange
+
+        portal.exchanges = []
+        for ex_d in payload.get("exchanges") or []:
+            portal.exchanges.append(
+                PortalExchange(
+                    id=int(ex_d["id"]),
+                    from_omi=str(ex_d["from_omi"]),
+                    to_omi=str(ex_d["to_omi"]),
+                    text=str(ex_d["text"]),
+                    t_rel=float(ex_d["t_rel"]),
+                    i_rel_receiver=float(ex_d["i_rel_receiver"]),
+                    receiver_mode=str(ex_d["receiver_mode"]),
+                )
+            )
+        portal._next_ex_id = int(payload.get("next_ex_id", len(portal.exchanges) + 1))
+        portal._portal_tick_count = int(payload.get("portal_tick_count", 0))
+
+    return {"loaded": True, "path": abs_path, "nodes": len(payload.get("nodes") or {})}

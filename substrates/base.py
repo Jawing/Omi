@@ -1,10 +1,10 @@
-"""Base contract for pluggable World Norm substrates (open-weights white-box & strict Tier-1 black-box APIs)."""
+"""Unified token-level World Norm & plastic Q_omi = P_world + Delta_psi substrate contract (Omi v14.0)."""
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass
-from typing import Any, Callable
+from typing import Any
 
 import numpy as np
 
@@ -25,13 +25,29 @@ class MetabolicCost:
         return {k: (round(v, 5) if isinstance(v, float) else v) for k, v in asdict(self).items()}
 
 
-class WorldNormSubstrate(ABC):
-    """Frozen (or plastic) pretrained World Norm P_world wrapped by Omi's from-0 relational core.
+@dataclass
+class TurnScore:
+    """Strictly prequential token-level evaluation of an incoming peer utterance under Q_omi vs P_world."""
 
-    Strict Zero-Predefinition Rule:
-      - NO hidden personality adjectives or persona system prompts.
-      - Open-weights white-box substrates accept unlabeled residual steering z_act in R^d and return exact token logprobs.
-      - Black-box HTTP substrates map z_act strictly to physical sampling controls + Best-of-K latent selection.
+    world_log_prob: float            # Mean token log P_world(w_t | c_k, w_<t)
+    omi_log_prob: float              # Mean token log Q_omi(w_t | h_k, c_k, w_<t)
+    i_space: float                   # Exact token-level I_space = omi_log_prob - world_log_prob
+    kl_div: float                    # Live functional divergence D_KL(Q_omi || P_world)
+    h_ctx: np.ndarray                # Real contextual final-layer hidden state [hidden_size] (unit-normalized)
+    world_entropy_cap: float         # Natural upper bound -world_log_prob (H_world)
+    n_target_tokens: int             # Number of scored tokens in incoming utterance
+    cost: MetabolicCost
+
+
+class WorldNormSubstrate(ABC):
+    """Pretrained World Norm P_world paired with isolated per-Omi plastic adapters Delta_psi[node_id].
+
+    Strict First-Principles Contract:
+      - ZERO hidden personality adjectives or persona system prompts.
+      - Exact neutral birth: at step 0, Delta_psi === 0 => Q_omi === P_world identically (I_space === 0).
+      - Native open-weights tier (`whitebox`) runs exact token-level top-K LoRA + continuous time embeddings.
+      - Proxy HTTP tier (`blackbox`) runs zero-persona remote generation + empirical token-level scoring.
+      - Fast CI mock tier (`micro`) implements the identical token-level interface for sub-second unit tests.
     """
 
     name: str = "base"
@@ -39,30 +55,110 @@ class WorldNormSubstrate(ABC):
     model_id: str = ""
     nominal_cost: float = 0.10
 
+    @property
     @abstractmethod
-    def encode(self, text: str, context: list[dict[str, Any]] | None = None) -> np.ndarray:
-        """Project text into a normalized latent_dim (32d) semantic vector."""
+    def hidden_size(self) -> int:
+        """Dimensionality d of real contextual hidden state h_ctx returned by this substrate."""
 
     @abstractmethod
-    def world_log_prob(self, text: str, context: list[dict[str, Any]]) -> tuple[float, np.ndarray, MetabolicCost]:
-        """Return (mean_log_prob_per_token, semantic_vec_32d, metabolic_cost) under the generic World Norm P_world."""
+    def score_turn(
+        self,
+        text: str,
+        context: list[dict[str, Any]],
+        *,
+        dt_peer_sec: float = 40.0,
+        dt_omi_sec: float = 40.0,
+        node_id: str = "default",
+        thought_text: str = "",
+    ) -> TurnScore:
+        """Strictly prequential out-of-sample token-level evaluation of `text` BEFORE updating Delta_psi."""
+
+    @abstractmethod
+    def learn_read_step(
+        self,
+        text: str,
+        context: list[dict[str, Any]],
+        *,
+        dt_peer_sec: float = 40.0,
+        dt_omi_sec: float = 40.0,
+        node_id: str = "default",
+        steps: int = 1,
+    ) -> dict[str, float]:
+        """Update per-Omi Delta_psi[node_id] via Variational Free Energy (token NLL + KL + nuclear-norm decay)."""
+
+    def learn_speak_pg_step(
+        self,
+        reply_text: str,
+        context: list[dict[str, Any]],
+        advantage: float,
+        *,
+        dt_peer_sec: float = 40.0,
+        dt_omi_sec: float = 40.0,
+        node_id: str = "default",
+    ) -> dict[str, float]:
+        """Causal clipped token-level policy gradient on Omi's own generated tokens weighted by realized advantage."""
+        _ = (reply_text, context, advantage, dt_peer_sec, dt_omi_sec, node_id)
+        return {"loss": 0.0, "kl": 0.0, "mflops": 0.0}
+
+    def compute_forward_ci(
+        self,
+        text: str,
+        ctx_with_omi: list[dict[str, Any]],
+        ctx_without_omi: list[dict[str, Any]],
+        *,
+        dt_peer_sec: float = 40.0,
+        dt_omi_sec: float = 40.0,
+        node_id: str = "default",
+    ) -> float:
+        """Exact counterfactual token-level Forward Causal Influence I(Omi -> Peer | W)."""
+        _ = (text, ctx_with_omi, ctx_without_omi, dt_peer_sec, dt_omi_sec, node_id)
+        return 0.0
 
     @abstractmethod
     def generate(
         self,
         context: list[dict[str, Any]],
-        z_act: np.ndarray,
         *,
+        dt_peer_sec: float = 40.0,
+        dt_omi_sec: float = 40.0,
         max_new_tokens: int = 48,
-        scorer_fn: Callable[[str, np.ndarray], float] | None = None,
         node_id: str = "default",
+        thought_text: str = "",
+        is_reflection: bool = False,
     ) -> tuple[str, np.ndarray, dict[str, Any], MetabolicCost]:
-        """Express outward given raw context + unlabeled latent z_act. Returns (text, emb_32d, meta, metabolic_cost)."""
+        """Generate outward speech (or ephemeral private reflection) directly from adapted Q_omi[node_id]."""
 
-    def distill_step(self, z_act: np.ndarray, target_emb: np.ndarray, lr: float = 0.02, *, node_id: str = "default") -> float:
-        """Optional plastic fast-weights update isolated per Omi node_id (available on white-box open-weights substrates)."""
-        _ = (z_act, target_emb, lr, node_id)
-        return 0.0
+    def encode_context(
+        self,
+        context: list[dict[str, Any]],
+        *,
+        dt_peer_sec: float = 40.0,
+        dt_omi_sec: float = 40.0,
+        node_id: str = "default",
+        thought_text: str = "",
+    ) -> np.ndarray:
+        """Refresh contextual hidden state h_ctx after consolidation or reflection without mutating weights."""
+        _ = (context, dt_peer_sec, dt_omi_sec, node_id, thought_text)
+        return np.zeros(self.hidden_size, dtype=np.float32)
+
+    def adapter_compatibility(self, node_a: str, node_b: str) -> float:
+        """Empirical mutual-information compatibility in [0, 1] from learned adapter alignment."""
+        _ = (node_a, node_b)
+        return 0.5
+
+    def adapter_stats(self, node_id: str = "default") -> dict[str, float]:
+        _ = node_id
+        return {"delta_norm": 0.0, "kl_last": 0.0, "kl_gamma": 0.0, "updates": 0.0, "n_params": 0.0}
+
+    def reset_adapter(self, node_id: str = "default") -> None:
+        _ = node_id
+
+    def export_adapter(self, node_id: str = "default") -> dict[str, Any]:
+        _ = node_id
+        return {}
+
+    def load_adapter(self, node_id: str, state: dict[str, Any]) -> None:
+        _ = (node_id, state)
 
     def info(self) -> dict[str, Any]:
         return {
@@ -70,4 +166,5 @@ class WorldNormSubstrate(ABC):
             "tier": self.tier,
             "model_id": self.model_id,
             "nominal_cost": round(float(self.nominal_cost), 4),
+            "hidden_size": int(self.hidden_size),
         }

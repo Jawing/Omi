@@ -1,4 +1,4 @@
-"""Multi-Model World Norm Metabolic Router: manages open-weights local models & pluggable HTTP APIs under real measured cost."""
+"""Multi-Model World Norm Router managing native open-weight Q_omi = P_world + Delta_psi & proxy HTTP APIs (Omi v14.0)."""
 
 from __future__ import annotations
 
@@ -12,26 +12,29 @@ from substrates.micro import MicroStatisticalSubstrate
 
 
 class SubstrateRouter:
-    """Routes across all configured World Norm substrates, tracking empirical metabolic cost & distilling into compact local open weights."""
+    """Routes across configured World Norm substrates while sharing ONE frozen base model in RAM/VRAM across Omis."""
 
-    def __init__(self, cfg: SubstrateConfig | None = None, *, latent_dim: int = 32, action_latent_dim: int = 8) -> None:
+    def __init__(self, cfg: SubstrateConfig | None = None) -> None:
         self.cfg = cfg or SubstrateConfig()
-        self.latent_dim = int(latent_dim)
-        self.action_latent_dim = int(action_latent_dim)
         self.substrates: dict[str, WorldNormSubstrate] = {}
         self.ema_cost: dict[str, float] = {}
         self.call_counts: dict[str, int] = {}
 
-        # Always register lightweight local micro substrate + transparent HuggingFace open-weights (lazy loaded!)
-        self.register(MicroStatisticalSubstrate(name="micro", latent_dim=self.latent_dim))
+        # Fast CI/test token mock + transparent HuggingFace open-weights (lazy loaded!) + local Ollama proxy
+        self.register(MicroStatisticalSubstrate(name="micro"))
         self.register(
             HFOpenSubstrate(
                 model_id=self.cfg.hf_instruct_model,
                 name="hf_instruct",
                 is_base_model=False,
-                latent_dim=self.latent_dim,
-                action_latent_dim=self.action_latent_dim,
-                steering_scale=self.cfg.steering_scale,
+                device=self.cfg.device,
+                lora_rank=self.cfg.lora_rank,
+                lora_top_k_layers=self.cfg.lora_top_k_layers,
+                lora_alpha=self.cfg.lora_alpha,
+                lora_lr=self.cfg.lora_lr,
+                lora_weight_decay=self.cfg.lora_weight_decay,
+                kl_target=self.cfg.kl_target,
+                kl_init_gamma=self.cfg.kl_init_gamma,
             )
         )
         self.register(
@@ -39,9 +42,14 @@ class SubstrateRouter:
                 model_id=self.cfg.hf_base_model,
                 name="hf_base",
                 is_base_model=True,
-                latent_dim=self.latent_dim,
-                action_latent_dim=self.action_latent_dim,
-                steering_scale=self.cfg.steering_scale,
+                device=self.cfg.device,
+                lora_rank=self.cfg.lora_rank,
+                lora_top_k_layers=self.cfg.lora_top_k_layers,
+                lora_alpha=self.cfg.lora_alpha,
+                lora_lr=self.cfg.lora_lr,
+                lora_weight_decay=self.cfg.lora_weight_decay,
+                kl_target=self.cfg.kl_target,
+                kl_init_gamma=self.cfg.kl_init_gamma,
             )
         )
         self.register(
@@ -50,8 +58,6 @@ class SubstrateRouter:
                 provider="ollama",
                 model_id=self.cfg.ollama_model,
                 base_url=self.cfg.ollama_url,
-                latent_dim=self.latent_dim,
-                best_of_k=self.cfg.best_of_k,
             )
         )
         if self.cfg.api_key or self.cfg.api_url:
@@ -79,8 +85,6 @@ class SubstrateRouter:
                 model_id=model_id,
                 base_url=base_url,
                 api_key=api_key,
-                latent_dim=self.latent_dim,
-                best_of_k=self.cfg.best_of_k,
             )
         )
         self.cfg.api_provider = prov

@@ -1,8 +1,8 @@
-"""Pluggable World Norm substrates: transparent white-box HuggingFace open-weights, zero-dep HTTP APIs, micro fallback & metabolic router."""
+"""Pluggable World Norm substrates: native open-weights Q_omi = P_world + Delta_psi, zero-dep HTTP proxies & CI mock."""
 
-from substrates.base import MetabolicCost, WorldNormSubstrate
-from substrates.hf_open import HFOpenSubstrate
-from substrates.http_api import HTTPSubstrate, hash_semantic_32d
+from substrates.base import MetabolicCost, TurnScore, WorldNormSubstrate
+from substrates.hf_open import HFOpenSubstrate, OmiLoRAAdapter
+from substrates.http_api import HTTPSubstrate, empirical_world_log_prob, empirical_world_token_lps, hash_semantic_vec
 from substrates.micro import MicroStatisticalSubstrate
 from substrates.router import SubstrateRouter
 
@@ -11,7 +11,11 @@ __all__ = [
     "HTTPSubstrate",
     "MetabolicCost",
     "MicroStatisticalSubstrate",
+    "OmiLoRAAdapter",
     "SubstrateRouter",
+    "TurnScore",
     "WorldNormSubstrate",
-    "hash_semantic_32d",
+    "empirical_world_log_prob",
+    "empirical_world_token_lps",
+    "hash_semantic_vec",
 ]
