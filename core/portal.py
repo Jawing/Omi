@@ -1,11 +1,4 @@
-"""Live Social Network Portal of Independent Omis with Human-Controlled Friend Circle & Persistence (Omi v14.0).
-
-Human Sovereignty + Exact sum_{j in N(i)} I(A_j ; B_i | W):
-  - All independent Omis share ONE frozen World Model in RAM/VRAM while owning isolated ~181 KB LoRA + e_time
-    adapters Delta_psi[node_id] and ~15 KB Temporal+Mode heads phi[node_id].
-  - Compatibility discovery uses exact learned adapter cosine alignment (<Delta W_a, Delta W_b>_F) + cadence similarity.
-  - Supports atomic disk save/load across restarts (preserving E = 0 Auto-Pause and multi-day lived relationships).
-"""
+"""Multi-agent peer network sharing one frozen base model with isolated per-agent adapters and checkpoints."""
 
 from __future__ import annotations
 
@@ -26,7 +19,7 @@ from substrates.router import SubstrateRouter
 
 @dataclass
 class PortalExchange:
-    """Single outward utterance exchanged between two connected Friend-Circle Omis on the Portal."""
+    """Single message exchanged between two connected peer agents."""
 
     id: int
     from_omi: str
@@ -50,7 +43,7 @@ class PortalExchange:
 
 
 class OmiPortal:
-    """Shared online Portal with human-controlled Friend Circle, adapter-alignment discovery, honest fuel & disk persistence."""
+    """Peer network of independent agents with user-controlled connections, compatibility scoring, and persistence."""
 
     def __init__(
         self,
@@ -59,9 +52,9 @@ class OmiPortal:
         rl_cfg: RLConfig | None = None,
         *,
         peer_nodes: tuple[tuple[str, str, bool], ...] = (
-            ("Omi-Nova", "Nova", True),    # In your Friend Circle from start
-            ("Omi-Sol", "Sol", False),     # Discoverable peer (human chooses whether to add!)
-            ("Omi-Kai", "Kai", False),     # Discoverable peer (human chooses whether to add!)
+            ("peer-1", "Peer 1", True),
+            ("peer-2", "Peer 2", False),
+            ("peer-3", "Peer 3", False),
         ),
         enable_heartbeat: bool = False,
         state_path: str | None = None,
@@ -74,7 +67,7 @@ class OmiPortal:
         self.state_path: str | None = state_path or self.base_physics.state_path
         self.last_saved_info: dict[str, Any] = {}
 
-        # Share ONE SubstrateRouter (single frozen base model in RAM/VRAM) with isolated per-node Delta_psi!
+        # Share one frozen base model in RAM/VRAM with isolated per-node Delta_psi adapters
         self.shared_router = SubstrateRouter(self.base_substrate_cfg)
 
         self._stop_evt = threading.Event()
@@ -98,7 +91,7 @@ class OmiPortal:
             physics=self.base_physics,
             substrate_cfg=self.base_substrate_cfg,
             rl_cfg=self.base_rl_cfg,
-            node_id="Omi-You",
+            node_id="local",
             owner_name="You",
             router=self.shared_router,
             enable_heartbeat=False,
@@ -178,7 +171,7 @@ class OmiPortal:
                 self.friends[node_id].add(self.primary.node_id)
             return node
 
-    def add_friend(self, peer_node_id: str, *, node_id: str = "Omi-You") -> dict[str, Any]:
+    def add_friend(self, peer_node_id: str, *, node_id: str = "local") -> dict[str, Any]:
         with self._lock:
             if node_id in self.nodes and peer_node_id in self.nodes and peer_node_id != node_id:
                 self.friends.setdefault(node_id, set()).add(peer_node_id)
@@ -186,7 +179,7 @@ class OmiPortal:
             self._maybe_autosave()
             return self.snapshot()
 
-    def remove_friend(self, peer_node_id: str, *, node_id: str = "Omi-You") -> dict[str, Any]:
+    def remove_friend(self, peer_node_id: str, *, node_id: str = "local") -> dict[str, Any]:
         with self._lock:
             self.friends.get(node_id, set()).discard(peer_node_id)
             self.friends.get(peer_node_id, set()).discard(node_id)
@@ -295,7 +288,7 @@ class OmiPortal:
         self,
         text: str,
         *,
-        node_id: str = "Omi-You",
+        node_id: str = "local",
         dt_override: float | None = None,
         force_mode: int | None = None,
     ) -> dict[str, Any]:
@@ -305,14 +298,14 @@ class OmiPortal:
         self._maybe_autosave()
         return self.snapshot()
 
-    def grant_energy(self, amount: float = 1.0, *, node_id: str = "Omi-You") -> dict[str, Any]:
+    def grant_energy(self, amount: float = 1.0, *, node_id: str = "local") -> dict[str, Any]:
         with self._lock:
             node = self.nodes.get(node_id, self.primary)
         node.grant_energy(amount)
         self._maybe_autosave()
         return self.snapshot()
 
-    def set_paused(self, paused: bool, *, node_id: str = "Omi-You") -> dict[str, Any]:
+    def set_paused(self, paused: bool, *, node_id: str = "local") -> dict[str, Any]:
         with self._lock:
             node = self.nodes.get(node_id, self.primary)
         node.set_paused(paused)

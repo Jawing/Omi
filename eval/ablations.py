@@ -1,10 +1,10 @@
-"""Controlled Thesis Ablation Matrix & Pareto beta Frontier Sweep for Omi Chat v14.
+"""Controlled adaptation ablations and Pareto beta frontier sweep.
 
-Directly tests each pillar of our Free-Energy equation on real open weights (SmolLM2-135M-Instruct / Qwen2.5):
-  1. Full v14 (Q_omi = P_world + Delta_psi with Variational Bayes KL + nuclear-norm prior)
-  2. Frozen World Model baseline (Delta_psi === 0 -> I_space === 0)
-  3. Unconstrained MLE LoRA (kl_gamma = 0, weight_decay = 0 -> measures intruder-dimension forgetting vs. Variational Bayes cure)
-  4. Pareto beta sweep (beta in {0.10, 0.35, 1.50} -> realized fuel burn, active rate & net J)
+Compares:
+  1. Regularized online adapter (token NLL + adaptive symmetric KL + AdamW weight decay)
+  2. Frozen base model baseline (Delta_psi = 0)
+  3. Unconstrained online LoRA (kl_gamma = 0, weight_decay = 0)
+  4. Pareto beta sweep across {0.10, 0.35, 1.50}
 """
 
 from __future__ import annotations
@@ -28,12 +28,12 @@ def run_ablations(
     device: str = "auto",
 ) -> dict[str, Any]:
     domain_turns = [
-        "We tuned the solar trimaran autopilot telemetry for steady Pacific swells.",
-        "Pacific swell intervals shape how our solar trimaran autopilot conserves battery.",
-        "Calm telemetry logs show the solar trimaran autopilot holding course overnight.",
-        "Every Pacific crossing depends on quiet solar trimaran autopilot discipline.",
+        "We tuned the alpine weather station telemetry for steady winter gusts.",
+        "Winter barometric pressure intervals shape how our alpine weather station conserves power.",
+        "Overnight telemetry logs show the alpine weather station holding calibration steadily.",
+        "Every mountain forecast depends on reliable alpine weather station instrumentation.",
     ]
-    probe_personal = "Our solar trimaran autopilot telemetry logs calm Pacific swell intervals."
+    probe_personal = "Our alpine weather station telemetry logs winter barometric pressure intervals."
     probe_general = "The bakery on the corner sells warm sourdough loaves every Friday morning."
 
     def _eval_adaptation(label: str, *, freeze: bool = False, kl_gamma: float = 0.25, weight_decay: float = 1e-2) -> dict[str, Any]:
@@ -52,7 +52,6 @@ def run_ablations(
             substrate_cfg=sub_cfg,
             rl_cfg=RLConfig(seed=seed),
         )
-        # Stress-test continual adaptation across 3 repeated passes (12 updates) to expose unconstrained MLE forgetting
         for _epoch in range(3):
             for t in domain_turns:
                 if freeze:
@@ -74,9 +73,9 @@ def run_ablations(
         }
 
     adaptation_ablation = [
-        _eval_adaptation("full_v14_variational_bayes", freeze=False, kl_gamma=0.35, weight_decay=2e-2),
-        _eval_adaptation("frozen_world_model_only", freeze=True, kl_gamma=0.35, weight_decay=2e-2),
-        _eval_adaptation("unconstrained_mle_no_kl_no_wd", freeze=False, kl_gamma=0.0, weight_decay=0.0),
+        _eval_adaptation("regularized_kl_weight_decay", freeze=False, kl_gamma=0.35, weight_decay=2e-2),
+        _eval_adaptation("frozen_base_model", freeze=True, kl_gamma=0.35, weight_decay=2e-2),
+        _eval_adaptation("unconstrained_mle", freeze=False, kl_gamma=0.0, weight_decay=0.0),
     ]
 
     # Pareto beta frontier sweep (interactive + silence ticks under varying Pareto exchange rate beta)

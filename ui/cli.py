@@ -1,4 +1,4 @@
-"""Interactive Continuous-Time Terminal Chat client for Omi Chat (Omi v14.0)."""
+"""Interactive terminal chat client for Omi Chat."""
 
 from __future__ import annotations
 
@@ -38,15 +38,18 @@ def run_cli_chat(
 
     watcher = threading.Thread(target=_watch_spontaneous, daemon=True)
     watcher.start()
-    print(f"Omi Chat (v14.0.0) · {portal.primary.router.active_name} · unified Q_omi = P_world + Delta_psi active")
-    print("Commands: '/portal', '/add <id>', '/grant', '/pause', '/resume', '/save', '/reset', '/quit'.\n")
+    sub = portal.primary.router.get()
+    model_id = getattr(sub, "model_id", sub.name)
+    dev = getattr(sub, "device", "cpu")
+    print(f"Omi Chat · {sub.name} ({model_id} on {dev})")
+    print("Commands: '/peers', '/add <id>', '/grant', '/pause', '/resume', '/save', '/reset', '/quit'.\n")
 
     try:
         while True:
             try:
                 raw = input("You > ").strip()
             except (EOFError, KeyboardInterrupt):
-                print("\nLeaving space quietly.")
+                print("\nExiting.")
                 break
             if not raw:
                 continue
@@ -55,7 +58,7 @@ def run_cli_chat(
             if raw == "/reset":
                 portal.reset()
                 seen_ids.clear()
-                print("— reset to neutral birth (Delta_psi = 0) —")
+                print("— reset to birth state —")
                 continue
             if raw == "/save":
                 info = portal.save_state()
@@ -67,7 +70,7 @@ def run_cli_chat(
                 continue
             if raw == "/pause":
                 portal.set_paused(True)
-                print("— paused (0.000 W) —")
+                print("— paused (0 W) —")
                 continue
             if raw == "/resume":
                 portal.set_paused(False)
@@ -76,12 +79,12 @@ def run_cli_chat(
             if raw.startswith("/add "):
                 pid = raw[5:].strip()
                 portal.add_friend(pid)
-                print(f"— added {pid} to Friend Circle —")
+                print(f"— connected peer {pid} —")
                 continue
-            if raw == "/portal":
+            if raw in ("/peers", "/portal"):
                 p = portal.snapshot()["portal"]
                 for n in p["nodes"]:
-                    tag = "you" if n["is_self"] else ("friend" if n["is_friend"] else f"compat {int(n['compatibility']*100)}%")
+                    tag = "local" if n["is_self"] else ("connected" if n["is_friend"] else f"match {int(n['compatibility']*100)}%")
                     print(f"  {n['node_id']} ({n['owner']} · {tag}) · E={n['energy']:.2f}/{n['energy_max']:.1f} · {n['status']}")
                 continue
 

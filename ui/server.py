@@ -1,11 +1,4 @@
-"""Flask Glass-Box API & Autonomous Continuous-Time Omi Chat Studio Server (Omi v14.0).
-
-Backed by a live OmiPortal with:
-  - Unified Q_omi = P_world + Delta_psi (per-Omi zero-init top-K LoRA + continuous time embedding e_time).
-  - 3-Component Log-Normal Mixture timing & 4 universal physical modes (silence, express, consolidate, reflect).
-  - Honest 6-term physical fuel conservation (E=0 Auto-Pause + /api/grant_energy + /api/pause).
-  - Atomic disk persistence via /api/save and --state-path auto-save/auto-load.
-"""
+"""Flask web server and JSON API for Omi Chat."""
 
 from __future__ import annotations
 
@@ -50,7 +43,16 @@ def create_app(
 
     @app.get("/api/health")
     def health() -> Any:
-        return jsonify({"status": "ok", "app": "Omi Chat", "version": "14.0.0"})
+        sub = active_portal.primary.router.get()
+        return jsonify(
+            {
+                "status": "ok",
+                "app": "Omi Chat",
+                "substrate": sub.name,
+                "model_id": str(getattr(sub, "model_id", sub.name)),
+                "device": str(getattr(sub, "device", "cpu")),
+            }
+        )
 
     @app.get("/api/state")
     def get_state() -> Any:
@@ -62,13 +64,13 @@ def create_app(
         text = str(body.get("text", "")).strip()
         if not text:
             return jsonify({"error": "Message text is required"}), 400
-        return jsonify(active_portal.send_user_message(text, node_id="Omi-You"))
+        return jsonify(active_portal.send_user_message(text, node_id=active_portal.primary.node_id))
 
     @app.post("/api/grant_energy")
     def post_grant_energy() -> Any:
         body = request.get_json(silent=True) or {}
         amount = float(body.get("amount", 1.0))
-        node_id = str(body.get("node_id", "Omi-You"))
+        node_id = str(body.get("node_id", active_portal.primary.node_id))
         if amount <= 0.0 or amount > 20.0:
             return jsonify({"error": "amount must be in (0, 20]"}), 400
         return jsonify(active_portal.grant_energy(amount, node_id=node_id))
@@ -77,7 +79,7 @@ def create_app(
     def post_pause() -> Any:
         body = request.get_json(silent=True) or {}
         paused = bool(body.get("paused", True))
-        node_id = str(body.get("node_id", "Omi-You"))
+        node_id = str(body.get("node_id", active_portal.primary.node_id))
         return jsonify(active_portal.set_paused(paused, node_id=node_id))
 
     @app.post("/api/friends")
@@ -85,7 +87,7 @@ def create_app(
         body = request.get_json(silent=True) or {}
         peer_id = str(body.get("node_id", "")).strip()
         action = str(body.get("action", "add")).strip().lower()
-        if not peer_id or peer_id not in active_portal.nodes or peer_id == "Omi-You":
+        if not peer_id or peer_id not in active_portal.nodes or peer_id == active_portal.primary.node_id:
             return jsonify({"error": "Valid peer node_id is required"}), 400
         if action == "remove":
             return jsonify(active_portal.remove_friend(peer_id))

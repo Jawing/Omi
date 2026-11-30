@@ -1,20 +1,8 @@
-"""Continuous-Time 3-Component Log-Normal Mixture Residual Model over Real LLM Context State (Omi v14.0).
+"""Continuous-time 3-component Log-Normal mixture timing model over model hidden states.
 
-Implements the exact prequential continuous-time relational timing log-likelihood ratio independently
-for EVERY peer j in the agent's social neighborhood N(i):
-
-    q_omi(dt_j | h_ctx, a_k, c_j) = sum_{m=1}^M pi_m * LogNormal(dt_j; mu_m, sigma_m)
-
-where M = 3 mixture components enable multimodal human cadence ("active ~15s vs. evening ~6h vs. 3d break")
-while preserving EVERY mathematical invariant:
-  1. Exact Birth Neutrality (Delta === 0): At Step 0, all M components equal (mu_P, sigma_P) identically =>
-     I_time === 0, Delta I_silence === 0, S_Q(t) === S_P(t) to machine precision (< 1e-6).
-  2. Symmetry-Breaking Hidden Branches: Each component m has its own random hidden projection feeding a
-     strictly zero-initialized output head, so Step-1 gradients separate the components organically without
-     handcrafted timescale offsets.
-  3. Exact Underflow-Free Mill's-Ratio Log-Survival & Zero-Drift Prequential Telescoping:
-     sum_beats Delta I_silence + I_time_arrival === I_time_full to machine precision even under mid-gap updates.
-  4. Exact Per-Peer sum_j Isolation: Portal pings from friends NEVER corrupt or reset You's cadence/timer.
+Models per-peer inter-arrival times as a zero-initialized residual over each peer's empirical baseline:
+  q(dt | h_ctx, mode) = sum_m pi_m * LogNormal(dt; mu_m, sigma_m).
+Supports underflow-safe Mill's-ratio survival, prequential interval telescoping, and per-peer isolation.
 """
 
 from __future__ import annotations
@@ -578,8 +566,9 @@ class ContinuousTimeModel(nn.Module):
         peer_id: str | None = None,
         steps: int = 5,
         update_world_norm: bool = True,
+        update_residual: bool = True,
     ) -> float:
-        """Exact mixture Log-Normal arrival MLE over episodic replay + strictly prequential P_world(dt) update."""
+        """Update the timing mixture over replay and update peer baseline moments."""
         y_t = float(math.log(max(0.1, float(dt_sec))))
         log_dt = torch.tensor(y_t, dtype=torch.float32)
         hc_d = self._fit_ctx(h_ctx, None).detach().clone()
@@ -589,46 +578,42 @@ class ContinuousTimeModel(nn.Module):
         bm_t = float(ps.pub_mu_t)
         bs_t = float(ps.pub_sigma_t)
 
-        if update_world_norm:
-            # Strictly causal pre-arrival (bm_t, bs_t): Delta_psi learns the exact residual over the P_world
-            # available BEFORE dt arrived (zero leakage of dt into the baseline!).
-            self._replay.append((hc_d, mo_d, log_dt, bm_t, bs_t))
-            if len(self._replay) > self._max_replay:
-                self._replay = self._replay[-self._max_replay :]
-            batch = list(self._replay)
-            if len(batch) >= 2:
-                batch.append(self._replay[-1])
-        else:
-            # Synthetic / self-play perturbation updates parameters directly without forging lived external arrivals
-            batch = [(hc_d, mo_d, log_dt, bm_t, bs_t)]
-
-        hcs = torch.stack([b[0] for b in batch], dim=0)
-        mos = torch.stack([b[1] for b in batch], dim=0)
-        dts = torch.stack([b[2] for b in batch], dim=0)
-        b_mts = torch.tensor([b[3] for b in batch], dtype=torch.float32)
-        b_sts = torch.tensor([b[4] for b in batch], dtype=torch.float32)
-
         loss_val = 0.0
-        for _ in range(max(1, int(steps))):
-            pis, mus, sigs = self.predict_mixture(hcs, mos, base_mu_t=b_mts, base_sig_t=b_sts)
-            # Exact log-likelihood of M-component Log-Normal mixture: log sum_m pi_m N(log dt; mu_m, sig_m)
-            comp_ll = (
-                torch.log(pis.clamp(min=1e-7))
-                - torch.log(sigs)
-                - 0.5 * ((dts.unsqueeze(-1) - mus) / sigs).pow(2)
-            )
-            nll_mix = -torch.logsumexp(comp_ll, dim=-1).mean()
-            # Mild Bayesian prior anchoring residual shifts near P_world when unsupported by data
-            reg = 8e-3 * (
-                ((mus - b_mts.unsqueeze(-1)) / 10.0).pow(2).mean()
-                + torch.log(sigs / b_sts.unsqueeze(-1)).pow(2).mean()
-            )
-            loss = nll_mix + reg
-            self.optimizer.zero_grad()
-            loss.backward()
-            nn.utils.clip_grad_norm_(self.parameters(), 1.0)
-            self.optimizer.step()
-            loss_val = float(loss.item())
+        if update_residual:
+            if update_world_norm:
+                self._replay.append((hc_d, mo_d, log_dt, bm_t, bs_t))
+                if len(self._replay) > self._max_replay:
+                    self._replay = self._replay[-self._max_replay :]
+                batch = list(self._replay)
+                if len(batch) >= 2:
+                    batch.append(self._replay[-1])
+            else:
+                batch = [(hc_d, mo_d, log_dt, bm_t, bs_t)]
+
+            hcs = torch.stack([b[0] for b in batch], dim=0)
+            mos = torch.stack([b[1] for b in batch], dim=0)
+            dts = torch.stack([b[2] for b in batch], dim=0)
+            b_mts = torch.tensor([b[3] for b in batch], dtype=torch.float32)
+            b_sts = torch.tensor([b[4] for b in batch], dtype=torch.float32)
+
+            for _ in range(max(1, int(steps))):
+                pis, mus, sigs = self.predict_mixture(hcs, mos, base_mu_t=b_mts, base_sig_t=b_sts)
+                comp_ll = (
+                    torch.log(pis.clamp(min=1e-7))
+                    - torch.log(sigs)
+                    - 0.5 * ((dts.unsqueeze(-1) - mus) / sigs).pow(2)
+                )
+                nll_mix = -torch.logsumexp(comp_ll, dim=-1).mean()
+                reg = 8e-3 * (
+                    ((mus - b_mts.unsqueeze(-1)) / 10.0).pow(2).mean()
+                    + torch.log(sigs / b_sts.unsqueeze(-1)).pow(2).mean()
+                )
+                loss = nll_mix + reg
+                self.optimizer.zero_grad()
+                loss.backward()
+                nn.utils.clip_grad_norm_(self.parameters(), 1.0)
+                self.optimizer.step()
+                loss_val = float(loss.item())
 
         if update_world_norm:
             ps.count += 1

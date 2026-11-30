@@ -5,8 +5,46 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Omi Chat</title>
   <style>
-    /* Light-Only Soft Periwinkle Palette — Zero Dark Mode */
+    /* Light palette */
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    .model-pill {
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: #EEF0FA;
+      border: 1px solid #D4DAF0;
+      color: #4854A8;
+      padding: 3px 9px;
+      border-radius: 999px;
+      max-width: 240px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .model-meta-line {
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: #4854A8;
+      background: #F7F8FD;
+      border: 1px solid #E4E8F6;
+      border-radius: 8px;
+      padding: 5px 8px;
+      margin-bottom: 7px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .thought-box {
+      margin-top: 7px;
+      padding: 6px 8px;
+      background: #F7F8FD;
+      border: 1px dashed #CBD2EC;
+      border-radius: 8px;
+      font-size: 11.5px;
+      color: #4D5578;
+      line-height: 1.4;
+      display: none;
+    }
+    .thought-box b { color: #4854A8; font-weight: 600; }
     html, body {
       height: 100%;
       background: #EEF0FA;
@@ -571,14 +609,15 @@
     </div>
 
     <div class="topbar-controls">
-      <select id="substrateSelect" class="ctrl-select" title="World Norm Model">
-        <option value="hf_instruct">SmolLM2-135M Instruct</option>
-        <option value="hf_base">SmolLM2-135M Base</option>
-        <option value="ollama">Ollama Local</option>
+      <span id="activeModelBadge" class="model-pill" title="Active local or remote model">SmolLM2-135M-Instruct · cpu</span>
+      <select id="substrateSelect" class="ctrl-select" title="Switch model substrate">
+        <option value="hf_instruct">Local Instruct</option>
+        <option value="hf_base">Local Base</option>
+        <option value="ollama">Ollama</option>
       </select>
-      <button id="btnApi" class="btn" type="button" title="Attach OpenAI / Gemini / Anthropic / Ollama World Norm">API</button>
-      <button id="btnInspector" class="btn" type="button" title="Glass Box Inspector (I)">≡</button>
-      <button id="btnReset" class="btn" type="button" title="Wipe memory and reset to neutral birth">Reset</button>
+      <button id="btnApi" class="btn" type="button" title="Configure external API endpoint">API</button>
+      <button id="btnInspector" class="btn" type="button" title="Toggle Inspector (I)">≡</button>
+      <button id="btnReset" class="btn" type="button" title="Reset agent state">Reset</button>
     </div>
   </header>
 
@@ -594,55 +633,52 @@
       </div>
     </section>
 
-    <!-- Collapsed by default: Glass-Box Microscope + Honest Fuel + Human Friend Circle -->
+    <!-- Collapsible Inspector (collapsed by default) -->
     <aside id="inspector" class="inspector collapsed">
       <div class="ins-card">
         <div class="ins-head">
-          <span class="ins-title">Space–Time Free Energy</span>
+          <span class="ins-title">Objective</span>
           <span id="badgeStep" class="ins-badge">step 0</span>
         </div>
         <div class="kpi-grid">
-          <div class="kpi" title="I_space — exact token-level log(Q_omi / P_world) gain over the generic World Model"><div class="kpi-lbl">Meaning</div><div id="valISpace" class="kpi-val peri">0.000</div></div>
-          <div class="kpi" title="I_time — continuous-time 3-component Log-Normal mixture timing gain"><div class="kpi-lbl">Timing</div><div id="valITime" class="kpi-val sage">0.000</div></div>
-          <div class="kpi" title="I_rel — total mutual information gained (Meaning + Timing)"><div class="kpi-lbl">Connection</div><div id="valIRel" class="kpi-val peri">0.000</div></div>
-          <div class="kpi" title="c_total — real physical compute fuel burned across all 6 costs this step"><div class="kpi-lbl">Fuel Used</div><div id="valCost" class="kpi-val rose">0.000</div></div>
-          <div class="kpi" title="J_net — net objective = Connection − β × Fuel Used"><div class="kpi-lbl">Net Value</div><div id="valJNet" class="kpi-val sage">0.000</div></div>
-          <div class="kpi" title="S_Q(t) — Omi's probability that you are pausing rather than gone"><div class="kpi-lbl">Connected</div><div id="valSQ" class="kpi-val gold">1.000</div></div>
+          <div class="kpi" title="Last turn token-level I_space = log Q_omi - log P_world"><div class="kpi-lbl">I_space</div><div id="valISpace" class="kpi-val peri">0.000</div></div>
+          <div class="kpi" title="Last turn continuous-time I_time"><div class="kpi-lbl">I_time</div><div id="valITime" class="kpi-val sage">0.000</div></div>
+          <div class="kpi" title="Last turn total mutual information I_rel = I_space + I_time"><div class="kpi-lbl">I_rel</div><div id="valIRel" class="kpi-val peri">0.000</div></div>
+          <div class="kpi" title="Energy spent on the most recent step"><div class="kpi-lbl">Cost c</div><div id="valCost" class="kpi-val rose">0.000</div></div>
+          <div class="kpi" title="Net objective J = I_rel - β × c"><div class="kpi-lbl">Net J</div><div id="valJNet" class="kpi-val sage">0.000</div></div>
+          <div class="kpi" title="Survival probability S_Q(t) over elapsed silence"><div class="kpi-lbl">S_Q(t)</div><div id="valSQ" class="kpi-val gold">1.000</div></div>
         </div>
       </div>
 
       <div class="ins-card">
         <div class="ins-head">
-          <span class="ins-title">Fuel &amp; Exchange Rate <span style="text-transform:none;">β</span></span>
+          <span class="ins-title">Energy &amp; Rate <span style="text-transform:none;">β</span></span>
           <span id="badgeEnergy" class="ins-badge">E 2.00 / 6.0</span>
         </div>
         <div class="meter-row" style="margin-bottom:6px;">
-          <span style="width:52px;">Fuel</span>
+          <span style="width:52px;">Energy</span>
           <div class="meter-track"><div id="barEnergy" class="meter-fill" style="width:33%;background:#6EA89A;"></div></div>
           <span id="valStatus" class="status-tag st-neutral">active</span>
         </div>
         <div class="fuel-actions">
-          <button id="btnGrantEnergy" class="btn btn-sage" type="button" title="Supply real fuel (wakes auto-paused Omi with memory intact)">+1.0 E</button>
-          <button id="btnPause" class="btn" type="button" title="Freeze at 0.000 W without draining remaining fuel">Pause (0 W)</button>
+          <button id="btnGrantEnergy" class="btn btn-sage" type="button" title="Add energy (resumes auto-paused agent with state intact)">+1.0 E</button>
+          <button id="btnPause" class="btn" type="button" title="Pause compute at 0 W">Pause (0 W)</button>
         </div>
-        <div id="costGrid" class="cost-grid" title="Exact 6-term cumulative physical compute consumed">
-          <span title="Idle listening & memory keepalive">basal <b>0.000</b></span>
-          <span title="Reading & scoring incoming messages">read <b>0.000</b></span>
-          <span title="Internal consolidation & ephemeral reflection">think <b>0.000</b></span>
-          <span title="Generating outward replies">speak <b>0.000</b></span>
-          <span title="Online LoRA, timing & policy updates">learn <b>0.000</b></span>
-          <span title="Portal friend-circle relay">net <b>0.000</b></span>
+        <div id="costGrid" class="cost-grid" title="Cumulative energy spent by physical category">
+          <span title="Passive keepalive over time">idle <b>0.000</b></span>
+          <span title="Forward inference and transfer">compute <b>0.000</b></span>
+          <span title="Online adapter, timing, and policy updates">update <b>0.000</b></span>
         </div>
         <div class="slider-row">
-          <span style="font-weight:600;color:#4854A8;width:16px;" title="Exchange rate β (Pareto slope dI*/dc)">β</span>
+          <span style="font-weight:600;color:#4854A8;width:16px;" title="Trade-off rate β (nats per energy unit)">β</span>
           <input id="betaSlider" type="range" min="0.05" max="3.0" step="0.05" value="0.35" />
           <span id="betaVal" style="width:36px;text-align:right;font-family:monospace;">0.35</span>
         </div>
         <div class="beta-note">
-          Pareto slope <b>dI*/dc</b> — lower: expressive &amp; social · higher: quiet &amp; battery-saving.
+          Rate <b>β</b> — lower: more expressive · higher: quieter and lower energy use.
         </div>
         <div class="clock-jump-row">
-          <span class="clock-jump-lbl" title="Simulate Omi living through quiet time (+1m to +3d) — shows real spontaneous messages, consolidation, reflection &amp; fuel use">Fast-forward</span>
+          <span class="clock-jump-lbl" title="Simulate quiet elapsed time (+1m to +3d)">Fast-forward</span>
           <div class="clock-jump-btns">
             <button class="btn btn-xs clock-step" data-sec="60" type="button">+1m</button>
             <button class="btn btn-xs clock-step" data-sec="900" type="button">+15m</button>
@@ -655,79 +691,81 @@
 
       <div class="ins-card">
         <div class="ins-head">
-          <span class="ins-title" title="3-component Log-Normal mixture probability you are still connected across quiet time">Silence Continuity S_Q(t)</span>
-          <span id="badgeWait" class="ins-badge" title="Omi's expected time until your next message">E[Δt] 40s</span>
+          <span class="ins-title" title="3-component Log-Normal mixture survival over silence">Timing Survival S_Q(t)</span>
+          <span id="badgeWait" class="ins-badge" title="Expected time until next turn">E[Δt] 40s</span>
         </div>
         <canvas id="survivalCanvas" class="chart" width="354" height="112"></canvas>
         <div class="chart-legend">
-          <span style="color:#5463C7;">— Omi S_Q</span>
-          <span style="color:#8D95B5;">-- World S_P</span>
+          <span style="color:#5463C7;">— Q(t)</span>
+          <span style="color:#8D95B5;">-- P_world(t)</span>
           <span id="lblMuSig">Q:3.69/2.2 P:3.69/2.2</span>
         </div>
       </div>
 
       <div class="ins-card">
         <div class="ins-head">
-          <span class="ins-title">Relational Trajectory</span>
+          <span class="ins-title">Trajectory</span>
           <span id="badgeMeanJ" class="ins-badge">mean J 0.000</span>
         </div>
         <canvas id="trajCanvas" class="chart" width="354" height="112"></canvas>
         <div class="chart-legend">
-          <span style="color:#5463C7;">— Connection</span>
-          <span style="color:#3A7D6D;">— Net Value</span>
-          <span style="color:#B84A60;">— Fuel</span>
+          <span style="color:#5463C7;">— I_rel</span>
+          <span style="color:#3A7D6D;">— Net J</span>
+          <span style="color:#B84A60;">— Cost</span>
         </div>
       </div>
 
       <div class="ins-card">
         <div class="ins-head">
-          <span class="ins-title" title="Massey directed causal influence between You and Omi">Two-Way Influence</span>
+          <span class="ins-title" title="Directed causal influence and 4-mode policy">Policy &amp; Influence</span>
           <span id="badgeMode" class="ins-badge">hold_silence</span>
         </div>
-        <div class="meter-row" title="How much Omi's actions shape your replies">
-          <span style="width:94px;">Omi → You</span>
+        <div class="meter-row" title="Effect of agent replies on peer continuation">
+          <span style="width:94px;">Agent → Peer</span>
           <div class="meter-track"><div id="barCiFwd" class="meter-fill" style="width:0%"></div></div>
           <span id="valCiFwd" style="width:42px;text-align:right;font-family:monospace;">0.00</span>
         </div>
-        <div class="meter-row" title="How much your messages shift Omi's next response">
-          <span style="width:94px;">You → Omi</span>
+        <div class="meter-row" title="Effect of peer messages on agent policy">
+          <span style="width:94px;">Peer → Agent</span>
           <div class="meter-track"><div id="barCiRev" class="meter-fill gold" style="width:0%"></div></div>
           <span id="valCiRev" style="width:42px;text-align:right;font-family:monospace;">0.00</span>
         </div>
         <div style="font-size:10.5px;color:#6E769A;margin-top:6px;display:flex;justify-content:space-between;font-family:monospace;">
-          <span id="probSil" title="Hold calm quiet listening">Quiet 85%</span>
-          <span id="probExp" title="Speak outward from Q_omi">Speak 5%</span>
-          <span id="probCon" title="Consolidate lived memory into Δψ">Consol 5%</span>
+          <span id="probSil" title="Hold silence">Quiet 85%</span>
+          <span id="probExp" title="Generate reply">Speak 5%</span>
+          <span id="probCon" title="Consolidate replay into Δψ">Consol 5%</span>
           <span id="probRef" title="Ephemeral private reflection">Refl 5%</span>
         </div>
       </div>
 
       <div class="ins-card">
         <div class="ins-head">
-          <span class="ins-title" title="Per-Omi top-K zero-init LoRA + continuous time embedding anchored by KL + nuclear norm">Adapted Mind (Δψ)</span>
-          <button id="btnSave" class="btn btn-xs" type="button" title="Save Omi's Δψ weights, memory &amp; fuel to disk">Save</button>
+          <span class="ins-title" title="Active base model and per-agent low-rank adapter Δψ">Model &amp; Adapter (Δψ)</span>
+          <button id="btnSave" class="btn btn-xs" type="button" title="Save checkpoint to disk">Save</button>
         </div>
+        <div id="modelMetaLine" class="model-meta-line" title="Active model identifier and compute device">HuggingFaceTB/SmolLM2-135M-Instruct · cpu</div>
         <div id="adapterGrid" class="cost-grid">
-          <span title="Exact Frobenius norm ||ΔW||_F of learned adapter">‖Δψ‖ <b>0.000</b></span>
-          <span title="Live symmetric functional KL divergence D_KL(Q_omi || P_world)">KL <b>0.000</b></span>
-          <span title="Adaptive dual KL trust-region weight γ">γ <b>0.25</b></span>
-          <span title="Episodic replay consolidations into Δψ">consol <b>0</b></span>
-          <span title="Ephemeral private reflections">refl <b>0</b></span>
-          <span title="Disk checkpoint status" id="saveStatus">disk <b>—</b></span>
+          <span title="Frobenius norm ||ΔW||_F of learned adapter">‖Δψ‖ <b>0.000</b></span>
+          <span title="Symmetric KL divergence D_KL(Q_omi || P_world)">KL <b>0.000</b></span>
+          <span title="Adaptive KL weight γ">γ <b>0.25</b></span>
+          <span title="Replay consolidations">consol <b>0</b></span>
+          <span title="Private reflections">refl <b>0</b></span>
+          <span title="Checkpoint size on disk" id="saveStatus">disk <b>—</b></span>
         </div>
+        <div id="thoughtBox" class="thought-box"></div>
       </div>
 
       <div class="ins-card">
         <div class="ins-head">
-          <span class="ins-title">Friend Circle &amp; Portal</span>
-          <span id="badgePortal" class="ins-badge">1 friend · 4/4</span>
+          <span class="ins-title">Peers</span>
+          <span id="badgePortal" class="ins-badge">1 peer · 4/4</span>
         </div>
-        <div class="portal-subhead">Your Circle (human-approved)</div>
+        <div class="portal-subhead">Connected</div>
         <div id="circleNodes"></div>
-        <div class="portal-subhead">Recommended Peers (MI match)</div>
+        <div class="portal-subhead">Available (compatibility)</div>
         <div id="recommendNodes"></div>
         <div id="portalSummary" style="font-size:11px;color:#5C6488;margin-top:5px;font-family:monospace;">
-          exchanges: 0 · distill: 0 · H_w: 0.00
+          exchanges: 0 · Δψ updates: 0 · H_w: 0.00
         </div>
         <div id="portalFeed" class="portal-feed" style="display:none;"></div>
       </div>
@@ -736,8 +774,8 @@
 
   <div id="apiModal" class="modal-backdrop">
     <div class="modal">
-      <h3>Connect World Norm Substrate</h3>
-      <p>Zero persona system prompts. Omi's continuous Space–Time policy steers sampling &amp; selection organically.</p>
+      <h3>Connect External Model</h3>
+      <p>Sends conversation context directly without hidden persona prompts.</p>
       <div class="field">
         <label>Provider</label>
         <select id="apiProvider">
@@ -959,15 +997,44 @@
     function renderAdapter(snap) {
       const ad = snap.adapter || {};
       const saved = snap.last_saved || {};
+      const mod = snap.model || {};
+      const fullModel = mod.model_id || snap.substrate_active || "unknown";
+      const shortModel = fullModel.includes("/") ? fullModel.split("/").pop() : fullModel;
+      const dev = mod.device || "cpu";
+      const paramStr = mod.n_params ? ` · ${Math.round(mod.n_params / 1e6)}M` : "";
+
+      const badge = $("activeModelBadge");
+      if (badge) {
+        badge.textContent = `${shortModel} · ${dev}`;
+        badge.title = `${fullModel} (${mod.substrate || ""}${paramStr})`;
+      }
+      const metaLine = $("modelMetaLine");
+      if (metaLine) {
+        metaLine.textContent = `${fullModel} · ${dev}${paramStr}`;
+        metaLine.title = `${fullModel} on ${dev}${paramStr}`;
+      }
+
       const diskLabel = saved.size_kb ? `${saved.size_kb} KB` : (snap.state_path ? "auto" : "RAM");
       $("adapterGrid").innerHTML = `
-        <span title="Exact Frobenius norm ||ΔW||_F of learned adapter">‖Δψ‖ <b>${Number(ad.delta_norm || 0).toFixed(3)}</b></span>
-        <span title="Live symmetric functional KL divergence D_KL(Q_omi || P_world)">KL <b>${Number(ad.kl_last || 0).toFixed(3)}</b></span>
-        <span title="Adaptive dual KL trust-region weight γ">γ <b>${Number(ad.kl_gamma ?? 0.25).toFixed(2)}</b></span>
-        <span title="Episodic replay consolidations into Δψ">consol <b>${Number(ad.consolidate_steps || 0)}</b></span>
-        <span title="Ephemeral private reflections">refl <b>${Number(ad.reflect_steps || 0)}</b></span>
-        <span title="Disk checkpoint status" id="saveStatus">disk <b>${escapeHtml(diskLabel)}</b></span>
+        <span title="Frobenius norm ||ΔW||_F of learned adapter">‖Δψ‖ <b>${Number(ad.delta_norm || 0).toFixed(3)}</b></span>
+        <span title="Symmetric KL divergence D_KL(Q_omi || P_world)">KL <b>${Number(ad.kl_last || 0).toFixed(3)}</b></span>
+        <span title="Adaptive KL weight γ">γ <b>${Number(ad.kl_gamma ?? 0.25).toFixed(2)}</b></span>
+        <span title="Replay consolidations">consol <b>${Number(ad.consolidate_steps || 0)}</b></span>
+        <span title="Private reflections">refl <b>${Number(ad.reflect_steps || 0)}</b></span>
+        <span title="Checkpoint size on disk" id="saveStatus">disk <b>${escapeHtml(diskLabel)}</b></span>
       `;
+
+      const tb = $("thoughtBox");
+      const thought = (ad.ephemeral_thought || "").trim();
+      if (tb) {
+        if (thought) {
+          tb.style.display = "block";
+          tb.innerHTML = `<b>private note:</b> ${escapeHtml(thought)}`;
+        } else {
+          tb.style.display = "none";
+          tb.innerHTML = "";
+        }
+      }
     }
 
     async function toggleFriend(nodeId, action) {
@@ -996,7 +1063,7 @@
       if (actionType === "remove") {
         btnHtml = `<button class="btn btn-xs friend-btn" data-node="${escapeHtml(n.node_id)}" data-action="remove" type="button">Remove</button>`;
       } else if (actionType === "add") {
-        btnHtml = `<button class="btn btn-xs btn-primary friend-btn" data-node="${escapeHtml(n.node_id)}" data-action="add" type="button">Add Friend</button>`;
+        btnHtml = `<button class="btn btn-xs btn-primary friend-btn" data-node="${escapeHtml(n.node_id)}" data-action="add" type="button">Add</button>`;
       }
 
       card.innerHTML = `
@@ -1009,7 +1076,7 @@
         </div>
         <div class="portal-node-sub">
           <span>E=${Number(n.energy).toFixed(2)} · β=${Number(n.beta).toFixed(2)}</span>
-          <span>${n.is_self ? "your Omi" : `match ${matchPct}%`}</span>
+          <span>${n.is_self ? "local" : `match ${matchPct}%`}</span>
         </div>
         <div class="meter-track" style="height:5px;"><div class="meter-fill" style="width:${pct}%;background:${col};"></div></div>
       `;
@@ -1027,7 +1094,7 @@
         recommendations: [],
         recent_exchanges: [],
       };
-      $("badgePortal").textContent = `${p.friend_count} friend${p.friend_count === 1 ? "" : "s"} · ${p.active_nodes}/${p.total_nodes}`;
+      $("badgePortal").textContent = `${p.friend_count} peer${p.friend_count === 1 ? "" : "s"} · ${p.active_nodes}/${p.total_nodes}`;
 
       const circleEl = $("circleNodes");
       circleEl.innerHTML = "";
@@ -1038,7 +1105,7 @@
       const recEl = $("recommendNodes");
       recEl.innerHTML = "";
       if ((p.recommendations || []).length === 0) {
-        recEl.innerHTML = `<div style="font-size:11.5px;color:#848CAF;padding:4px 2px;">All peers are in your circle.</div>`;
+        recEl.innerHTML = `<div style="font-size:11.5px;color:#848CAF;padding:4px 2px;">All available peers connected.</div>`;
       } else {
         (p.recommendations || []).forEach((r) => recEl.appendChild(renderPortalNodeCard(r, "add")));
       }
@@ -1082,7 +1149,7 @@
       if (autoPaused || !active) {
         orb.style.background = "#D6A44A";
         orb.style.animation = "none";
-        $("presenceSub").textContent = `auto-paused · E = 0 · memory intact`;
+        $("presenceSub").textContent = `auto-paused · E = 0 · state intact`;
         return;
       }
 
@@ -1099,6 +1166,7 @@
       state.manualPaused = Boolean(snap.manual_paused);
 
       const m = snap.metrics || {};
+      const lt = snap.last_turn_metrics || m;
       const active = snap.active !== false;
       const manualPaused = Boolean(snap.manual_paused);
       const autoPaused = Boolean(snap.auto_paused);
@@ -1108,7 +1176,7 @@
       if (manualPaused) {
         $("msgInput").placeholder = "Paused (0 W) — open ≡ to resume";
       } else if (autoPaused) {
-        $("msgInput").placeholder = "Auto-paused (E = 0, memory intact) — open ≡ to grant energy";
+        $("msgInput").placeholder = "Auto-paused (E = 0) — open ≡ to grant energy";
       } else {
         $("msgInput").placeholder = "Message Omi…";
       }
@@ -1126,9 +1194,13 @@
       if (snap.substrate_active) sel.value = snap.substrate_active;
 
       $("badgeStep").textContent = `step ${snap.step || 0}`;
-      $("valISpace").textContent = fmtNum(m.i_space, 3);
-      $("valITime").textContent = fmtNum(m.i_time, 3);
-      $("valIRel").textContent = fmtNum(m.i_rel, 3);
+      // Show last incoming turn's MI scores when idle so values do not flash to 0.000 between turns
+      const showSpace = (lt.step && m.i_space === 0) ? lt.i_space : m.i_space;
+      const showTime = (lt.step && m.i_space === 0 && m.i_time === 0) ? lt.i_time : m.i_time;
+      const showRel = (lt.step && m.i_space === 0 && m.i_rel === 0) ? lt.i_rel : m.i_rel;
+      $("valISpace").textContent = fmtNum(showSpace, 3);
+      $("valITime").textContent = fmtNum(showTime, 3);
+      $("valIRel").textContent = fmtNum(showRel, 3);
       $("valCost").textContent = fmtNum(m.c_burn, 3);
       $("valJNet").textContent = fmtNum(m.j_net, 3);
       $("valSQ").textContent = fmtNum(snap.live_sq ?? m.sq_survival ?? 1, 3);
@@ -1150,7 +1222,6 @@
       $("probCon").textContent = `Consol ${Math.round((mp[2] || 0) * 100)}%`;
       $("probRef").textContent = `Refl ${Math.round((mp[3] || 0) * 100)}%`;
 
-      // Fuel, Pause & 6-term cost breakdown
       const en = Number(snap.energy ?? m.energy ?? 2.0);
       const emax = Number(snap.energy_max ?? m.energy_max ?? 6.0);
       const epct = Math.max(0, Math.min(100, (en / Math.max(1e-6, emax)) * 100));
@@ -1175,12 +1246,9 @@
 
       const cb = snap.cost_breakdown_cum || {};
       $("costGrid").innerHTML = `
-        <span title="Idle listening &amp; memory keepalive">basal <b>${Number(cb.basal || 0).toFixed(3)}</b></span>
-        <span title="Reading &amp; scoring incoming messages">read <b>${Number(cb.read || 0).toFixed(3)}</b></span>
-        <span title="Internal consolidation &amp; ephemeral reflection">think <b>${Number(cb.think || 0).toFixed(3)}</b></span>
-        <span title="Generating outward replies">speak <b>${Number(cb.speak || 0).toFixed(3)}</b></span>
-        <span title="Online LoRA, timing &amp; policy updates">learn <b>${Number(cb.learn || 0).toFixed(3)}</b></span>
-        <span title="Portal friend-circle relay">net <b>${Number(cb.net || 0).toFixed(3)}</b></span>
+        <span title="Passive keepalive over time">idle <b>${Number(cb.idle || 0).toFixed(3)}</b></span>
+        <span title="Forward inference and transfer">compute <b>${Number(cb.compute || 0).toFixed(3)}</b></span>
+        <span title="Online adapter, timing, and policy updates">update <b>${Number(cb.update || 0).toFixed(3)}</b></span>
       `;
 
       const betaNow = Number(m.beta ?? snap.physics?.metabolic_beta ?? 0.35);

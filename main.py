@@ -1,4 +1,4 @@
-"""Omi Chat (Omi v14.0) — Entry Point: serve | chat | eval | ablate."""
+"""Omi Chat CLI entry point: serve | chat | eval | ablate."""
 
 from __future__ import annotations
 
@@ -15,32 +15,32 @@ from ui.server import run_server
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="omi",
-        description="Omi Chat v14 — Unified Token-Level Space-Time Free-Energy Intelligence (Q_omi = P_world + Delta_psi)",
+        description="Omi Chat — continuous-time conversational agent under space-time mutual information and bounded energy",
     )
     sub = parser.add_subparsers(dest="cmd", required=False)
 
-    p_serve = sub.add_parser("serve", help="Launch Light-Only Soft Periwinkle Omi Chat Studio")
+    p_serve = sub.add_parser("serve", help="Start the local web interface and API server")
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=8011)
     p_serve.add_argument("--substrate", default="hf_instruct", help="hf_instruct | hf_base | ollama")
-    p_serve.add_argument("--model", default=None, help="Optional HF model ID override (e.g. HuggingFaceTB/SmolLM2-360M-Instruct, Qwen/Qwen2.5-0.5B-Instruct)")
+    p_serve.add_argument("--model", default=None, help="Optional HuggingFace model ID override")
     p_serve.add_argument("--device", default="auto", help="auto | cpu | cuda | mps")
-    p_serve.add_argument("--state-path", default=None, help="Optional checkpoint path for automatic disk persistence")
+    p_serve.add_argument("--state-path", default=None, help="Optional checkpoint file path for state persistence")
     p_serve.add_argument("--no-log", action="store_true")
 
-    p_chat = sub.add_parser("chat", help="Start interactive terminal Omi Chat session")
+    p_chat = sub.add_parser("chat", help="Start an interactive terminal session")
     p_chat.add_argument("--substrate", default="hf_instruct")
     p_chat.add_argument("--model", default=None)
     p_chat.add_argument("--device", default="auto")
     p_chat.add_argument("--state-path", default=None)
 
-    p_eval = sub.add_parser("eval", help="Run the 7-experiment unified Space-Time / Non-Forgetting / Fuel / Persistence suite")
+    p_eval = sub.add_parser("eval", help="Run the behavioral and invariance verification suite")
     p_eval.add_argument("--substrate", default="micro", help="micro | hf_instruct | hf_base")
     p_eval.add_argument("--model", default=None)
     p_eval.add_argument("--device", default="auto")
     p_eval.add_argument("--seed", type=int, default=42)
 
-    p_abl = sub.add_parser("ablate", help="Run controlled thesis ablations & Pareto beta sweep")
+    p_abl = sub.add_parser("ablate", help="Run adaptation ablations and Pareto beta sweep")
     p_abl.add_argument("--substrate", default="hf_instruct")
     p_abl.add_argument("--model", default=None)
     p_abl.add_argument("--device", default="auto")

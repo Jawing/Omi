@@ -1,4 +1,4 @@
-"""Tests for Omi v14 ContinuousTimeModel (3-component Log-Normal mixture, zero-init birth, zero-drift telescoping) & 4-mode OmiChatMind (0-KL PPO, 3-way Poisson hazards)."""
+"""Tests for ContinuousTimeModel (3-component Log-Normal mixture) and 4-mode OmiChatMind."""
 
 from __future__ import annotations
 

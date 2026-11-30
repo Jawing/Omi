@@ -1,4 +1,4 @@
-"""Empirical verification & ablation suite for Omi Chat (Omi v14.0)."""
+"""Verification experiments and ablation suite for Omi Chat."""
 
 from eval.ablations import run_ablations
 from eval.experiments import (

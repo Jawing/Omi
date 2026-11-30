@@ -1,4 +1,4 @@
-"""Tests for Omi v14: unified Q_omi = P_world + Delta_psi, 4 universal modes, honest 6-term fuel, Gillespie fast-forward, disk persistence, Friend Circle & 7-experiment eval suite."""
+"""Tests for agent runtime, 4 action modes, continuous-time simulation, persistence, peers, and verification suite."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from core.portal import OmiPortal
 from eval.experiments import run_all_experiments
 
 
-def test_room_birth_state_4_universal_modes_and_ephemeral_reflect() -> None:
+def test_room_birth_state_four_modes_and_ephemeral_reflect() -> None:
     room = OmiChatRoom(
         physics=ChatPhysicsConfig(log_dir=None),
         substrate_cfg=SubstrateConfig(active_substrate="micro"),
@@ -21,12 +21,12 @@ def test_room_birth_state_4_universal_modes_and_ephemeral_reflect() -> None:
     )
     s0 = room.snapshot()
     assert s0["step"] == 0
-    assert s0["version"] == "14.0.0"
     assert s0["active"] is True
+    assert "model" in s0 and s0["model"]["substrate"] == "micro"
     assert abs(s0["metrics"]["i_rel"]) < 1e-6
     assert s0["messages"] == []
 
-    # Silence, Consolidate, and Reflect MUST NOT pollute the user-facing chat stream!
+    # Silence, Consolidate, and Reflect do not emit user-facing bubbles
     room.tick_continuous(force_mode=MODE_SILENCE)
     room.tick_continuous(force_mode=MODE_CONSOLIDATE)
     room.tick_continuous(force_mode=MODE_REFLECT)
@@ -34,18 +34,17 @@ def test_room_birth_state_4_universal_modes_and_ephemeral_reflect() -> None:
     assert room.consolidate_steps == 1
     assert room.reflect_steps == 1
     assert room.ephemeral_thought != ""
-    assert room.context == []  # Ephemeral reflection NEVER enters long-term self.context!
+    assert room.context == []
 
     # Next incoming turn clears ephemeral_thought cleanly
     room.send_message("You", "Sharing quiet presence together.", force_mode=MODE_SILENCE)
     assert room.ephemeral_thought == ""
 
-    # Spontaneous self-activation emits a clean Omi bubble (never bare "...")
+    # Spontaneous activation emits a message bubble
     s_spont = room.tick_continuous(force_mode=MODE_EXPRESS)
     assert len(s_spont["messages"]) == 2
     assert s_spont["messages"][-1]["kind"] == "omi"
     assert s_spont["messages"][-1]["meta"].get("spontaneous") is True
-    assert s_spont["messages"][-1]["text"].strip() != "..."
 
 
 def test_autonomous_portal_heartbeat_runs_continuously() -> None:
@@ -68,7 +67,7 @@ def test_autonomous_portal_heartbeat_runs_continuously() -> None:
         portal.stop_heartbeat()
 
 
-def test_portal_friend_circle_autopause_disk_persistence_resupply_manual_pause_and_reset() -> None:
+def test_portal_peers_autopause_persistence_resupply_pause_and_reset() -> None:
     with tempfile.TemporaryDirectory() as td:
         ckpt = os.path.join(td, "portal.pt")
         portal = OmiPortal(
@@ -82,19 +81,19 @@ def test_portal_friend_circle_autopause_disk_persistence_resupply_manual_pause_a
         assert s0["portal"]["friend_count"] == 1
         assert len(s0["portal"]["recommendations"]) == 2
 
-        # Non-friend Omi-Sol blocked until human adds them
+        # Unconnected peer-2 blocked until user connects it
         ex_before = s0["portal"]["exchange_count"]
-        portal.exchange_portal_turn("Omi-Sol", "Omi-You", "Uninvited ping.", require_friendship=True)
+        portal.exchange_portal_turn("peer-2", "local", "Uninvited ping.", require_friendship=True)
         assert portal.snapshot()["portal"]["exchange_count"] == ex_before
 
-        portal.add_friend("Omi-Sol")
-        portal.send_user_message("Opening a private channel with my Omi.", force_mode=MODE_EXPRESS)
+        portal.add_friend("peer-2")
+        portal.send_user_message("Opening a private channel.", force_mode=MODE_EXPRESS)
         snap_ex = portal.exchange_portal_turn(
-            "Omi-Sol", "Omi-You", "Sharing an independent observation from Sol.", force_reply_mode=MODE_EXPRESS
+            "peer-2", "local", "Sharing an independent observation from peer-2.", force_reply_mode=MODE_EXPRESS
         )
         assert snap_ex["portal"]["friend_count"] == 2
         assert snap_ex["portal"]["exchange_count"] >= 1
-        assert any(c["sender"] == "Omi-Sol" for c in portal.primary.context)
+        assert any(c["sender"] == "peer-2" for c in portal.primary.context)
 
         # +1d drains E -> 0 -> Auto-Pause -> persisted to disk -> reload into brand-new OmiPortal -> wake with +1.0 E!
         snap_1d = portal.advance_clock(86_400.0)

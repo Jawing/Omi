@@ -1,8 +1,4 @@
-"""Ultra-fast (< 1 ms) token-level test/CI substrate implementing the exact Omi v14 Q_omi = P_world + Delta_psi contract.
-
-Intended strictly for automated CI unit tests, offline invariant verification, and multi-agent stress tests —
-retired from interactive Studio chat UI so users always talk to a real pretrained World Model.
-"""
+"""Lightweight deterministic token-level substrate for automated unit tests and offline checks."""
 
 from __future__ import annotations
 

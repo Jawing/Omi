@@ -1,4 +1,4 @@
-"""Unified token-level World Norm & plastic Q_omi = P_world + Delta_psi substrate contract (Omi v14.0)."""
+"""Base interface for token-level world models and per-agent online adapters."""
 
 from __future__ import annotations
 
@@ -11,15 +11,15 @@ import numpy as np
 
 @dataclass
 class MetabolicCost:
-    """Directly measured physical compute / latency / token dissipation for an action."""
+    """Measured compute, token, and latency cost for an operation."""
 
     substrate: str
     latency_ms: float = 0.0
     tokens_in: int = 0
     tokens_out: int = 0
-    flops_m: float = 0.0     # Estimated mega-FLOPs
+    flops_m: float = 0.0
     cost_usd: float = 0.0
-    c_scalar: float = 0.0    # Unified real metabolic burn entered into J = I_rel - beta * c(a_t)
+    c_scalar: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return {k: (round(v, 5) if isinstance(v, float) else v) for k, v in asdict(self).items()}
@@ -27,27 +27,26 @@ class MetabolicCost:
 
 @dataclass
 class TurnScore:
-    """Strictly prequential token-level evaluation of an incoming peer utterance under Q_omi vs P_world."""
+    """Prequential token-level evaluation of an incoming turn under Q_omi vs P_world."""
 
-    world_log_prob: float            # Mean token log P_world(w_t | c_k, w_<t)
-    omi_log_prob: float              # Mean token log Q_omi(w_t | h_k, c_k, w_<t)
-    i_space: float                   # Exact token-level I_space = omi_log_prob - world_log_prob
-    kl_div: float                    # Live functional divergence D_KL(Q_omi || P_world)
-    h_ctx: np.ndarray                # Real contextual final-layer hidden state [hidden_size] (unit-normalized)
-    world_entropy_cap: float         # Natural upper bound -world_log_prob (H_world)
-    n_target_tokens: int             # Number of scored tokens in incoming utterance
+    world_log_prob: float
+    omi_log_prob: float
+    i_space: float
+    kl_div: float
+    h_ctx: np.ndarray
+    world_entropy_cap: float
+    n_target_tokens: int
     cost: MetabolicCost
 
 
 class WorldNormSubstrate(ABC):
-    """Pretrained World Norm P_world paired with isolated per-Omi plastic adapters Delta_psi[node_id].
+    """Frozen pretrained base model P_world paired with per-agent online adapters Delta_psi[node_id].
 
-    Strict First-Principles Contract:
-      - ZERO hidden personality adjectives or persona system prompts.
-      - Exact neutral birth: at step 0, Delta_psi === 0 => Q_omi === P_world identically (I_space === 0).
-      - Native open-weights tier (`whitebox`) runs exact token-level top-K LoRA + continuous time embeddings.
-      - Proxy HTTP tier (`blackbox`) runs zero-persona remote generation + empirical token-level scoring.
-      - Fast CI mock tier (`micro`) implements the identical token-level interface for sub-second unit tests.
+    - No persona prompts are injected.
+    - At initialization, Delta_psi = 0 so Q_omi = P_world (I_space = 0).
+    - Local open weights (`whitebox`) run top-K LoRA + continuous-time embeddings.
+    - HTTP APIs (`blackbox`) run remote generation with local token-level scoring.
+    - Test mock (`micro`) provides a lightweight deterministic implementation for unit tests.
     """
 
     name: str = "base"

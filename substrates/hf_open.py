@@ -1,18 +1,9 @@
-"""Unified Open-Weights PyTorch Engine: Q_omi = P_world + Delta_psi (Omi v14.0).
+"""Local open-weight PyTorch substrate implementing Q_omi = P_world + Delta_psi.
 
-Exact First-Principles Architecture:
-  - Frozen base World Model P_world (SmolLM2 / Qwen2.5 / Llama / Gemma / Mistral / any HF Causal LM)
-    shared read-only across all Friend-Circle Omis in RAM/VRAM with auto CUDA / MPS / CPU dispatch.
-  - Per-Omi isolated zero-initialized top-K LoRA adapter (q_proj, v_proj, o_proj across layers L-K..L-1)
-    + zero-initialized continuous time embedding e_time(log dt_peer, log dt_omi) injected at the L-K boundary.
-  - Exact 0.000000 neutral birth (B = 0, e_time = 0 => Q_omi === P_world bit-for-bit).
-  - Exact token-level I_space = mean_t (log Q_omi(w_t | h_k, c_k, w_<t) - log P_world(w_t | c_k, w_<t)),
-    automatically satisfying the Data-Processing Inequality I_space <= -log P_world by theorem.
-  - Fundamental Variational Bayes Anti-Forgetting: symmetric functional KL trust region
-    D_KL_sym(Q_omi || P_world) with adaptive dual multiplier gamma + AdamW weight decay on (A, B)
-    (exact variational nuclear norm sum_i sigma_i(Delta W), suppressing LoRA intruder dimensions).
-  - Same adapted Q_omi generates outward replies & ephemeral private reflections, and updates via
-    causal clipped token-level policy gradient weighted by realized net value J = I_rel - beta * c_total.
+Shares one frozen HuggingFace causal LM across agents while attaching isolated per-agent
+zero-initialized top-K LoRA adapters and continuous-time embeddings at the detach boundary.
+Adapters train online with token NLL, adaptive symmetric KL regularization, AdamW weight decay,
+and clipped token-level policy gradients on generated replies.
 """
 
 from __future__ import annotations
@@ -377,6 +368,10 @@ class HFOpenSubstrate(WorldNormSubstrate):
         clean_thought = (thought_text or "").strip()
         if self._use_chat_template():
             msgs: list[dict[str, str]] = []
+            if clean_thought:
+                # Private working-memory note placed before recent turns so trailing role boundary
+                # stays identical between P_world (no thought) and Q_omi (with thought).
+                msgs.append({"role": "assistant", "content": clean_thought})
             for turn in context:
                 sender = str(turn.get("sender", "You")).strip() or "You"
                 role = "assistant" if sender == "omi" else "user"
@@ -388,40 +383,31 @@ class HFOpenSubstrate(WorldNormSubstrate):
                     msgs[-1]["content"] += "\n" + content
                 else:
                     msgs.append({"role": role, "content": content})
-            if clean_thought:
-                # Private working-memory scratchpad visible ONLY inside Q_omi (never passed to P_world!)
-                t_block = f"(internal note: {clean_thought})"
-                if msgs and msgs[-1]["role"] == "assistant":
-                    msgs[-1]["content"] += "\n" + t_block
-                else:
-                    msgs.append({"role": "assistant", "content": t_block})
 
             if not msgs:
                 if add_gen_prompt:
-                    return "<|im_start|>user\n...<|im_end|>\n<|im_start|>assistant\n"
+                    return "<|im_start|>assistant\n"
                 return ""
             if add_gen_prompt and msgs[-1]["role"] == "assistant":
                 rendered = str(self.tokenizer.apply_chat_template(msgs, tokenize=False, add_generation_prompt=False))
                 rendered = re.sub(r"<\|im_start\|>system.*?<\|im_end\|>\s*", "", rendered, flags=re.S)
-                return rendered + ("<|im_start|>assistant\n(note: " if is_reflection else "<|im_start|>assistant\n")
+                return rendered + "<|im_start|>assistant\n"
             rendered = str(self.tokenizer.apply_chat_template(msgs, tokenize=False, add_generation_prompt=add_gen_prompt))
             rendered = re.sub(r"<\|im_start\|>system.*?<\|im_end\|>\s*", "", rendered, flags=re.S)
-            if is_reflection and add_gen_prompt:
-                rendered = rendered + "(note: "
             return rendered
 
-        # Raw Base Model format
+        # Raw base model format
         lines: list[str] = []
+        if clean_thought:
+            lines.append(f"Thought: {clean_thought}")
         for turn in context:
             who = "Omi" if turn.get("sender") == "omi" else str(turn.get("sender", "User"))
             txt = str(turn.get("text", "")).strip()
             if txt:
                 lines.append(f"{who}: {txt}")
-        if clean_thought:
-            lines.append(f"Omi (note): {clean_thought}")
         if add_gen_prompt:
-            lines.append("Omi (note):" if is_reflection else "Omi:")
-        return "\n".join(lines) if lines else ("Omi (note):" if is_reflection else "Omi:")
+            lines.append("Omi:")
+        return "\n".join(lines) if lines else "Omi:"
 
     def _unit_vec(self, h_vec: torch.Tensor) -> np.ndarray:
         v = h_vec.detach().float()
@@ -451,17 +437,12 @@ class HFOpenSubstrate(WorldNormSubstrate):
         if self._use_chat_template():
             target_role = "assistant" if sender == "omi" else "user"
             content = clean_txt if sender in ("omi", "You", "User") else f"[{sender}]: {clean_txt}"
-            # Determine last role in prefix (accounting for optional private thought_text appended as assistant)
             last_role = None
-            if (thought_text or "").strip():
-                last_role = "assistant"
-            elif context:
-                for tr in reversed(context):
-                    if str(tr.get("text", "")).strip():
-                        last_role = "assistant" if str(tr.get("sender", "You")).strip() == "omi" else "user"
-                        break
+            for tr in reversed(context):
+                if str(tr.get("text", "")).strip():
+                    last_role = "assistant" if str(tr.get("sender", "You")).strip() == "omi" else "user"
+                    break
             if last_role == target_role and prefix.rstrip().endswith("<|im_end|>"):
-                # Continue inside the same open ChatML role block (matching _format_context's exact merging!)
                 prefix = prefix.rstrip()[: -len("<|im_end|>")]
                 sep = "\n"
             else:
@@ -764,7 +745,6 @@ class HFOpenSubstrate(WorldNormSubstrate):
             with self._activate_adapter(node_id, dt_peer_sec=dt_peer_sec, dt_omi_sec=dt_omi_sec, detach_boundary=False) as ad:
                 gen_ids = self.model.generate(
                     **inp,
-                    min_new_tokens=4 if not is_reflection else 3,
                     max_new_tokens=tok_cap,
                     do_sample=True,
                     temperature=0.80,
@@ -783,16 +763,12 @@ class HFOpenSubstrate(WorldNormSubstrate):
             new_ids = gen_ids[0, n_in:]
             raw_text = str(self.tokenizer.decode(new_ids, skip_special_tokens=True)).strip()
 
-        if is_reflection and ")" in raw_text:
-            raw_text = raw_text.split(")", 1)[0].strip()
         if self.is_base_model and "\nUser:" in raw_text:
             raw_text = raw_text.split("\nUser:", 1)[0].strip()
         if n_out >= tok_cap and len(raw_text) > 24:
             last_end = max(raw_text.rfind("."), raw_text.rfind("!"), raw_text.rfind("?"))
             if last_end >= 16:
                 raw_text = raw_text[: last_end + 1].strip()
-        if not raw_text:
-            raw_text = "I am here."
 
         cost = self._make_cost(t0, tok_in=n_in, tok_out=n_out)
         meta = {

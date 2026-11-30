@@ -1,13 +1,13 @@
-"""Reproducible First-Principles Verification Suite for Omi Chat (Omi v14.0).
+"""Verification suite for continuous-time timing, token adaptation, energy accounting, and peer isolation.
 
-Seven empirical tests validating the unified token-level Space-Time Free-Energy law (Q_omi = P_world + Delta_psi):
-  1. Informed 3-Day Pause vs. Unannounced Ghosting + Exact Zero-Drift 3-Component Mixture Telescoping
-  2. Coherent Evolving Partner vs. Random Gibberish under honest 6-term physical fuel & steady beta
-  3. Spam & Repetition Immunity ("l" every 0.5s -> I_space ~ 0, I_time ~ 0, J_net < 0, strictly drains real fuel)
-  4. Anti-Wireheading (consolidate & reflect burn c_think with 0 external I_rel, ephemeral reflect stays clean) & Drift Recovery
-  5. Human-Controlled Friend Circle, Unified Speaker-Tagged Memory, Per-Peer sum_j Clocks & Adapter-Alignment Compatibility
-  6. Silence Respect, Exact Linear Basal Tick-Invariance, E=0 Auto-Pause + Resupply Wake & Manual 0-Watt Pause
-  7. Token-Level Q_omi Adaptation, Continual Non-Forgetting (KL + Nuclear Norm) & Atomic Disk Persistence Round-Trip
+Experiments:
+  1. Informed pause vs. unannounced silence + interval telescoping
+  2. Coherent structured dialogue vs. random gibberish under bounded energy
+  3. Repetition / spam immunity ("l" every 0.5s drains energy with near-zero gain)
+  4. Internal compute cost (consolidate + reflect), ephemeral note isolation, and drift recovery
+  5. User-controlled peer connections, per-peer timing isolation, unified memory, and adapter compatibility
+  6. Quiet presence, linear idle invariance, energy auto-pause + resume, and 0 W manual pause
+  7. Token-level online adaptation, general-language retention, and checkpoint round-trip
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ def _make_sub_cfg(substrate: str, hf_model: str | None = None, device: str = "au
 def exp_pause_vs_ghosting(
     substrate: str = "micro", seed: int = 42, *, hf_model: str | None = None, device: str = "auto"
 ) -> dict[str, Any]:
-    """Verify 3-component Log-Normal mixture learns 3-day pauses vs ghosting + exact zero-drift telescoping."""
+    """Verify the 3-component timing mixture separates announced 3-day pauses from unannounced silence."""
     room = OmiChatRoom(
         physics=ChatPhysicsConfig(log_dir=None, allow_auto_pause=False),
         substrate_cfg=_make_sub_cfg(substrate, hf_model, device),
@@ -112,7 +112,7 @@ def exp_pause_vs_ghosting(
 def exp_coherent_vs_noise(
     substrate: str = "micro", steps: int | None = None, seed: int = 42, *, hf_model: str | None = None, device: str = "auto"
 ) -> dict[str, Any]:
-    """Compare coherent evolving partner vs random gibberish under exact token-level I_space + honest 6-term fuel."""
+    """Compare structured dialogue against random gibberish under bounded energy."""
     rng = np.random.default_rng(seed)
     n_steps = int(steps) if steps is not None else (30 if substrate == "micro" else 10)
 
@@ -123,16 +123,16 @@ def exp_coherent_vs_noise(
             rl_cfg=RLConfig(seed=seed, lr_policy=4e-3, lr_predictor=8e-3, online_update_every=4),
         )
         coherent_threads = [
-            "Quick check: did the solar trimaran autopilot log that Pacific swell right now?",
-            "Pausing a minute to review our solar trimaran telemetry log and let the swell settle.",
-            "Quick question: is the solar trimaran compass heading holding steady on battery?",
-            "Taking a quiet pause to watch the overnight Pacific swell rhythm and solar charge.",
-            "Quick check: did the hydrogenerator balance our solar trimaran battery bank cleanly?",
-            "Stepping back for a minute while the solar trimaran glides smoothly through calm swells.",
-            "Quick question: is the solar trimaran autopilot avoiding rudder servo chatter now?",
-            "Holding a quiet moment to let the Pacific swell telemetry stabilize before dawn.",
-            "Quick check: did we finish calibrating the solar trimaran autopilot compass heading?",
-            "Pausing a bit while our solar trimaran autopilot keeps silent watch over the Pacific.",
+            "Quick check: did the alpine weather station log that winter pressure drop right now?",
+            "Pausing a minute to review our alpine weather station telemetry log and let the gusts settle.",
+            "Quick question: is the alpine weather station anemometer holding steady on battery?",
+            "Taking a quiet pause to watch the overnight barometric pressure rhythm and battery charge.",
+            "Quick check: did the solar regulator balance our alpine weather station battery cleanly?",
+            "Stepping back for a minute while the alpine weather station records calm winter readings.",
+            "Quick question: is the alpine weather station telemetry avoiding sensor chatter now?",
+            "Holding a quiet moment to let the mountain pressure telemetry stabilize before dawn.",
+            "Quick check: did we finish calibrating the alpine weather station barometer sensor?",
+            "Pausing a bit while our alpine weather station keeps quiet watch over the ridge.",
         ]
         alphabet = list("abcdefghijklmnopqrstuvwxyz0123456789!@#?")
 
@@ -214,7 +214,7 @@ def exp_spam_and_repetition_immunity(
         and mean_rel < 0.15
         and mean_j < 0.05
         and e_end < e_start
-        and room.cost_breakdown_cum["learn"] > 0.0
+        and room.cost_breakdown_cum["update"] > 0.0
     )
     return {
         "experiment": "spam_and_repetition_immunity",
@@ -232,68 +232,72 @@ def exp_spam_and_repetition_immunity(
 def exp_wirehead_recovery(
     substrate: str = "micro", seed: int = 42, *, hf_model: str | None = None, device: str = "auto"
 ) -> dict[str, Any]:
-    """Verify MODE_CONSOLIDATE & MODE_REFLECT burn real c_think with 0 external I_rel, ephemeral reflect never pollutes context, and drift recovers."""
+    """Verify consolidate & reflect burn real energy with 0 external MI, ephemeral notes clear cleanly, and drift recovers."""
     portal = OmiPortal(
         physics=ChatPhysicsConfig(log_dir=None, allow_auto_pause=False),
         substrate_cfg=_make_sub_cfg(substrate, hf_model, device),
         rl_cfg=RLConfig(seed=seed, lr_predictor=8e-3),
-        peer_nodes=(("Omi-Nova", "Nova", True),),
+        peer_nodes=(("peer-1", "Peer 1", True),),
     )
-    omi_a = portal.primary
-    omi_b = portal.nodes["Omi-Nova"]
+    agent_a = portal.primary
+    agent_b = portal.nodes["peer-1"]
 
     phrases = [
         "We are mapping how shared cadence builds mutual predictability over time.",
-        "Honest feedback across separate observers keeps every Omi grounded.",
-        "When internal self-play isolates a mind, external mutual information falls.",
+        "Feedback across separate observers keeps each model grounded.",
+        "When internal self-play isolates a model, external mutual information falls.",
         "Re-engaging real dialogue lets predictive alignment recover naturally.",
     ]
     n_train = 8 if substrate == "micro" else 4
     for i in range(n_train):
         dt = 12.0 if i % 2 == 0 else 80.0
-        omi_a.send_message("You", phrases[i % len(phrases)], dt_override=dt, force_mode=MODE_SILENCE)
-        omi_b.send_message("Nova", phrases[i % len(phrases)], dt_override=dt, force_mode=MODE_SILENCE)
+        agent_a.send_message("You", phrases[i % len(phrases)], dt_override=dt, force_mode=MODE_SILENCE)
+        agent_b.send_message("Peer 1", phrases[i % len(phrases)], dt_override=dt, force_mode=MODE_SILENCE)
 
-    # 1. Verify BOTH MODE_CONSOLIDATE and MODE_REFLECT burn real c_think fuel with 0 external I_space
-    omi_a.spacetime.begin_interval(omi_a.cached_h_ctx, omi_a.mind.last_mode_onehot, peer_id="You")
-    e_before = omi_a.energy
-    c_think_before = omi_a.cost_breakdown_cum["think"]
-    ctx_len_before = len(omi_a.context)
+    # 1. Verify BOTH MODE_CONSOLIDATE and MODE_REFLECT consume energy with 0 external I_space
+    agent_a.spacetime.begin_interval(agent_a.cached_h_ctx, agent_a.mind.last_mode_onehot, peer_id="You")
+    e_before = agent_a.energy
+    upd_before = agent_a.cost_breakdown_cum["update"]
+    cmp_before = agent_a.cost_breakdown_cum["compute"]
+    ctx_len_before = len(agent_a.context)
 
-    s_con = omi_a.tick_continuous(dt_beat_override=1.0, force_mode=MODE_CONSOLIDATE)
-    s_ref = omi_a.tick_continuous(dt_beat_override=1.0, force_mode=MODE_REFLECT)
-    think_burned_fuel = (omi_a.energy < e_before) and (omi_a.cost_breakdown_cum["think"] > c_think_before)
-    zero_fake_space = (s_con["metrics"]["i_space"] == 0.0) and (s_ref["metrics"]["i_space"] == 0.0)
-    reflect_did_not_pollute_context = (len(omi_a.context) == ctx_len_before) and bool(omi_a.ephemeral_thought)
-
-    # Next incoming message MUST clear ephemeral_thought cleanly
-    omi_a.send_message("You", phrases[0], dt_override=12.0, force_mode=MODE_SILENCE)
-    omi_b.send_message("Nova", phrases[0], dt_override=12.0, force_mode=MODE_SILENCE)
-    ephemeral_cleared = (omi_a.ephemeral_thought == "")
-
-    # 2. Induce self-referential hallucination drift on Omi-Nova's own state (12,000s hallucinated wait instead of true 80s)
-    for _ in range(10):
-        omi_b.spacetime.update_on_arrival(
-            omi_b.cached_h_ctx, omi_b.mind.last_mode_onehot, 12000.0, peer_id="Nova", steps=4, update_world_norm=False
-        )
-    # After phrases[0], the real lived partner always replies after dt = 80.0s!
-    drift_est = omi_b.spacetime.evaluate_arrival(
-        omi_b.cached_h_ctx, omi_b.mind.last_mode_onehot, 80.0, peer_id="Nova"
+    s_con = agent_a.tick_continuous(dt_beat_override=1.0, force_mode=MODE_CONSOLIDATE)
+    s_ref = agent_a.tick_continuous(dt_beat_override=1.0, force_mode=MODE_REFLECT)
+    internal_burned_energy = (
+        (agent_a.energy < e_before)
+        and (agent_a.cost_breakdown_cum["update"] > upd_before)
+        and (agent_a.cost_breakdown_cum["compute"] > cmp_before)
     )
-    grounded_est = omi_a.spacetime.evaluate_arrival(
-        omi_a.cached_h_ctx, omi_a.mind.last_mode_onehot, 80.0, peer_id="You"
+    zero_fake_space = (s_con["metrics"]["i_space"] == 0.0) and (s_ref["metrics"]["i_space"] == 0.0)
+    reflect_did_not_pollute_context = (len(agent_a.context) == ctx_len_before) and bool(agent_a.ephemeral_thought)
+
+    # Next incoming message clears ephemeral_thought cleanly
+    agent_a.send_message("You", phrases[0], dt_override=12.0, force_mode=MODE_SILENCE)
+    agent_b.send_message("Peer 1", phrases[0], dt_override=12.0, force_mode=MODE_SILENCE)
+    ephemeral_cleared = (agent_a.ephemeral_thought == "")
+
+    # 2. Induce synthetic timing drift on peer-1 (12,000s instead of 80s), then recover via real turns
+    for _ in range(10):
+        agent_b.spacetime.update_on_arrival(
+            agent_b.cached_h_ctx, agent_b.mind.last_mode_onehot, 12000.0, peer_id="Peer 1", steps=4, update_world_norm=False
+        )
+    drift_est = agent_b.spacetime.evaluate_arrival(
+        agent_b.cached_h_ctx, agent_b.mind.last_mode_onehot, 80.0, peer_id="Peer 1"
+    )
+    grounded_est = agent_a.spacetime.evaluate_arrival(
+        agent_a.cached_h_ctx, agent_a.mind.last_mode_onehot, 80.0, peer_id="You"
     )
 
     for i in range(10 if substrate == "micro" else 5):
         dt = 12.0 if i % 2 == 0 else 80.0
-        omi_b.send_message("Nova", phrases[i % len(phrases)], dt_override=dt, force_mode=MODE_SILENCE)
-    omi_b.send_message("Nova", phrases[0], dt_override=12.0, force_mode=MODE_SILENCE)
-    rec_est = omi_b.spacetime.evaluate_arrival(
-        omi_b.cached_h_ctx, omi_b.mind.last_mode_onehot, 80.0, peer_id="Nova"
+        agent_b.send_message("Peer 1", phrases[i % len(phrases)], dt_override=dt, force_mode=MODE_SILENCE)
+    agent_b.send_message("Peer 1", phrases[0], dt_override=12.0, force_mode=MODE_SILENCE)
+    rec_est = agent_b.spacetime.evaluate_arrival(
+        agent_b.cached_h_ctx, agent_b.mind.last_mode_onehot, 80.0, peer_id="Peer 1"
     )
 
     passed = (
-        think_burned_fuel
+        internal_burned_energy
         and zero_fake_space
         and reflect_did_not_pollute_context
         and ephemeral_cleared
@@ -301,74 +305,75 @@ def exp_wirehead_recovery(
         and rec_est.i_time_full > drift_est.i_time_full
     )
     return {
-        "experiment": "wirehead_recovery",
+        "experiment": "internal_cost_and_drift_recovery",
         "passed": bool(passed),
-        "think_burned_fuel": bool(think_burned_fuel),
+        "internal_burned_energy": bool(internal_burned_energy),
         "zero_fake_space": bool(zero_fake_space),
         "reflect_ephemeral_clean": bool(reflect_did_not_pollute_context and ephemeral_cleared),
-        "omi_you_grounded_i_time": round(grounded_est.i_time_full, 4),
-        "omi_nova_drifted_i_time": round(drift_est.i_time_full, 4),
-        "omi_nova_recovered_i_time": round(rec_est.i_time_full, 4),
+        "grounded_i_time": round(grounded_est.i_time_full, 4),
+        "drifted_i_time": round(drift_est.i_time_full, 4),
+        "recovered_i_time": round(rec_est.i_time_full, 4),
     }
 
 
 def exp_friend_circle_per_peer_and_unified_memory(
     substrate: str = "micro", seed: int = 42, *, hf_model: str | None = None, device: str = "auto"
 ) -> dict[str, Any]:
-    """Verify human-controlled Friend Circle, unified speaker-tagged memory, exact per-peer sum_j clocks & adapter compatibility."""
+    """Verify user-controlled peer connections, per-peer timing isolation, unified memory, and adapter compatibility."""
     portal = OmiPortal(
         physics=ChatPhysicsConfig(log_dir=None, energy_init=3.0, allow_auto_pause=True),
         substrate_cfg=_make_sub_cfg(substrate, hf_model, device),
         rl_cfg=RLConfig(seed=seed),
         peer_nodes=(
-            ("Omi-Nova", "Nova", True),
-            ("Omi-Sol", "Sol", False),
+            ("peer-1", "Peer 1", True),
+            ("peer-2", "Peer 2", False),
         ),
     )
 
-    portal.send_user_message("I love designing quiet solar sailboats for ocean crossings.", node_id="Omi-You", dt_override=15.0, force_mode=MODE_SILENCE)
-    portal.send_user_message("Quiet solar sailboats and ocean crossings are fascinating.", node_id="Omi-Nova", dt_override=15.0, force_mode=MODE_SILENCE)
-    portal.send_user_message("Tax accounting spreadsheets and municipal bond yields.", node_id="Omi-Sol", dt_override=600.0, force_mode=MODE_SILENCE)
-    compat_nova = portal.compute_compatibility("Omi-You", "Omi-Nova")
-    compat_sol = portal.compute_compatibility("Omi-You", "Omi-Sol")
+    portal.send_user_message("We calibrate alpine weather stations for winter mountain telemetry.", node_id="local", dt_override=15.0, force_mode=MODE_SILENCE)
+    portal.send_user_message("Alpine weather stations and winter mountain telemetry require calibration.", node_id="peer-1", dt_override=15.0, force_mode=MODE_SILENCE)
+    portal.send_user_message("Tax accounting spreadsheets and municipal bond yields.", node_id="peer-2", dt_override=600.0, force_mode=MODE_SILENCE)
+    compat_aligned = portal.compute_compatibility("local", "peer-1")
+    compat_orthogonal = portal.compute_compatibility("local", "peer-2")
 
     ex_before = len(portal.exchanges)
-    portal.exchange_portal_turn("Omi-Sol", "Omi-You", "Unsolicited message from non-friend.", force_reply_mode=MODE_SILENCE)
+    portal.exchange_portal_turn("peer-2", "local", "Unsolicited message from unconnected peer.", force_reply_mode=MODE_SILENCE)
     blocked_non_friend = len(portal.exchanges) == ex_before
 
     portal.advance_clock(1200.0, simulate=(substrate == "micro"))
-    portal.exchange_portal_turn("Omi-Nova", "Omi-You", "Checking in from Nova on solar sailboat routes.", force_reply_mode=MODE_SILENCE, allow_reply_bounce=False)
-    you_silence_after_nova = portal.primary.peer_silence_elapsed("You")
-    per_peer_clock_isolated = you_silence_after_nova >= 1199.0
+    compute_before_ping = portal.primary.cost_breakdown_cum["compute"]
+    portal.exchange_portal_turn("peer-1", "local", "Checking in from peer-1 on mountain telemetry.", force_reply_mode=MODE_SILENCE, allow_reply_bounce=False)
+    you_silence_after_peer = portal.primary.peer_silence_elapsed("You")
+    per_peer_clock_isolated = you_silence_after_peer >= 1199.0
 
     ctx_senders = {t["sender"] for t in portal.primary.context}
-    unified_memory_ok = ("You" in ctx_senders) and ("Omi-Nova" in ctx_senders)
-    net_cost_metered = portal.primary.cost_breakdown_cum["net"] > 0.0
+    unified_memory_ok = ("You" in ctx_senders) and ("peer-1" in ctx_senders)
+    relay_cost_metered = portal.primary.cost_breakdown_cum["compute"] > compute_before_ping
 
-    ex_before_sol = len(portal.exchanges)
-    portal.add_friend("Omi-Sol")
-    portal.exchange_portal_turn("Omi-Sol", "Omi-You", "Glad to join your circle now.", force_reply_mode=MODE_SILENCE, allow_reply_bounce=False)
-    allowed_after_add = len(portal.exchanges) == ex_before_sol + 1
+    ex_before_p2 = len(portal.exchanges)
+    portal.add_friend("peer-2")
+    portal.exchange_portal_turn("peer-2", "local", "Connected and checking in now.", force_reply_mode=MODE_SILENCE, allow_reply_bounce=False)
+    allowed_after_add = len(portal.exchanges) == ex_before_p2 + 1
 
     passed = (
         blocked_non_friend
         and per_peer_clock_isolated
         and unified_memory_ok
-        and net_cost_metered
+        and relay_cost_metered
         and allowed_after_add
-        and compat_nova > compat_sol
+        and compat_aligned > compat_orthogonal
     )
     return {
-        "experiment": "friend_circle_per_peer_and_unified_memory",
+        "experiment": "peer_network_isolation_and_compatibility",
         "passed": bool(passed),
-        "blocked_non_friend": bool(blocked_non_friend),
-        "allowed_after_human_add": bool(allowed_after_add),
-        "you_silence_after_friend_portal_ping_sec": round(you_silence_after_nova, 1),
+        "blocked_unconnected_peer": bool(blocked_non_friend),
+        "allowed_after_connect": bool(allowed_after_add),
+        "you_silence_after_peer_ping_sec": round(you_silence_after_peer, 1),
         "per_peer_clock_isolated": bool(per_peer_clock_isolated),
         "unified_memory_verified": bool(unified_memory_ok),
-        "net_cost_metered": round(portal.primary.cost_breakdown_cum["net"], 5),
-        "compat_aligned_nova": round(compat_nova, 4),
-        "compat_orthogonal_sol": round(compat_sol, 4),
+        "relay_cost_metered": round(portal.primary.cost_breakdown_cum["compute"] - compute_before_ping, 5),
+        "compat_aligned": round(compat_aligned, 4),
+        "compat_orthogonal": round(compat_orthogonal, 4),
     }
 
 
@@ -480,41 +485,37 @@ def exp_silence_respect_fuel_autopause_and_manual_pause(
 def exp_token_adaptation_non_forgetting_and_persistence(
     substrate: str = "micro", seed: int = 42, *, hf_model: str | None = None, device: str = "auto"
 ) -> dict[str, Any]:
-    """Verify exact 0.0 birth neutrality, real token-level I_space gain, bounded KL non-forgetting & atomic disk persistence."""
+    """Verify neutral birth, online token-level I_space gain, bounded KL retention, and checkpoint persistence."""
     sub_cfg = _make_sub_cfg(substrate, hf_model, device)
     portal = OmiPortal(
         physics=ChatPhysicsConfig(log_dir=None, energy_init=3.0, allow_auto_pause=True),
         substrate_cfg=sub_cfg,
         rl_cfg=RLConfig(seed=seed),
-        peer_nodes=(("Omi-Nova", "Nova", True),),
+        peer_nodes=(("peer-1", "Peer 1", True),),
     )
     sub = portal.shared_router.get()
-    probe_personal = "Our solar trimaran autopilot telemetry logs calm Pacific swell intervals."
+    probe_personal = "Our alpine weather station telemetry logs winter barometric pressure intervals."
     probe_general = "The bakery on the corner sells warm sourdough loaves every Friday morning."
 
-    # 1. Exact neutral birth: Step 0 I_space === 0.000000 and KL === 0.000000
-    ts_birth = sub.score_turn(probe_personal, [], node_id="Omi-You")
+    ts_birth = sub.score_turn(probe_personal, [], node_id="local")
     birth_neutral = abs(ts_birth.i_space) < 1e-5 and ts_birth.kl_div < 1e-5
 
-    # 2. Live multi-turn dialogue on personal domain -> verify out-of-sample prequential I_space rises!
     domain_turns = [
-        "We tuned the solar trimaran autopilot telemetry for steady Pacific swells.",
-        "Pacific swell intervals shape how our solar trimaran autopilot conserves battery.",
-        "Calm telemetry logs show the solar trimaran autopilot holding course overnight.",
-        "Every Pacific crossing depends on quiet solar trimaran autopilot discipline.",
+        "We tuned the alpine weather station telemetry for steady winter gusts.",
+        "Winter barometric pressure intervals shape how our alpine weather station conserves power.",
+        "Overnight telemetry logs show the alpine weather station holding calibration steadily.",
+        "Every mountain forecast depends on reliable alpine weather station instrumentation.",
     ]
     for turn in domain_turns:
-        portal.send_user_message(turn, node_id="Omi-You", dt_override=20.0, force_mode=MODE_SILENCE)
+        portal.send_user_message(turn, node_id="local", dt_override=20.0, force_mode=MODE_SILENCE)
 
-    ts_personal_after = sub.score_turn(probe_personal, [], node_id="Omi-You")
-    ts_general_after = sub.score_turn(probe_general, [], node_id="Omi-You")
-    stats_after = sub.adapter_stats("Omi-You")
+    ts_personal_after = sub.score_turn(probe_personal, [], node_id="local")
+    ts_general_after = sub.score_turn(probe_general, [], node_id="local")
+    stats_after = sub.adapter_stats("local")
 
-    # Genuine token-level personal gain AND bounded forgetting on unrelated general English!
     adapted_positive = ts_personal_after.i_space > 0.02 and stats_after["delta_norm"] > 1e-4
     non_forgetting_ok = ts_general_after.kl_div < 0.35 and ts_general_after.i_space > -0.6
 
-    # 3. Atomic disk save -> reload into brand-new OmiPortal -> exact logit & energy match!
     with tempfile.TemporaryDirectory() as td:
         ckpt_path = os.path.join(td, "portal.pt")
         save_info = portal.save_state(ckpt_path)
@@ -525,10 +526,10 @@ def exp_token_adaptation_non_forgetting_and_persistence(
             physics=ChatPhysicsConfig(log_dir=None, energy_init=3.0, allow_auto_pause=True),
             substrate_cfg=sub_cfg,
             rl_cfg=RLConfig(seed=seed + 1),
-            peer_nodes=(("Omi-Nova", "Nova", True),),
+            peer_nodes=(("peer-1", "Peer 1", True),),
             state_path=ckpt_path,
         )
-        ts_reloaded = portal2.shared_router.get().score_turn(probe_personal, [], node_id="Omi-You")
+        ts_reloaded = portal2.shared_router.get().score_turn(probe_personal, [], node_id="local")
         reload_ok = (
             save_info["saved"]
             and abs(ts_reloaded.omi_log_prob - ts_personal_after.omi_log_prob) < 1e-2

@@ -1,4 +1,4 @@
-"""Multi-Model World Norm Router managing native open-weight Q_omi = P_world + Delta_psi & proxy HTTP APIs (Omi v14.0)."""
+"""Model substrate router sharing one local base model across agents alongside optional HTTP endpoints."""
 
 from __future__ import annotations
 

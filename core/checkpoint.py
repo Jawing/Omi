@@ -1,7 +1,4 @@
-"""Atomic disk persistence for Omi Chat v14 (~200 KB per Omi: LoRA Delta_psi + head phi + memory + fuel ledger).
-
-Guarantees multi-day relationship continuity and honest E = 0 Auto-Pause survival across server restarts.
-"""
+"""Atomic checkpoint save/load for portal and per-agent state."""
 
 from __future__ import annotations
 
@@ -14,11 +11,11 @@ if TYPE_CHECKING:
     from core.portal import OmiPortal
 
 
-CHECKPOINT_FORMAT_VERSION = "14.0.0"
+CHECKPOINT_FORMAT_VERSION = 1
 
 
 def save_portal_checkpoint(portal: "OmiPortal", path: str) -> dict[str, Any]:
-    """Atomically save the entire OmiPortal (all nodes' LoRA adapters, phi heads, memory, fuel & Friend Circle)."""
+    """Atomically save portal topology and every node's adapter, heads, memory, and energy state."""
     abs_path = os.path.abspath(path)
     parent = os.path.dirname(abs_path)
     if parent:

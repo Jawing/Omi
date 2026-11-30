@@ -1,26 +1,19 @@
-"""Unified Nonlinear Cached-h_ctx 4-Mode Policy & Critic Head phi (Omi v14.0).
+"""Four-mode policy and value head over cached model hidden state and continuous-time scalars.
 
-Replaces the legacy separate 64d GRU + 8d z_act sidecar with ONE minimal zero-initialized readout phi (~15 KB)
-sitting directly on top of the World Model's real contextual hidden state h_ctx + [log dt, E/E_max]:
+Modes:
+  0: hold_silence    - wait without generating or updating weights (idle power only)
+  1: express_outward - generate a reply from Q_omi = P_world + Delta_psi
+  2: consolidate     - replay a stored turn to update Delta_psi (compute cost, zero external MI)
+  3: reflect         - generate an ephemeral private note (compute cost, zero external MI)
 
-  4 Universal Physical Modes (always active on every model — the Free-Energy law decides organically!):
-    0: hold_silence    — idle listening (basal fuel only)
-    1: express_outward — speak directly from unified Q_omi = P_world + Delta_psi (c_speak)
-    2: consolidate     — episodic replay consolidation gradient step into Delta_psi (c_think, 0 external I_rel)
-    3: reflect         — ephemeral private thought tokens in working memory (c_think, 0 external I_rel)
-
-Key Mathematical Invariants:
-  1. Continuous-Time Tick-Rate Invariant 3-Way Silence Hazards:
-       lambda_m = Lambda_P * exp(l_m - l_sil) for m in {express, consolidate, reflect},
-       P(hold_silence over dt_beat) = exp(-(lambda_exp + lambda_con + lambda_ref) * dt_beat).
-  2. Exact Neutral Birth (zero-init output heads):
-       Turn-0 incoming turn probs = [0.25, 0.25, 0.25, 0.25], V(h) = 0, reverse CI = 0 identically.
-  3. Nonlinear Interaction of Cached h_ctx with Ticking Elapsed Time log(dt) & Fuel E/E_max (<0.1ms per quiet tick).
-  4. Exact 0-KL PPO (epoch-0 approx_kl === 0) + Resting-Prior KL regularization + strictly causal credit assignment.
+On silence intervals of duration dt, action hazards follow:
+  lambda_m = base_rate * exp(l_m - l_sil),  P(hold_silence) = exp(-sum(lambda_m) * dt).
+Output heads are zero-initialized so the birth policy is uniform over incoming turns and neutral over silence.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -333,7 +326,8 @@ class OmiChatMind(nn.Module):
         vals: list[torch.Tensor] = []
         kl_rests: list[torch.Tensor] = []
 
-        p_rest_sil = torch.tensor([0.97, 0.01, 0.01, 0.01], dtype=torch.float32)
+        base_rate = float(self.physics.world_cadence_rate) * 0.6
+        lam0 = 3.0 * base_rate
         p_rest_evt = torch.tensor([0.25, 0.25, 0.25, 0.25], dtype=torch.float32)
 
         for st in steps:
@@ -341,7 +335,12 @@ class OmiChatMind(nn.Module):
             m_dist, _ = self.mode_distribution(logits, is_silence_beat=st.is_silence_beat, dt_beat=st.dt_beat)
             lp = m_dist.log_prob(torch.tensor(st.mode, dtype=torch.long))
             p_m = m_dist.probs.clamp(min=1e-7)
-            p_ref = p_rest_sil if st.is_silence_beat else p_rest_evt
+            if st.is_silence_beat:
+                p0_sil = float(np.clip(math.exp(-lam0 * max(0.1, float(st.dt_beat))), 1e-4, 1.0 - 3e-4))
+                p0_act = (1.0 - p0_sil) / 3.0
+                p_ref = torch.tensor([p0_sil, p0_act, p0_act, p0_act], dtype=torch.float32)
+            else:
+                p_ref = p_rest_evt
             kl_m = (p_m * (torch.log(p_m) - torch.log(p_ref))).sum()
             logps.append(lp)
             vals.append(val)

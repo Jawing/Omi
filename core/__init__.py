@@ -1,4 +1,4 @@
-"""Core unified Space-Time Free-Energy relational intelligence package for Omi Chat (Omi v14.0)."""
+"""Core continuous-time conversational agent modules."""
 
 from core.channel import ChatMessage, OmiChatRoom
 from core.checkpoint import load_portal_checkpoint, save_portal_checkpoint

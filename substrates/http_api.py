@@ -1,11 +1,7 @@
-"""Zero-dependency HTTP World Norm Proxy Substrate for Ollama, OpenAI-compatible, Gemini & Anthropic APIs (Omi v14.0).
+"""HTTP API substrate for Ollama, OpenAI-compatible, Gemini, and Anthropic endpoints.
 
-Strict Honesty Contract:
-  - ZERO hidden persona adjectives or character scripts injected into prompts.
-  - Because remote closed APIs do not expose internal weights/gradients, this substrate runs as an
-    explicit proxy tier: zero-persona remote generation + empirical context-conditioned token-level
-    P_world / local token-odds Q_omi scoring.
-  - Native weight-level Q_omi = P_world + Delta_psi runs on local open weights (HFOpenSubstrate).
+Runs remote generation without persona system prompts alongside local empirical token-level scoring.
+Weight-level adaptation (Q_omi = P_world + Delta_psi) requires local open weights via HFOpenSubstrate.
 """
 
 from __future__ import annotations
