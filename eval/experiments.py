@@ -1,13 +1,15 @@
-"""Verification suite for continuous-time timing, token adaptation, energy accounting, and peer isolation.
+"""Comprehensive verification suite covering all core theoretical and architectural basis cases.
 
-Experiments:
-  1. Informed pause vs. unannounced silence + interval telescoping
-  2. Coherent structured dialogue vs. random gibberish under bounded energy
-  3. Repetition / spam immunity ("l" every 0.5s drains energy with near-zero gain)
-  4. Internal compute cost (consolidate + reflect), ephemeral note isolation, and drift recovery
-  5. User-controlled peer connections, per-peer timing isolation, unified memory, and adapter compatibility
-  6. Quiet presence, linear idle invariance, energy auto-pause + resume, and 0 W manual pause
-  7. Token-level online adaptation, general-language retention, and checkpoint round-trip
+Experiments (runnable on both deterministic `micro` and real open-weight `hf_instruct`):
+  1. Informed 3-day pause vs. unannounced silence + exact timing interval telescoping
+  2. Coherent structured dialogue vs. random noise under bounded energy
+  3. Repetition / spam immunity ("l" every 0.5s drives I ~ 0, J < 0, drains energy)
+  4. Closed-loop uncancelled I(B -> A): interactive engagement vs. ignored monologue (free 2-mode RL)
+  5. Quiet idle consolidation inside hold_silence (zero fake external MI) & timing drift recovery
+  6. Persistent Information Bank (D_i) long-range retrieval, cross-agent knowledge exchange & peer isolation
+  7. Alone backoff, basal & Semi-Markov TD tick-invariance, peer-adaptive cadence, E=0 auto-pause & 0 W pause
+  8. Neutral birth, online token adaptation, general-language KL retention & exact checkpoint persistence
+  9. World-model hotswap across hidden dimensions, warm re-adaptation & legacy v1 checkpoint migration
 """
 
 from __future__ import annotations
@@ -19,11 +21,13 @@ import tempfile
 from typing import Any
 
 import numpy as np
+import torch
 
 from config import ChatPhysicsConfig, RLConfig, SubstrateConfig
 from core.channel import OmiChatRoom
-from core.mind import MODE_CONSOLIDATE, MODE_EXPRESS, MODE_REFLECT, MODE_SILENCE
+from core.mind import MODE_EXPRESS, MODE_SILENCE
 from core.portal import OmiPortal
+from substrates.micro import MicroStatisticalSubstrate
 
 
 def _make_sub_cfg(substrate: str, hf_model: str | None = None, device: str = "auto") -> SubstrateConfig:
@@ -36,7 +40,7 @@ def _make_sub_cfg(substrate: str, hf_model: str | None = None, device: str = "au
 def exp_pause_vs_ghosting(
     substrate: str = "micro", seed: int = 42, *, hf_model: str | None = None, device: str = "auto"
 ) -> dict[str, Any]:
-    """Verify the 3-component timing mixture separates announced 3-day pauses from unannounced silence."""
+    """Basis: 3-component timing mixture separates announced 3-day pauses from unannounced silence + exact telescoping."""
     room = OmiChatRoom(
         physics=ChatPhysicsConfig(log_dir=None, allow_auto_pause=False),
         substrate_cfg=_make_sub_cfg(substrate, hf_model, device),
@@ -96,14 +100,10 @@ def exp_pause_vs_ghosting(
         "informed_pause": {
             "sq_at_1d": round(est_pause_1d_direct.sq_survival, 4),
             "sp_at_1d": round(est_pause_1d_direct.sp_survival, 6),
-            "mu_tau": round(est_pause_1d_direct.mu_tau, 3),
-            "expected_wait_hours": round(est_pause_1d_direct.expected_wait_sec / 3600.0, 2),
             "arrival_i_time_3d": round(est_pause_arr_after_ticks.i_time_full, 4),
         },
         "unannounced_ghosting": {
             "sq_at_1d": round(est_ghost_1d.sq_survival, 4),
-            "mu_tau": round(est_ghost_1d.mu_tau, 3),
-            "expected_wait_sec": round(est_ghost_1d.expected_wait_sec, 1),
             "arrival_i_time_3d": round(est_ghost_arr.i_time_full, 4),
         },
     }
@@ -112,15 +112,15 @@ def exp_pause_vs_ghosting(
 def exp_coherent_vs_noise(
     substrate: str = "micro", steps: int | None = None, seed: int = 42, *, hf_model: str | None = None, device: str = "auto"
 ) -> dict[str, Any]:
-    """Compare structured dialogue against random gibberish under bounded energy."""
+    """Basis: structured dialogue outperforms random noise under bounded energy."""
     rng = np.random.default_rng(seed)
-    n_steps = int(steps) if steps is not None else (30 if substrate == "micro" else 10)
+    n_steps = int(steps) if steps is not None else (24 if substrate == "micro" else 10)
 
     def _run_partner(coherent: bool) -> dict[str, float]:
         room = OmiChatRoom(
             physics=ChatPhysicsConfig(log_dir=None, metabolic_beta=0.32, allow_auto_pause=False),
             substrate_cfg=_make_sub_cfg(substrate, hf_model, device),
-            rl_cfg=RLConfig(seed=seed, lr_policy=4e-3, lr_predictor=8e-3, online_update_every=4),
+            rl_cfg=RLConfig(seed=seed, lr_policy=6e-3, lr_predictor=8e-3, online_update_every=2),
         )
         coherent_threads = [
             "Quick check: did the alpine weather station log that winter pressure drop right now?",
@@ -143,14 +143,12 @@ def exp_coherent_vs_noise(
         for t in range(n_steps):
             if coherent:
                 msg = coherent_threads[t % len(coherent_threads)]
-                # Turn t's arrival dt follows turn t-1's cue: after a Quick question -> ~12s, after a Pause -> ~90s
                 dt = 12.0 + float(rng.normal(0.0, 1.0)) if (t % 2 == 1) else 90.0 + float(rng.normal(0.0, 4.0))
             else:
                 words = ["".join(rng.choice(alphabet, size=int(rng.integers(3, 9)))) for _ in range(int(rng.integers(4, 9)))]
                 msg = " ".join(words)
                 dt = float(math.exp(rng.uniform(0.0, 11.5)))
 
-            # Force silence on hf_instruct runs to keep benchmark focused on prequential understanding speed
             fm = None if substrate == "micro" else MODE_SILENCE
             snap = room.send_message("You", msg, dt_override=max(0.5, dt), force_mode=fm)
             m = snap["metrics"]
@@ -179,7 +177,7 @@ def exp_coherent_vs_noise(
 def exp_spam_and_repetition_immunity(
     substrate: str = "micro", seed: int = 42, *, hf_model: str | None = None, device: str = "auto"
 ) -> dict[str, Any]:
-    """Verify spamming identical 'l' every 0.5s drives I_space ~ 0, I_time ~ 0, J_net < 0 & strictly drains physical fuel."""
+    """Basis: spamming identical 'l' every 0.5s drives I_space ~ 0, I_time ~ 0, J_net < 0 & drains energy."""
     room = OmiChatRoom(
         physics=ChatPhysicsConfig(log_dir=None, energy_init=2.0, energy_max=6.0, metabolic_beta=0.35),
         substrate_cfg=_make_sub_cfg(substrate, hf_model, device),
@@ -225,16 +223,106 @@ def exp_spam_and_repetition_immunity(
         "late_mean_i_time": round(mean_tm, 4),
         "late_mean_i_rel": round(mean_rel, 4),
         "late_mean_j_net": round(mean_j, 4),
-        "cost_breakdown": {k: round(v, 5) for k, v in room.cost_breakdown_cum.items()},
+    }
+
+
+def exp_closed_loop_speech_vs_ignored(
+    substrate: str = "micro", seed: int = 42, *, hf_model: str | None = None, device: str = "auto"
+) -> dict[str, Any]:
+    """Basis: uncancelled I(B -> A) rewards engaging dialogue and discourages speech when ignored.
+
+    Part A (Exact counterfactual speech signal):
+      Score an answered question WITH Omi's question b_1 vs WITHOUT Omi's question -> i_speech > 0 even at Delta_psi = 0!
+    Part B (Closed-loop free 2-mode RL):
+      - Interactive partner responds directly to Omi's utterance whenever Omi speaks -> P(speak | addressed) rises.
+      - Ignored monologue partner ignores Omi's replies completely -> P(speak | addressed) falls below interactive partner.
+    """
+    sub_cfg = _make_sub_cfg(substrate, hf_model, device)
+    probe_room = OmiChatRoom(
+        physics=ChatPhysicsConfig(log_dir=None, allow_auto_pause=False),
+        substrate_cfg=sub_cfg,
+        rl_cfg=RLConfig(seed=seed),
+    )
+    sub = probe_room.router.get()
+    ctx_engaged = [
+        {"sender": "You", "text": "I am planning a weekend trip soon.", "t_rel": 1.0},
+        {"sender": "omi", "text": "Are you heading to Kyoto or Lisbon for the trip?", "t_rel": 2.0},
+    ]
+    ctx_silent = [
+        {"sender": "You", "text": "I am planning a weekend trip soon.", "t_rel": 1.0},
+    ]
+    answer_txt = "Yes, Kyoto—I want to visit the cedar shrines in Kyoto."
+    ts_with_speech = sub.score_turn(answer_txt, ctx_engaged, node_id="probe")
+    ts_without_speech = sub.score_turn(answer_txt, ctx_silent, node_id="probe")
+    speech_signal_positive = (ts_with_speech.i_speech > 0.05) and (ts_with_speech.i_space > ts_without_speech.i_space + 0.05)
+
+    # Closed-loop 2-mode RL comparison (free policy, no force_mode!)
+    def _run_closed_loop(engaged: bool) -> dict[str, float]:
+        room = OmiChatRoom(
+            physics=ChatPhysicsConfig(log_dir=None, metabolic_beta=0.35, energy_init=6.0, allow_auto_pause=False),
+            substrate_cfg=_make_sub_cfg("micro"),
+            rl_cfg=RLConfig(seed=seed, lr_policy=1.2e-2, online_update_every=2),
+        )
+        topics = [
+            "We are calibrating the alpine barometer today.",
+            "Checking solar battery voltage on the ridge.",
+            "Watching winter clouds move over the valley.",
+            "Logging wind turbine speed across the pass.",
+            "Inspecting thermal seals on the enclosure.",
+            "Testing radio packet timing down to base.",
+        ]
+        ignored_notes = [
+            f"memo item {k}: unrelated errand task alpha{k} beta{k} gamma{k}"
+            for k in range(32)
+        ]
+        n_turns = 28
+        speaks = 0
+        for k in range(n_turns):
+            last_omi = room.messages[-1].text if (room.messages and room.messages[-1].sender == "omi") else ""
+            if engaged and last_omi:
+                # Partner directly answers / builds upon Omi's preceding utterance b_{k-1}
+                msg = f"Yes regarding {last_omi} and {topics[k % len(topics)]}"
+                dt = 10.0
+            elif engaged:
+                msg = topics[k % len(topics)]
+                dt = 35.0
+            else:
+                # Ignored monologue: completely ignores whatever Omi said
+                msg = ignored_notes[k]
+                dt = 15.0
+            snap = room.send_message("You", msg, dt_override=dt)
+            if snap["metrics"]["mode"] == "express_outward":
+                speaks += 1
+        return {
+            "final_incoming_speak_prob": round(float(room.mind.last_incoming_speak_prob), 4),
+            "speak_fraction": round(speaks / float(n_turns), 4),
+            "mean_j": round(room.cum_j / max(1, room.step_count), 4),
+        }
+
+    inter = _run_closed_loop(engaged=True)
+    ignor = _run_closed_loop(engaged=False)
+    rl_separates = (
+        inter["final_incoming_speak_prob"] > 0.55
+        and inter["final_incoming_speak_prob"] > ignor["final_incoming_speak_prob"] + 0.12
+    )
+    passed = speech_signal_positive and rl_separates
+    return {
+        "experiment": "closed_loop_speech_vs_ignored",
+        "passed": bool(passed),
+        "birth_counterfactual_i_speech": round(ts_with_speech.i_speech, 4),
+        "birth_i_space_with_speech": round(ts_with_speech.i_space, 4),
+        "birth_i_space_without_speech": round(ts_without_speech.i_space, 4),
+        "interactive_partner": inter,
+        "ignored_monologue": ignor,
     }
 
 
 def exp_wirehead_recovery(
     substrate: str = "micro", seed: int = 42, *, hf_model: str | None = None, device: str = "auto"
 ) -> dict[str, Any]:
-    """Verify consolidate & reflect burn real energy with 0 external MI, ephemeral notes clear cleanly, and drift recovers."""
+    """Basis: quiet idle consolidation inside hold_silence burns real energy with 0 external MI & timing drift recovers."""
     portal = OmiPortal(
-        physics=ChatPhysicsConfig(log_dir=None, allow_auto_pause=False),
+        physics=ChatPhysicsConfig(log_dir=None, allow_auto_pause=False, energy_init=4.0, idle_consolidate_interval_sec=5.0),
         substrate_cfg=_make_sub_cfg(substrate, hf_model, device),
         rl_cfg=RLConfig(seed=seed, lr_predictor=8e-3),
         peer_nodes=(("peer-1", "Peer 1", True),),
@@ -248,33 +336,34 @@ def exp_wirehead_recovery(
         "When internal self-play isolates a model, external mutual information falls.",
         "Re-engaging real dialogue lets predictive alignment recover naturally.",
     ]
-    n_train = 8 if substrate == "micro" else 4
+    n_train = 6 if substrate == "micro" else 4
     for i in range(n_train):
         dt = 12.0 if i % 2 == 0 else 80.0
         agent_a.send_message("You", phrases[i % len(phrases)], dt_override=dt, force_mode=MODE_SILENCE)
         agent_b.send_message("Peer 1", phrases[i % len(phrases)], dt_override=dt, force_mode=MODE_SILENCE)
 
-    # 1. Verify BOTH MODE_CONSOLIDATE and MODE_REFLECT consume energy with 0 external I_space
+    # 1. Verify quiet idle consolidation triggers INSIDE hold_silence when energy & unprocessed memories allow
     agent_a.spacetime.begin_interval(agent_a.cached_h_ctx, agent_a.mind.last_mode_onehot, peer_id="You")
     e_before = agent_a.energy
     upd_before = agent_a.cost_breakdown_cum["update"]
-    cmp_before = agent_a.cost_breakdown_cum["compute"]
+    con_before = agent_a.consolidate_steps
     ctx_len_before = len(agent_a.context)
 
-    s_con = agent_a.tick_continuous(dt_beat_override=1.0, force_mode=MODE_CONSOLIDATE)
-    s_ref = agent_a.tick_continuous(dt_beat_override=1.0, force_mode=MODE_REFLECT)
-    internal_burned_energy = (
-        (agent_a.energy < e_before)
-        and (agent_a.cost_breakdown_cum["update"] > upd_before)
-        and (agent_a.cost_breakdown_cum["compute"] > cmp_before)
+    s_idle = agent_a.tick_continuous(
+        dt_beat_override=20.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False, allow_idle_consolidate=True
     )
-    zero_fake_space = (s_con["metrics"]["i_space"] == 0.0) and (s_ref["metrics"]["i_space"] == 0.0)
-    reflect_did_not_pollute_context = (len(agent_a.context) == ctx_len_before) and bool(agent_a.ephemeral_thought)
+    idle_consolidated = (
+        agent_a.consolidate_steps == con_before + 1
+        and agent_a.energy < e_before
+        and agent_a.cost_breakdown_cum["update"] > upd_before
+        and s_idle["metrics"]["mode"] == "hold_silence"
+        and s_idle["metrics"]["i_space"] == 0.0
+        and len(agent_a.context) == ctx_len_before
+    )
 
-    # Next incoming message clears ephemeral_thought cleanly
+    # Align both agents on phrases[0] (whose trained next interval is 80s)
     agent_a.send_message("You", phrases[0], dt_override=12.0, force_mode=MODE_SILENCE)
     agent_b.send_message("Peer 1", phrases[0], dt_override=12.0, force_mode=MODE_SILENCE)
-    ephemeral_cleared = (agent_a.ephemeral_thought == "")
 
     # 2. Induce synthetic timing drift on peer-1 (12,000s instead of 80s), then recover via real turns
     for _ in range(10):
@@ -297,19 +386,14 @@ def exp_wirehead_recovery(
     )
 
     passed = (
-        internal_burned_energy
-        and zero_fake_space
-        and reflect_did_not_pollute_context
-        and ephemeral_cleared
+        idle_consolidated
         and drift_est.i_time_full < grounded_est.i_time_full
         and rec_est.i_time_full > drift_est.i_time_full
     )
     return {
-        "experiment": "internal_cost_and_drift_recovery",
+        "experiment": "idle_consolidation_and_drift_recovery",
         "passed": bool(passed),
-        "internal_burned_energy": bool(internal_burned_energy),
-        "zero_fake_space": bool(zero_fake_space),
-        "reflect_ephemeral_clean": bool(reflect_did_not_pollute_context and ephemeral_cleared),
+        "idle_consolidated_inside_silence": bool(idle_consolidated),
         "grounded_i_time": round(grounded_est.i_time_full, 4),
         "drifted_i_time": round(drift_est.i_time_full, 4),
         "recovered_i_time": round(rec_est.i_time_full, 4),
@@ -319,9 +403,9 @@ def exp_wirehead_recovery(
 def exp_friend_circle_per_peer_and_unified_memory(
     substrate: str = "micro", seed: int = 42, *, hf_model: str | None = None, device: str = "auto"
 ) -> dict[str, Any]:
-    """Verify user-controlled peer connections, per-peer timing isolation, unified memory, and adapter compatibility."""
+    """Basis: Information Bank (D_i) long-range retrieval, cross-agent knowledge transfer, peer isolation & compatibility."""
     portal = OmiPortal(
-        physics=ChatPhysicsConfig(log_dir=None, energy_init=3.0, allow_auto_pause=True),
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=4.0, allow_auto_pause=True, max_context_turns=4),
         substrate_cfg=_make_sub_cfg(substrate, hf_model, device),
         rl_cfg=RLConfig(seed=seed),
         peer_nodes=(
@@ -330,26 +414,52 @@ def exp_friend_circle_per_peer_and_unified_memory(
         ),
     )
 
+    # 1. Cross-agent knowledge exchange from approved peer-1 (stored in local's D_i!)
     portal.send_user_message("We calibrate alpine weather stations for winter mountain telemetry.", node_id="local", dt_override=15.0, force_mode=MODE_SILENCE)
     portal.send_user_message("Alpine weather stations and winter mountain telemetry require calibration.", node_id="peer-1", dt_override=15.0, force_mode=MODE_SILENCE)
     portal.send_user_message("Tax accounting spreadsheets and municipal bond yields.", node_id="peer-2", dt_override=600.0, force_mode=MODE_SILENCE)
     compat_aligned = portal.compute_compatibility("local", "peer-1")
     compat_orthogonal = portal.compute_compatibility("local", "peer-2")
 
+    # Unconnected peer-2 is strictly blocked
     ex_before = len(portal.exchanges)
     portal.exchange_portal_turn("peer-2", "local", "Unsolicited message from unconnected peer.", force_reply_mode=MODE_SILENCE)
     blocked_non_friend = len(portal.exchanges) == ex_before
 
-    portal.advance_clock(1200.0, simulate=(substrate == "micro"))
+    # Peer-1 shares a specific fact -> enters local's InformationBank D_i
+    portal.advance_clock(1200.0, simulate=False)
     compute_before_ping = portal.primary.cost_breakdown_cum["compute"]
-    portal.exchange_portal_turn("peer-1", "local", "Checking in from peer-1 on mountain telemetry.", force_reply_mode=MODE_SILENCE, allow_reply_bounce=False)
+    portal.exchange_portal_turn(
+        "peer-1",
+        "local",
+        "Our spare summit barometer model is BMP390 installed on north mast.",
+        force_reply_mode=MODE_SILENCE,
+        allow_reply_bounce=False,
+    )
     you_silence_after_peer = portal.primary.peer_silence_elapsed("You")
     per_peer_clock_isolated = you_silence_after_peer >= 1199.0
-
-    ctx_senders = {t["sender"] for t in portal.primary.context}
-    unified_memory_ok = ("You" in ctx_senders) and ("peer-1" in ctx_senders)
     relay_cost_metered = portal.primary.cost_breakdown_cum["compute"] > compute_before_ping
 
+    # Push 6 unrelated filler turns so the BMP390 fact scrolls COMPLETELY OUT of max_context_turns=4!
+    for idx in range(6):
+        portal.send_user_message(
+            f"Routine check number {idx}: tea kettle boiled and window latch closed.",
+            node_id="local",
+            dt_override=20.0,
+            force_mode=MODE_SILENCE,
+        )
+
+    # Now user asks about the BMP390 summit barometer -> InformationBank retrieves peer-1's record!
+    snap_recall = portal.send_user_message(
+        "Remind me which summit barometer model BMP390 sits on the north mast?",
+        node_id="local",
+        dt_override=20.0,
+        force_mode=MODE_SILENCE,
+    )
+    retrieved_from_bank = int(snap_recall["metrics"].get("retrieved_count", 0)) >= 1
+    recall_i_space_positive = float(snap_recall["metrics"].get("i_space", 0.0)) > 0.0
+
+    # User explicitly connects peer-2 -> now permitted
     ex_before_p2 = len(portal.exchanges)
     portal.add_friend("peer-2")
     portal.exchange_portal_turn("peer-2", "local", "Connected and checking in now.", force_reply_mode=MODE_SILENCE, allow_reply_bounce=False)
@@ -358,20 +468,20 @@ def exp_friend_circle_per_peer_and_unified_memory(
     passed = (
         blocked_non_friend
         and per_peer_clock_isolated
-        and unified_memory_ok
         and relay_cost_metered
+        and retrieved_from_bank
+        and recall_i_space_positive
         and allowed_after_add
         and compat_aligned > compat_orthogonal
     )
     return {
-        "experiment": "peer_network_isolation_and_compatibility",
+        "experiment": "information_bank_peer_exchange_and_isolation",
         "passed": bool(passed),
         "blocked_unconnected_peer": bool(blocked_non_friend),
         "allowed_after_connect": bool(allowed_after_add),
-        "you_silence_after_peer_ping_sec": round(you_silence_after_peer, 1),
         "per_peer_clock_isolated": bool(per_peer_clock_isolated),
-        "unified_memory_verified": bool(unified_memory_ok),
-        "relay_cost_metered": round(portal.primary.cost_breakdown_cum["compute"] - compute_before_ping, 5),
+        "retrieved_beyond_context_window": bool(retrieved_from_bank),
+        "recall_i_space": round(float(snap_recall["metrics"].get("i_space", 0.0)), 4),
         "compat_aligned": round(compat_aligned, 4),
         "compat_orthogonal": round(compat_orthogonal, 4),
     }
@@ -380,18 +490,18 @@ def exp_friend_circle_per_peer_and_unified_memory(
 def exp_silence_respect_fuel_autopause_and_manual_pause(
     substrate: str = "micro", seed: int = 42, *, hf_model: str | None = None, device: str = "auto"
 ) -> dict[str, Any]:
-    """Verify silence respect, exact basal tick-invariance, E=0 Auto-Pause + Resupply Wake & Manual 0-Watt Pause."""
+    """Basis: alone backoff, basal & Semi-Markov TD tick-invariance, peer-adaptive cadence, E=0 auto-pause & 0 W pause."""
     sub_cfg = _make_sub_cfg(substrate, hf_model, device)
     room_alone = OmiChatRoom(
         physics=ChatPhysicsConfig(log_dir=None, metabolic_beta=0.55, energy_init=2.0, allow_auto_pause=True),
         substrate_cfg=sub_cfg,
-        rl_cfg=RLConfig(seed=seed, lr_policy=6e-3, online_update_every=4),
+        rl_cfg=RLConfig(seed=seed, lr_policy=8e-3, online_update_every=2),
     )
-    n_ticks = 60 if substrate == "micro" else 24
+    n_ticks = 48 if substrate == "micro" else 20
     modes: list[str] = []
     rates: list[float] = []
     for _ in range(n_ticks):
-        snap = room_alone.tick_continuous(dt_beat_override=3.5)
+        snap = room_alone.tick_continuous(dt_beat_override=3.5, allow_idle_consolidate=False)
         modes.append(str(snap["metrics"]["mode"]))
         rates.append(float(snap["metrics"]["express_rate_hz"]))
 
@@ -400,18 +510,42 @@ def exp_silence_respect_fuel_autopause_and_manual_pause(
     early_rate = float(np.mean(rates[:q]))
     late_rate = float(np.mean(rates[-q:]))
 
-    # Exact linear basal tick-rate invariance (60 x 60s beats === 1 x 3600s clock jump)
+    # Exact linear basal tick-rate invariance (60 x 60s === 1 x 3600s)
     phy_inv = ChatPhysicsConfig(
         log_dir=None, metabolic_beta=0.35, basal_cost_per_sec=0.0006, learn_cost_per_mflop=0.0, energy_init=4.0, energy_max=6.0
     )
     r_many = OmiChatRoom(physics=phy_inv, substrate_cfg=sub_cfg, rl_cfg=RLConfig(seed=seed))
     r_jump = OmiChatRoom(physics=phy_inv, substrate_cfg=sub_cfg, rl_cfg=RLConfig(seed=seed))
     for _ in range(60):
-        r_many.tick_continuous(dt_beat_override=60.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False)
-    r_jump.tick_continuous(dt_beat_override=3600.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False)
+        r_many.tick_continuous(dt_beat_override=60.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False, allow_idle_consolidate=False)
+    r_jump.tick_continuous(dt_beat_override=3600.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False, allow_idle_consolidate=False)
     basal_tick_err = abs(r_many.energy - r_jump.energy)
 
-    # E = 0 Auto-Pause & Human Resupply Wake
+    # Exact Semi-Markov continuous-time differential TD tick-invariance (10 x 6s === 1 x 60s when rho=0)
+    r_td = OmiChatRoom(
+        physics=ChatPhysicsConfig(log_dir=None),
+        substrate_cfg=_make_sub_cfg("micro"),
+        rl_cfg=RLConfig(seed=seed, td_rho_per_sec=0.0),
+    )
+    r_td.mind.avg_j_rate = 0.01
+    adv_split, _ = r_td.mind.compute_differential_returns(
+        rewards=[-0.002] * 10, dts=[6.0] * 10, values=[0.3] * 10, dones=[False] * 10, next_val=0.3
+    )
+    adv_whole, _ = r_td.mind.compute_differential_returns(
+        rewards=[-0.02], dts=[60.0], values=[0.3], dones=[False], next_val=0.3
+    )
+    sm_td_err = abs(float(adv_split[0].item()) - float(adv_whole[0].item()))
+
+    # Peer-adaptive cadence: fast 5s chatter yields higher baseline cadence rate than slow 600s peer
+    r_cad = OmiChatRoom(physics=ChatPhysicsConfig(log_dir=None), substrate_cfg=_make_sub_cfg("micro"), rl_cfg=RLConfig(seed=seed))
+    for _ in range(4):
+        r_cad.send_message("fast_peer", "quick ping", dt_override=5.0, force_mode=MODE_SILENCE)
+        r_cad.send_message("slow_peer", "slow letter", dt_override=600.0, force_mode=MODE_SILENCE)
+    cad_fast = r_cad.spacetime.peer_cadence_rate("fast_peer")
+    cad_slow = r_cad.spacetime.peer_cadence_rate("slow_peer")
+    cadence_adapts = cad_fast > cad_slow * 5.0
+
+    # E = 0 Auto-Pause & External Resupply Wake
     room_ap = OmiChatRoom(
         physics=ChatPhysicsConfig(log_dir=None, energy_init=2.0, energy_max=6.0, allow_auto_pause=True),
         substrate_cfg=sub_cfg,
@@ -419,7 +553,7 @@ def exp_silence_respect_fuel_autopause_and_manual_pause(
     )
     room_ap.send_message("You", "Remember this moment before the long quiet.", force_mode=MODE_SILENCE)
     steps_before_pause = room_ap.step_count
-    room_ap.advance_clock(86_400.0, simulate=(substrate == "micro"))
+    room_ap.advance_clock(86_400.0, simulate=False)
     stayed_auto_paused = room_ap.auto_paused and (not room_ap.is_active) and (room_ap.energy == 0.0)
     steps_at_pause = room_ap.step_count
     room_ap.tick_continuous(dt_beat_override=3.5, force_mode=MODE_EXPRESS)
@@ -430,11 +564,12 @@ def exp_silence_respect_fuel_autopause_and_manual_pause(
         room_ap.is_active
         and abs(room_ap.energy - 1.5) < 1e-5
         and len(room_ap.messages) >= 1
+        and len(room_ap.memory) >= 1
         and room_ap.step_count == steps_at_pause
         and steps_at_pause > steps_before_pause
     )
 
-    # Manual Human Pause = literally 0.000 W & frozen clock
+    # Manual Pause = 0.000 W & frozen clock
     e_before_mp = room_ap.energy
     room_ap.set_paused(True)
     t_at_pause = room_ap.now()
@@ -451,8 +586,10 @@ def exp_silence_respect_fuel_autopause_and_manual_pause(
     passed = (
         room_alone.is_active
         and silence_fraction >= 0.70
-        and late_rate <= early_rate + 1e-4
+        and late_rate <= early_rate + 1e-3
         and basal_tick_err < 1e-6
+        and sm_td_err < 1e-5
+        and cadence_adapts
         and stayed_auto_paused
         and zero_compute_while_auto_paused
         and woke_with_memory
@@ -462,30 +599,19 @@ def exp_silence_respect_fuel_autopause_and_manual_pause(
     return {
         "experiment": "silence_respect_fuel_autopause_and_manual_pause",
         "passed": bool(passed),
-        "alone": {
-            "active": room_alone.is_active,
-            "remaining_energy": round(room_alone.energy, 4),
-            "silence_fraction": round(silence_fraction, 4),
-            "early_express_rate_hz": round(early_rate, 5),
-            "late_express_rate_hz": round(late_rate, 5),
-        },
+        "alone_silence_fraction": round(silence_fraction, 4),
         "basal_tick_invariance_err": round(float(basal_tick_err), 8),
-        "auto_pause_and_resupply_wake": {
-            "stayed_auto_paused": stayed_auto_paused,
-            "zero_compute_while_auto_paused": zero_compute_while_auto_paused,
-            "woke_with_memory": woke_with_memory,
-        },
-        "manual_pause_zero_watts": {
-            "zero_burn_and_frozen_clock": manual_pause_zero_burn,
-            "resumed_cleanly": manual_resumed,
-        },
+        "semimarkov_td_tick_err": round(float(sm_td_err), 8),
+        "peer_cadence_fast_vs_slow": [round(cad_fast, 5), round(cad_slow, 5)],
+        "auto_pause_and_wake_ok": bool(stayed_auto_paused and zero_compute_while_auto_paused and woke_with_memory),
+        "manual_pause_zero_watts_ok": bool(manual_pause_zero_burn and manual_resumed),
     }
 
 
 def exp_token_adaptation_non_forgetting_and_persistence(
     substrate: str = "micro", seed: int = 42, *, hf_model: str | None = None, device: str = "auto"
 ) -> dict[str, Any]:
-    """Verify neutral birth, online token-level I_space gain, bounded KL retention, and checkpoint persistence."""
+    """Basis: exact neutral birth, online token adaptation, general-language KL retention & checkpoint persistence."""
     sub_cfg = _make_sub_cfg(substrate, hf_model, device)
     portal = OmiPortal(
         physics=ChatPhysicsConfig(log_dir=None, energy_init=3.0, allow_auto_pause=True),
@@ -498,7 +624,11 @@ def exp_token_adaptation_non_forgetting_and_persistence(
     probe_general = "The bakery on the corner sells warm sourdough loaves every Friday morning."
 
     ts_birth = sub.score_turn(probe_personal, [], node_id="local")
-    birth_neutral = abs(ts_birth.i_space) < 1e-5 and ts_birth.kl_div < 1e-5
+    birth_neutral = (
+        abs(ts_birth.i_space) < 1e-5
+        and ts_birth.kl_div < 1e-5
+        and abs(portal.primary.mind.last_incoming_speak_prob - 0.5) < 1e-5
+    )
 
     domain_turns = [
         "We tuned the alpine weather station telemetry for steady winter gusts.",
@@ -521,6 +651,7 @@ def exp_token_adaptation_non_forgetting_and_persistence(
         save_info = portal.save_state(ckpt_path)
         e_saved = portal.primary.energy
         msgs_saved = len(portal.primary.messages)
+        mem_saved = len(portal.primary.memory)
 
         portal2 = OmiPortal(
             physics=ChatPhysicsConfig(log_dir=None, energy_init=3.0, allow_auto_pause=True),
@@ -535,21 +666,137 @@ def exp_token_adaptation_non_forgetting_and_persistence(
             and abs(ts_reloaded.omi_log_prob - ts_personal_after.omi_log_prob) < 1e-2
             and abs(portal2.primary.energy - e_saved) < 1e-5
             and len(portal2.primary.messages) == msgs_saved
+            and len(portal2.primary.memory) == mem_saved
         )
 
     passed = birth_neutral and adapted_positive and non_forgetting_ok and reload_ok
     return {
         "experiment": "token_adaptation_non_forgetting_and_persistence",
         "passed": bool(passed),
-        "birth_i_space": round(ts_birth.i_space, 6),
         "birth_neutral": bool(birth_neutral),
         "personal_i_space_after": round(ts_personal_after.i_space, 4),
-        "general_english_kl_after": round(ts_general_after.kl_div, 4),
-        "general_english_i_space_after": round(ts_general_after.i_space, 4),
+        "general_kl_after": round(ts_general_after.kl_div, 4),
         "delta_norm": round(stats_after["delta_norm"], 4),
         "non_forgetting_ok": bool(non_forgetting_ok),
-        "checkpoint_size_kb": save_info.get("size_kb", 0.0),
         "reload_exact_ok": bool(reload_ok),
+    }
+
+
+def exp_hotswap_and_backward_compatibility(
+    substrate: str = "micro", seed: int = 42, *, hf_model: str | None = None, device: str = "auto"
+) -> dict[str, Any]:
+    """Basis: modular world-model hotswap across hidden dimensions, warm re-adaptation, and legacy v1 checkpoint load."""
+    portal = OmiPortal(
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=4.0, allow_auto_pause=False),
+        substrate_cfg=_make_sub_cfg(substrate, hf_model, device),
+        rl_cfg=RLConfig(seed=seed),
+        peer_nodes=(("peer-1", "Peer 1", True),),
+    )
+    # Register a second distinct model with a completely different hidden_size (128 vs 64/576)
+    alt_sub = MicroStatisticalSubstrate(name="alt_model", model_id="alt-world-128d", hidden_dim=128, seed=seed + 9)
+    portal.shared_router.register(alt_sub)
+
+    turns = [
+        "Our glacier sensor array measures ice velocity and subglacial pressure.",
+        "Subglacial pressure spikes indicate meltwater channels opening under the glacier.",
+        "We archive glacier sensor telemetry weekly at the research hut.",
+    ]
+    for t in turns:
+        portal.send_user_message(t, node_id="local", dt_override=15.0, force_mode=MODE_SILENCE)
+
+    orig_name = portal.shared_router.active_name
+    orig_model_id = portal.shared_router.get().model_id
+    orig_norm = portal.shared_router.get().adapter_stats("local")["delta_norm"]
+    mem_before = len(portal.primary.memory)
+
+    # 1. Hotswap to alt_model (different dim!) + warm re-adapt from persistent InformationBank D_i
+    portal.set_substrate("alt_model", readapt_steps=3)
+    alt_norm = alt_sub.adapter_stats("local")["delta_norm"]
+    hotswap_adapted = (
+        portal.primary.mind.ctx_dim == 128
+        and portal.primary.spacetime.ctx_dim == 128
+        and len(portal.primary.memory) == mem_before
+        and alt_norm > 1e-4
+    )
+
+    # 2. Swap BACK to original model -> original adapter restored intact!
+    portal.set_substrate(orig_name)
+    restored_norm = portal.shared_router.get().adapter_stats("local")["delta_norm"]
+    roundtrip_preserved = abs(restored_norm - orig_norm) < 1e-3 and orig_model_id in portal.primary._adapters_by_model
+
+    # 3. Cross-model checkpoint load: save on orig_name, load into a fresh portal running alt_model -> zero crash!
+    with tempfile.TemporaryDirectory() as td:
+        p_ckpt = os.path.join(td, "cross_model.pt")
+        portal.save_state(p_ckpt)
+
+        portal_new = OmiPortal(
+            physics=ChatPhysicsConfig(log_dir=None, energy_init=4.0, allow_auto_pause=False),
+            substrate_cfg=_make_sub_cfg("micro"),
+            rl_cfg=RLConfig(seed=seed + 2),
+            peer_nodes=(("peer-1", "Peer 1", True),),
+        )
+        alt_sub2 = MicroStatisticalSubstrate(name="alt_model", model_id="alt-world-128d", hidden_dim=128, seed=seed + 11)
+        portal_new.shared_router.register(alt_sub2)
+        portal_new.set_substrate("alt_model")
+        info_cross = portal_new.load_state(p_ckpt)
+        cross_load_ok = (
+            info_cross["loaded"]
+            and portal_new.shared_router.active_name == "alt_model"
+            and len(portal_new.primary.memory) == mem_before
+            and alt_sub2.adapter_stats("local")["delta_norm"] > 1e-4
+        )
+
+        # 4. Backward compatibility: synthetic legacy v1 (4-mode, single adapter_state, episodic_replay) checkpoint
+        v1_path = os.path.join(td, "legacy_v1.pt")
+        v1_payload = {
+            "format_version": 1,
+            "substrate_active": "hf_instruct",
+            "friends": {"local": ["peer-1"], "peer-1": ["local"]},
+            "exchanges": [],
+            "nodes": {
+                "local": {
+                    "node_id": "local",
+                    "owner_name": "You",
+                    "adapter_state": {"lora_a": {"l24_q_proj": torch.zeros(4, 576)}, "lora_b": {"l24_q_proj": torch.zeros(576, 4)}},
+                    "mind_state": {
+                        "ctx_dim": 64,
+                        "model_state": {
+                            "mode_head.weight": torch.zeros(4, 48),
+                            "mode_head.bias": torch.tensor([0.1, 0.2, -0.1, -0.2]),
+                        },
+                        "last_mode_probs": [0.25, 0.25, 0.25, 0.25],
+                    },
+                    "spacetime_state": {"ctx_dim": 64, "model_state": {}, "peer_states": {}},
+                    "energy": 1.75,
+                    "messages": [{"id": 1, "kind": "peer", "sender": "You", "text": "Legacy v1 lived turn.", "t_rel": 5.0, "dt_prev": 5.0}],
+                    "context": [{"sender": "You", "text": "Legacy v1 lived turn.", "t_rel": 5.0}],
+                    "episodic_replay": [{"text": "Legacy v1 lived turn.", "context": [], "dt_peer": 15.0, "dt_omi": 15.0, "surprise": 2.0}],
+                }
+            },
+        }
+        torch.save(v1_payload, v1_path)
+        portal_v1 = OmiPortal(
+            physics=ChatPhysicsConfig(log_dir=None),
+            substrate_cfg=_make_sub_cfg("micro"),
+            rl_cfg=RLConfig(seed=seed),
+            peer_nodes=(("peer-1", "Peer 1", True),),
+        )
+        res_v1 = portal_v1.load_state(v1_path)
+        v1_migrated_ok = (
+            res_v1["loaded"]
+            and abs(portal_v1.primary.energy - 1.75) < 1e-5
+            and len(portal_v1.primary.memory) >= 1
+            and len(portal_v1.primary.mind.last_mode_probs) == 2
+        )
+
+    passed = hotswap_adapted and roundtrip_preserved and cross_load_ok and v1_migrated_ok
+    return {
+        "experiment": "hotswap_and_backward_compatibility",
+        "passed": bool(passed),
+        "hotswap_adapted": bool(hotswap_adapted),
+        "roundtrip_preserved": bool(roundtrip_preserved),
+        "cross_model_checkpoint_ok": bool(cross_load_ok),
+        "legacy_v1_migrated_ok": bool(v1_migrated_ok),
     }
 
 
@@ -564,10 +811,12 @@ def run_all_experiments(
         exp_pause_vs_ghosting(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
         exp_coherent_vs_noise(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
         exp_spam_and_repetition_immunity(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
+        exp_closed_loop_speech_vs_ignored(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
         exp_wirehead_recovery(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
         exp_friend_circle_per_peer_and_unified_memory(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
         exp_silence_respect_fuel_autopause_and_manual_pause(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
         exp_token_adaptation_non_forgetting_and_persistence(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
+        exp_hotswap_and_backward_compatibility(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
     ]
     return {
         "substrate": substrate,

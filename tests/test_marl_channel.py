@@ -1,4 +1,4 @@
-"""Tests for agent runtime, 4 action modes, continuous-time simulation, persistence, peers, and verification suite."""
+"""Tests for agent runtime, 2 outward modes + idle consolidation, continuous-time simulation, peers, and all 9 basis experiments."""
 
 from __future__ import annotations
 
@@ -8,14 +8,14 @@ import time
 
 from config import ChatPhysicsConfig, RLConfig, SubstrateConfig
 from core.channel import OmiChatRoom
-from core.mind import MODE_CONSOLIDATE, MODE_EXPRESS, MODE_REFLECT, MODE_SILENCE
+from core.mind import MODE_EXPRESS, MODE_SILENCE
 from core.portal import OmiPortal
 from eval.experiments import run_all_experiments
 
 
-def test_room_birth_state_four_modes_and_ephemeral_reflect() -> None:
+def test_room_birth_state_two_modes_and_idle_consolidation() -> None:
     room = OmiChatRoom(
-        physics=ChatPhysicsConfig(log_dir=None),
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=4.0, idle_consolidate_interval_sec=5.0),
         substrate_cfg=SubstrateConfig(active_substrate="micro"),
         rl_cfg=RLConfig(seed=42),
     )
@@ -24,23 +24,34 @@ def test_room_birth_state_four_modes_and_ephemeral_reflect() -> None:
     assert s0["active"] is True
     assert "model" in s0 and s0["model"]["substrate"] == "micro"
     assert abs(s0["metrics"]["i_rel"]) < 1e-6
+    assert abs(s0["metrics"]["incoming_speak_prob"] - 0.5) < 1e-4
     assert s0["messages"] == []
 
-    # Silence, Consolidate, and Reflect do not emit user-facing bubbles
-    room.tick_continuous(force_mode=MODE_SILENCE)
-    room.tick_continuous(force_mode=MODE_CONSOLIDATE)
-    room.tick_continuous(force_mode=MODE_REFLECT)
+    # Quiet tick with empty InformationBank performs passive rest (0 consolidations, 0 messages)
+    room.tick_continuous(dt_beat_override=10.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False)
     assert room.snapshot()["messages"] == []
+    assert room.consolidate_steps == 0
+
+    # User message enters InformationBank D_i; next quiet tick with sufficient interval consolidates inside hold_silence
+    room.send_message("You", "Sharing quiet alpine telemetry presence.", force_mode=MODE_SILENCE)
+    assert len(room.memory) == 1
+    assert room.memory.unconsolidated_count == 1
+
+    s_idle = room.tick_continuous(
+        dt_beat_override=20.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False, allow_idle_consolidate=True
+    )
     assert room.consolidate_steps == 1
-    assert room.reflect_steps == 1
-    assert room.ephemeral_thought != ""
-    assert room.context == []
+    assert room.memory.unconsolidated_count == 0
+    assert s_idle["metrics"]["mode"] == "hold_silence"
+    assert s_idle["metrics"]["i_space"] == 0.0
 
-    # Next incoming turn clears ephemeral_thought cleanly
-    room.send_message("You", "Sharing quiet presence together.", force_mode=MODE_SILENCE)
-    assert room.ephemeral_thought == ""
+    # Once caught up, further quiet ticks stay at passive rest (do not burn consolidation energy!)
+    room.tick_continuous(
+        dt_beat_override=20.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False, allow_idle_consolidate=True
+    )
+    assert room.consolidate_steps == 1
 
-    # Spontaneous activation emits a message bubble
+    # Spontaneous outward activation emits a message bubble
     s_spont = room.tick_continuous(force_mode=MODE_EXPRESS)
     assert len(s_spont["messages"]) == 2
     assert s_spont["messages"][-1]["kind"] == "omi"
@@ -81,7 +92,6 @@ def test_portal_peers_autopause_persistence_resupply_pause_and_reset() -> None:
         assert s0["portal"]["friend_count"] == 1
         assert len(s0["portal"]["recommendations"]) == 2
 
-        # Unconnected peer-2 blocked until user connects it
         ex_before = s0["portal"]["exchange_count"]
         portal.exchange_portal_turn("peer-2", "local", "Uninvited ping.", require_friendship=True)
         assert portal.snapshot()["portal"]["exchange_count"] == ex_before
@@ -95,7 +105,6 @@ def test_portal_peers_autopause_persistence_resupply_pause_and_reset() -> None:
         assert snap_ex["portal"]["exchange_count"] >= 1
         assert any(c["sender"] == "peer-2" for c in portal.primary.context)
 
-        # +1d drains E -> 0 -> Auto-Pause -> persisted to disk -> reload into brand-new OmiPortal -> wake with +1.0 E!
         snap_1d = portal.advance_clock(86_400.0)
         assert snap_1d["active"] is False and snap_1d["auto_paused"] is True and snap_1d["energy"] == 0.0
         assert os.path.exists(ckpt)
@@ -110,23 +119,22 @@ def test_portal_peers_autopause_persistence_resupply_pause_and_reset() -> None:
         assert sr_load["auto_paused"] is True and sr_load["energy"] == 0.0
         assert sr_load["portal"]["friend_count"] == 2
         assert len(sr_load["messages"]) == len(snap_1d["messages"])
+        assert len(portal_reloaded.primary.memory) == len(portal.primary.memory)
 
-        # Human grants +1.0 E after server restart -> wakes exact same Omi with lived memory intact!
         snap_wake = portal_reloaded.grant_energy(1.0)
         assert snap_wake["active"] is True and snap_wake["auto_paused"] is False
         assert abs(snap_wake["energy"] - 1.0) < 1e-5
         assert len(snap_wake["messages"]) == len(snap_1d["messages"])
 
-        # Manual Pause = literally 0.000 W & frozen clock
         e_mp = snap_wake["energy"]
         portal_reloaded.set_paused(True)
         snap_mp = portal_reloaded.advance_clock(3600.0)
         assert snap_mp["manual_paused"] is True and abs(snap_mp["energy"] - e_mp) < 1e-6
         assert portal_reloaded.set_paused(False)["active"] is True
 
-        # Reset wipes back to neutral birth
         s_reset = portal_reloaded.reset()
         assert s_reset["step"] == 0 and s_reset["active"] is True and s_reset["messages"] == []
+        assert len(portal_reloaded.primary.memory) == 0
 
 
 def test_gillespie_fast_forward_simulates_outputs_and_conserves_fuel() -> None:
@@ -147,7 +155,6 @@ def test_gillespie_fast_forward_simulates_outputs_and_conserves_fuel() -> None:
     spont = [m for m in s_ff["messages"] if m["kind"] == "omi" and m.get("meta", {}).get("spontaneous")]
     assert len(spont) >= 1
 
-    # Manual Pause freezes clock, step, and fuel at 0.000 W
     room.set_paused(True)
     snap_p0 = room.snapshot()
     snap_p1 = room.advance_clock(3600.0)
@@ -156,14 +163,13 @@ def test_gillespie_fast_forward_simulates_outputs_and_conserves_fuel() -> None:
     assert abs(snap_p1["t_rel"] - snap_p0["t_rel"]) < 1e-6
     room.set_paused(False)
 
-    # +1d auto-pauses cleanly with exact energy conservation
     s_ap = room.advance_clock(86_400.0)
     assert s_ap["auto_paused"] is True and s_ap["active"] is False and s_ap["energy"] == 0.0
     burned_ap = sum(s_ap["cost_breakdown_cum"].values())
     assert abs((s_ap["total_energy_granted"] - s_ap["energy"]) - burned_ap) < 1e-3
 
 
-def test_all_seven_empirical_experiments_pass() -> None:
+def test_all_nine_basis_experiments_pass() -> None:
     res = run_all_experiments(substrate="micro", seed=42)
-    assert res["passed_count"] == 7
+    assert res["passed_count"] == 9, [r for r in res["results"] if not r["passed"]]
     assert res["all_passed"] is True

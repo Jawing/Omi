@@ -727,7 +727,7 @@
 
       <div class="ins-card">
         <div class="ins-head">
-          <span class="ins-title" title="Directed causal influence and 4-mode policy">Policy &amp; Influence</span>
+          <span class="ins-title" title="Directed influence and 2-mode continuous-time policy">Policy &amp; Influence</span>
           <span id="badgeMode" class="ins-badge">hold_silence</span>
         </div>
         <div class="meter-row" title="Effect of agent replies on peer continuation">
@@ -740,29 +740,30 @@
           <div class="meter-track"><div id="barCiRev" class="meter-fill gold" style="width:0%"></div></div>
           <span id="valCiRev" style="width:42px;text-align:right;font-family:monospace;">0.00</span>
         </div>
-        <div style="font-size:10.5px;color:#6E769A;margin-top:6px;display:flex;justify-content:space-between;font-family:monospace;">
-          <span id="probSil" title="Hold silence">Quiet 85%</span>
-          <span id="probExp" title="Generate reply">Speak 5%</span>
-          <span id="probCon" title="Consolidate replay into Δψ">Consol 5%</span>
-          <span id="probRef" title="Ephemeral private reflection">Refl 5%</span>
+        <div style="font-size:10.5px;color:#6E769A;margin-top:6px;display:flex;justify-content:space-between;font-family:monospace;gap:6px;">
+          <span id="probReply" title="Probability of replying when directly addressed">Reply 50%</span>
+          <span id="probIdle" title="Idle tick hold-silence survival probability">Idle quiet 84%</span>
+          <span id="lblInitRate" title="Expected time before spontaneous initiation">Init ~20s</span>
         </div>
       </div>
 
       <div class="ins-card">
         <div class="ins-head">
-          <span class="ins-title" title="Active base model and per-agent low-rank adapter Δψ">Model &amp; Adapter (Δψ)</span>
-          <button id="btnSave" class="btn btn-xs" type="button" title="Save checkpoint to disk">Save</button>
+          <span class="ins-title" title="Active base model, adapter Δψ, and episodic Information Bank">Model &amp; Adapter (Δψ)</span>
+          <span style="display:flex;gap:5px;">
+            <button id="btnReadapt" class="btn btn-xs" type="button" title="Re-adapt Δψ from Information Bank D_i">Re-adapt</button>
+            <button id="btnSave" class="btn btn-xs" type="button" title="Save checkpoint to disk">Save</button>
+          </span>
         </div>
         <div id="modelMetaLine" class="model-meta-line" title="Active model identifier and compute device">HuggingFaceTB/SmolLM2-135M-Instruct · cpu</div>
         <div id="adapterGrid" class="cost-grid">
           <span title="Frobenius norm ||ΔW||_F of learned adapter">‖Δψ‖ <b>0.000</b></span>
           <span title="Symmetric KL divergence D_KL(Q_omi || P_world)">KL <b>0.000</b></span>
           <span title="Adaptive KL weight γ">γ <b>0.25</b></span>
-          <span title="Replay consolidations">consol <b>0</b></span>
-          <span title="Private reflections">refl <b>0</b></span>
+          <span title="Stored records in episodic Information Bank D_i">mem <b>0</b></span>
+          <span title="Idle replay consolidations">consol <b>0</b></span>
           <span title="Checkpoint size on disk" id="saveStatus">disk <b>—</b></span>
         </div>
-        <div id="thoughtBox" class="thought-box"></div>
       </div>
 
       <div class="ins-card">
@@ -1029,22 +1030,10 @@
         <span title="Frobenius norm ||ΔW||_F of learned adapter">‖Δψ‖ <b>${Number(ad.delta_norm || 0).toFixed(3)}</b></span>
         <span title="Symmetric KL divergence D_KL(Q_omi || P_world)">KL <b>${Number(ad.kl_last || 0).toFixed(3)}</b></span>
         <span title="Adaptive KL weight γ">γ <b>${Number(ad.kl_gamma ?? 0.25).toFixed(2)}</b></span>
-        <span title="Replay consolidations">consol <b>${Number(ad.consolidate_steps || 0)}</b></span>
-        <span title="Private reflections">refl <b>${Number(ad.reflect_steps || 0)}</b></span>
+        <span title="Stored records in episodic Information Bank D_i">mem <b>${Number(ad.memory_count || 0)}</b></span>
+        <span title="Idle replay consolidations">consol <b>${Number(ad.consolidate_steps || 0)}</b></span>
         <span title="Checkpoint size on disk" id="saveStatus">disk <b>${escapeHtml(diskLabel)}</b></span>
       `;
-
-      const tb = $("thoughtBox");
-      const thought = (ad.ephemeral_thought || "").trim();
-      if (tb) {
-        if (thought) {
-          tb.style.display = "block";
-          tb.innerHTML = `<b>private note:</b> ${escapeHtml(thought)}`;
-        } else {
-          tb.style.display = "none";
-          tb.innerHTML = "";
-        }
-      }
     }
 
     async function toggleFriend(nodeId, action) {
@@ -1239,11 +1228,12 @@
       $("barCiRev").style.width = `${Math.min(100, cr * 40)}%`;
       $("valCiRev").textContent = cr.toFixed(2);
 
-      const mp = m.mode_probs || [0.85, 0.05, 0.05, 0.05];
-      $("probSil").textContent = `Quiet ${Math.round((mp[0] || 0) * 100)}%`;
-      $("probExp").textContent = `Speak ${Math.round((mp[1] || 0) * 100)}%`;
-      $("probCon").textContent = `Consol ${Math.round((mp[2] || 0) * 100)}%`;
-      $("probRef").textContent = `Refl ${Math.round((mp[3] || 0) * 100)}%`;
+      const pReply = Number(m.incoming_speak_prob ?? 0.5);
+      const pIdle = Number(m.idle_quiet_prob ?? (m.mode_probs ? m.mode_probs[0] : 0.84));
+      const rateHz = Math.max(1e-5, Number(m.express_rate_hz ?? 0.05));
+      $("probReply").textContent = `Reply ${Math.round(pReply * 100)}%`;
+      $("probIdle").textContent = `Idle quiet ${Math.round(pIdle * 100)}%`;
+      $("lblInitRate").textContent = `Init ~${fmtDuration(1.0 / rateHz)}`;
 
       const en = Number(snap.energy ?? m.energy ?? 2.0);
       const emax = Number(snap.energy_max ?? m.energy_max ?? 6.0);
@@ -1340,6 +1330,16 @@
       setBusy(true);
       try {
         renderSnapshot(await api("/api/save", { method: "POST", body: JSON.stringify({}) }));
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    $("btnReadapt").onclick = async () => {
+      if (state.busy) return;
+      setBusy(true);
+      try {
+        renderSnapshot(await api("/api/readapt", { method: "POST", body: JSON.stringify({ steps: 4 }) }));
       } finally {
         setBusy(false);
       }

@@ -8,7 +8,7 @@ import tempfile
 from ui.server import create_app
 
 
-def test_flask_api_model_display_save_fast_forward_and_ui() -> None:
+def test_flask_api_model_display_readapt_save_fast_forward_and_ui() -> None:
     with tempfile.TemporaryDirectory() as td:
         ckpt = os.path.join(td, "portal.pt")
         app = create_app(default_substrate="micro", log_dir=None, state_path=ckpt, enable_heartbeat=False)
@@ -21,9 +21,9 @@ def test_flask_api_model_display_save_fast_forward_and_ui() -> None:
         assert "inspector collapsed" in html
         assert "activeModelBadge" in html
         assert "modelMetaLine" in html
-        assert "thoughtBox" in html
+        assert "btnReadapt" in html
+        assert "probReply" in html and "probIdle" in html and "lblInitRate" in html
         assert "Model &amp; Adapter (Δψ)" in html
-        assert "Consol" in html and "Refl" in html
         assert "Fast-forward" in html
         for forbidden in (
             "welcomeCard",
@@ -33,6 +33,8 @@ def test_flask_api_model_display_save_fast_forward_and_ui() -> None:
             "Wirehead Probe",
             "g_peer",
             "Learned Tone (z_act",
+            "thoughtBox",
+            "Refl 5%",
             'value="micro"',
         ):
             assert forbidden not in html, f"Unexpected legacy UI string found: {forbidden}"
@@ -42,20 +44,27 @@ def test_flask_api_model_display_save_fast_forward_and_ui() -> None:
         s0 = client.get("/api/state").get_json()
         assert s0["step"] == 0 and s0["active"] is True
         assert abs(s0["metrics"]["i_rel"]) < 1e-6
-        assert len(s0["metrics"]["mode_probs"]) == 4
+        assert len(s0["metrics"]["mode_probs"]) == 2
+        assert abs(s0["metrics"]["incoming_speak_prob"] - 0.5) < 1e-4
         assert "model" in s0 and "model_id" in s0["model"]
-        assert "adapter" in s0 and s0["adapter"]["delta_norm"] == 0.0
+        assert "adapter" in s0 and s0["adapter"]["delta_norm"] == 0.0 and s0["adapter"]["memory_count"] == 0
         assert set(s0["cost_breakdown_cum"].keys()) == {"idle", "compute", "update"}
         assert s0["portal"]["total_nodes"] == 4 and s0["portal"]["friend_count"] == 1
+        assert all("model_id" in n for n in s0["portal"]["nodes"])
 
         assert client.post("/api/message", json={"text": "   "}).status_code == 400
 
-        s1 = client.post("/api/message", json={"text": "Hello, checking in."}).get_json()
+        s1 = client.post("/api/message", json={"text": "Hello, checking in about alpine barometer calibration."}).get_json()
         assert s1["step"] == 1
-        assert s1["metrics"]["expected_wait_sec"] >= 20.0
+        assert s1["metrics"]["expected_wait_sec"] >= 10.0
         assert s1["adapter"]["delta_norm"] > 0.0
+        assert s1["adapter"]["memory_count"] == 1
         burned_1 = sum(s1["cost_breakdown_cum"].values())
         assert abs((s1["total_energy_granted"] - s1["energy"]) - burned_1) < 1e-3
+
+        # Re-adapt endpoint replays from InformationBank cleanly
+        s_re = client.post("/api/readapt", json={"steps": 2}).get_json()
+        assert s_re["adapter"]["consolidate_steps"] >= 1
 
         s_save = client.post("/api/save", json={}).get_json()
         assert s_save["last_saved"]["saved"] is True
@@ -89,4 +98,4 @@ def test_flask_api_model_display_save_fast_forward_and_ui() -> None:
 
         sr = client.post("/api/reset", json={}).get_json()
         assert sr["step"] == 0 and sr["active"] is True and sr["messages"] == []
-        assert sr["adapter"]["delta_norm"] == 0.0
+        assert sr["adapter"]["delta_norm"] == 0.0 and sr["adapter"]["memory_count"] == 0

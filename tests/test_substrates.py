@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import torch
 
 from config import SubstrateConfig
 from substrates.hf_open import HFOpenSubstrate
@@ -11,14 +12,20 @@ from substrates.micro import MicroStatisticalSubstrate
 from substrates.router import SubstrateRouter
 
 
-def test_micro_substrate_neutral_birth_token_adaptation_and_compatibility() -> None:
+def test_micro_substrate_neutral_birth_speech_counterfactual_adaptation_and_hotswap() -> None:
     sub = MicroStatisticalSubstrate()
     ctx = [{"sender": "You", "text": "Let us calibrate the mountain weather station telemetry."}]
 
     ts0 = sub.score_turn("Steady winter barometric pressure logs keep calibration reliable.", ctx, node_id="local")
-    assert abs(ts0.i_space) < 1e-6 and abs(ts0.kl_div) < 1e-6
+    assert abs(ts0.i_space) < 1e-6 and abs(ts0.i_speech) < 1e-6 and abs(ts0.kl_div) < 1e-6
     assert ts0.h_ctx.shape == (sub.hidden_size,)
     assert np.isclose(np.linalg.norm(ts0.h_ctx), 1.0, atol=1e-4)
+
+    # Uncancelled forward speech I(B -> A) > 0 even at birth (Delta_psi = 0) when peer answers Omi!
+    ctx_with_omi = ctx + [{"sender": "omi", "text": "Are you using the BMP390 summit barometer sensor?"}]
+    ts_speech = sub.score_turn("Yes the BMP390 summit barometer sensor is mounted.", ctx_with_omi, node_id="local")
+    assert ts_speech.i_speech > 0.05
+    assert ts_speech.i_space > 0.05
 
     sub.learn_read_step("Steady winter barometric pressure logs keep calibration reliable.", ctx, node_id="local", steps=2)
     ts1 = sub.score_turn("Steady winter barometric pressure logs keep calibration reliable.", ctx, node_id="local")
@@ -33,8 +40,10 @@ def test_micro_substrate_neutral_birth_token_adaptation_and_compatibility() -> N
     blob = sub.export_adapter("local")
     sub.reset_adapter("local")
     assert abs(sub.score_turn("Steady winter barometric pressure logs keep calibration reliable.", ctx, node_id="local").i_space) < 1e-6
-    sub.load_adapter("local", blob)
+    assert sub.load_adapter("local", blob) is True
     assert abs(sub.score_turn("Steady winter barometric pressure logs keep calibration reliable.", ctx, node_id="local").omi_log_prob - ts1.omi_log_prob) < 1e-5
+    # Foreign LoRA state rejected cleanly without crashing
+    assert sub.load_adapter("local", {"kind": "hf_lora_adapter", "lora_a": {"l24_q_proj": torch.zeros(4, 576)}}) is False
 
 
 def test_http_substrate_zero_persona_proxy_tier() -> None:
@@ -50,20 +59,25 @@ def test_http_substrate_zero_persona_proxy_tier() -> None:
         {"sender": "You", "text": "Tell me about silence and timing."},
         {"sender": "peer-1", "text": "Noticed a steady rhythm too."},
     ]
-    txt, h_ctx, meta, cost = sub.generate(ctx, node_id="local")
+    txt, h_ctx, meta, cost = sub.generate(ctx, node_id="local", retrieved_memories=["[user] Earlier cadence note."])
     assert len(captured) == 1
     assert all(m["role"] != "system" for m in captured[0])
     assert "[peer-1]: Noticed a steady rhythm too." in captured[0][0]["content"]
+    assert "[user] Earlier cadence note." in captured[0][0]["content"]
     assert txt.startswith("A clear grounded reply")
     assert h_ctx.shape == (sub.hidden_size,)
     assert meta["mode"] == "proxy_http_zero_persona"
     assert cost.c_scalar > 0.05
 
 
-def test_hf_open_substrate_real_smollm2_lora_etime_isolation_and_checkpoint() -> None:
-    """Integration test on HuggingFaceTB/SmolLM2-135M-Instruct verifying birth neutrality,
-    per-agent LoRA isolation, time embedding gradients, speech PG, natural generation,
-    private reflection isolation from P_world, and adapter save/load round-trip.
+def test_hf_open_substrate_real_smollm2_3dist_lora_etime_memory_and_safe_hotswap() -> None:
+    """Integration test on HuggingFaceTB/SmolLM2-135M-Instruct verifying:
+    - Exact birth neutrality (I_space = 0, KL = 0)
+    - Uncancelled forward speech I_speech > 0 at Delta_psi = 0 when user answers Omi
+    - Template-agnostic zero-persona formatting
+    - Per-agent LoRA isolation, time embedding gradients, speech PG, natural generation
+    - Retrieved InformationBank memories visible only to Q_omi (never P_world)
+    - Exact checkpoint round-trip AND shape-safe rejection of foreign-dim LoRA states
     """
     sub = HFOpenSubstrate(
         model_id="HuggingFaceTB/SmolLM2-135M-Instruct",
@@ -77,9 +91,18 @@ def test_hf_open_substrate_real_smollm2_lora_etime_isolation_and_checkpoint() ->
 
     ts0 = sub.score_turn(target_msg, ctx, dt_peer_sec=30.0, node_id="local")
     assert abs(ts0.i_space) < 1e-5, f"Expected 0 birth I_space, got {ts0.i_space}"
-    assert ts0.kl_div < 1e-5
+    assert abs(ts0.i_speech) < 1e-5 and ts0.kl_div < 1e-5
     assert ts0.h_ctx.shape == (sub.hidden_size,) and np.isclose(np.linalg.norm(ts0.h_ctx), 1.0, atol=1e-4)
     assert ts0.cost.flops_m > 0 and ts0.cost.latency_ms > 0
+
+    # Uncancelled I(B -> A) on real SmolLM2-135M-Instruct at Delta_psi = 0!
+    ctx_q = [
+        {"sender": "You", "text": "I am planning a weekend trip soon."},
+        {"sender": "omi", "text": "Are you heading to Kyoto or Lisbon for the trip?"},
+    ]
+    ts_ans = sub.score_turn("Yes, Kyoto—I want to visit the cedar shrines in Kyoto.", ctx_q, dt_peer_sec=10.0, node_id="local")
+    assert ts_ans.i_speech > 0.1, f"Expected uncancelled forward speech gain > 0.1, got {ts_ans.i_speech}"
+    assert abs(ts_ans.i_space - (ts_ans.i_speech + ts_ans.i_adapt)) < 1e-3
 
     portal_prompt = sub._format_context(
         [{"sender": "You", "text": "Calm pauses."}, {"sender": "peer-1", "text": "Steady rhythm."}],
@@ -109,20 +132,34 @@ def test_hf_open_substrate_real_smollm2_lora_etime_isolation_and_checkpoint() ->
     assert meta_rep["mode"] == "native_lora_q_omi"
     assert c_rep.tokens_out >= 1
 
-    # Private thought is visible only to Q_omi and never alters P_world
-    ts_with_thought = sub.score_turn(
-        target_msg, ctx, dt_peer_sec=30.0, node_id="peer-1", thought_text="alpine weather station winter calibration"
+    # Retrieved memories from InformationBank D_i are visible ONLY to Q_omi and never alter P_world
+    ts_with_mem = sub.score_turn(
+        target_msg,
+        ctx,
+        dt_peer_sec=30.0,
+        node_id="peer-1",
+        retrieved_memories=["[user] Steady winter barometric pressure keeps alpine calibration reliable."],
     )
-    assert abs(ts_with_thought.world_log_prob - ts_peer.world_log_prob) < 1e-5
-    assert abs(ts_with_thought.omi_log_prob - ts_peer.omi_log_prob) > 1e-4
+    assert abs(ts_with_mem.world_log_prob - ts_peer.world_log_prob) < 1e-5
+    assert ts_with_mem.omi_log_prob > ts_peer.omi_log_prob
 
     saved_blob = sub.export_adapter("local")
     ts_before_reset = sub.score_turn(target_msg, ctx, dt_peer_sec=30.0, node_id="local")
     sub.reset_adapter("local")
     assert abs(sub.score_turn(target_msg, ctx, dt_peer_sec=30.0, node_id="local").i_space) < 1e-5
-    sub.load_adapter("local", saved_blob)
+    assert sub.load_adapter("local", saved_blob) is True
     ts_reloaded = sub.score_turn(target_msg, ctx, dt_peer_sec=30.0, node_id="local")
     assert abs(ts_reloaded.omi_log_prob - ts_before_reset.omi_log_prob) < 1e-2
+
+    # Shape- and model-safe rejection of incompatible LoRA checkpoint (e.g. 1536-dim Qwen2.5 into 576-dim SmolLM2)
+    foreign_lora = {
+        "kind": "hf_lora_adapter",
+        "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
+        "d_model": 1536,
+        "lora_a": {"l24_q_proj": torch.zeros(4, 1536)},
+        "lora_b": {"l24_q_proj": torch.zeros(1536, 4)},
+    }
+    assert sub.load_adapter("peer-1", foreign_lora) is False
 
 
 def test_substrate_router_registration_and_switching() -> None:

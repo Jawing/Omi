@@ -114,7 +114,14 @@ def create_app(
     def post_substrate() -> Any:
         body = request.get_json(silent=True) or {}
         name = str(body.get("substrate", "hf_instruct"))
-        return jsonify(active_portal.set_substrate(name))
+        readapt_steps = max(0, min(16, int(body.get("readapt_steps", 0))))
+        return jsonify(active_portal.set_substrate(name, readapt_steps=readapt_steps))
+
+    @app.post("/api/readapt")
+    def post_readapt() -> Any:
+        body = request.get_json(silent=True) or {}
+        steps = max(1, min(16, int(body.get("steps", 4))))
+        return jsonify(active_portal.readapt_all(steps=steps))
 
     @app.post("/api/api_config")
     def post_api_config() -> Any:

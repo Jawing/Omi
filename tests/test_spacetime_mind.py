@@ -1,4 +1,4 @@
-"""Tests for ContinuousTimeModel (3-component Log-Normal mixture) and 4-mode OmiChatMind."""
+"""Tests for ContinuousTimeModel (3-component Log-Normal mixture) and 2-mode Semi-Markov OmiChatMind."""
 
 from __future__ import annotations
 
@@ -9,10 +9,9 @@ import torch
 
 from config import ChatPhysicsConfig, RLConfig
 from core.mind import (
-    MODE_CONSOLIDATE,
     MODE_EXPRESS,
-    MODE_REFLECT,
     MODE_SILENCE,
+    NUM_MODES,
     OmiChatMind,
     build_policy_scalars,
 )
@@ -20,9 +19,9 @@ from core.spacetime import ContinuousTimeModel, lognormal_survival_scalar, mixtu
 
 
 def test_exact_birth_neutrality_3_component_mixture() -> None:
-    st = ContinuousTimeModel(ctx_dim=64, num_modes=4, n_components=3)
+    st = ContinuousTimeModel(ctx_dim=64, num_modes=NUM_MODES, n_components=3)
     h = torch.randn(64)
-    m_oh = torch.tensor([1.0, 0.0, 0.0, 0.0])
+    m_oh = torch.tensor([1.0, 0.0])
 
     est = st.evaluate_arrival(h, m_oh, dt_sec=120.0, i_space=0.0)
     assert abs(est.i_space) < 1e-6
@@ -38,9 +37,9 @@ def test_exact_birth_neutrality_3_component_mixture() -> None:
 
 
 def test_exact_zero_drift_telescoping_with_mid_gap_mixture_survival_updates() -> None:
-    st = ContinuousTimeModel(ctx_dim=64, num_modes=4, n_components=3)
+    st = ContinuousTimeModel(ctx_dim=64, num_modes=NUM_MODES, n_components=3)
     h = torch.randn(64)
-    m_oh = torch.tensor([0.0, 1.0, 0.0, 0.0])
+    m_oh = torch.tensor([0.0, 1.0])
     st.update_on_arrival(h, m_oh, dt_sec=86_400.0, steps=8)
     st.begin_interval(h, m_oh)
 
@@ -57,15 +56,13 @@ def test_analytical_mixture_survival_and_symmetry_breaking() -> None:
     mu = math.log(259_200.0)
     sig = 0.5
     assert abs(lognormal_survival_scalar(259_200.0, mu, sig) - 0.5) < 1e-4
-    # Bimodal mixture (50% fast 15s, 50% slow 3d): at 10m survival should sit right near 0.50!
     sq_mid = mixture_survival_scalar(600.0, (0.5, 0.5), (math.log(15.0), math.log(259_200.0)), (0.4, 0.4))
     assert 0.45 < sq_mid < 0.55
 
-    # Verify hidden-branch symmetry breaking separates components after MLE steps
-    st = ContinuousTimeModel(ctx_dim=32, num_modes=4, n_components=3, lr=1e-2)
+    st = ContinuousTimeModel(ctx_dim=32, num_modes=NUM_MODES, n_components=3, lr=1e-2)
     h_fast = torch.ones(32) / math.sqrt(32.0)
     h_slow = -h_fast
-    m0 = torch.tensor([1.0, 0.0, 0.0, 0.0])
+    m0 = torch.tensor([1.0, 0.0])
     for _ in range(6):
         st.update_on_arrival(h_fast, m0, dt_sec=10.0, steps=4)
         st.update_on_arrival(h_slow, m0, dt_sec=86_400.0, steps=4)
@@ -74,30 +71,41 @@ def test_analytical_mixture_survival_and_symmetry_breaking() -> None:
     assert abs(float(pis.sum().item()) - 1.0) < 1e-5
 
 
-def test_mind_4_modes_neutral_birth_hazards_and_exact_zero_kl_ppo() -> None:
+def test_mind_2_mode_symmetric_birth_peer_adaptive_hazard_and_semimarkov_ppo() -> None:
     mind = OmiChatMind(ChatPhysicsConfig(), RLConfig(seed=7), ctx_dim=64, seed=7)
-    assert not hasattr(mind, "gate_net")
-    assert not hasattr(mind, "sub_head")
-    assert not hasattr(mind, "z_mean_head")
     h0 = np.zeros(64, dtype=np.float32)
     sc = build_policy_scalars(10.0, is_peer_msg=True)
     a0 = mind.act(h0, sc, deterministic=True, record_step=False)
-    assert len(a0.mode_probs) == 4
-    assert all(abs(p - 0.25) < 1e-4 for p in a0.mode_probs)
+    assert len(a0.mode_probs) == 2
+    assert abs(a0.mode_probs[MODE_SILENCE] - 0.5) < 1e-4
+    assert abs(a0.mode_probs[MODE_EXPRESS] - 0.5) < 1e-4
     assert abs(a0.value) < 1e-6
 
-    le, lc, lr = mind.silence_hazard_rates(h0, sc)
-    assert le > 0.0 and lc > 0.0 and lr > 0.0
-    assert abs(le - lc) < 1e-6 and abs(lc - lr) < 1e-6
+    # Peer-adaptive hazard rate scales proportionally to peer baseline cadence
+    r_fast = mind.silence_hazard_rate(h0, sc, base_rate_hz=0.2)
+    r_slow = mind.silence_hazard_rate(h0, sc, base_rate_hz=0.002)
+    assert abs(r_fast / r_slow - 100.0) < 1e-4
 
+    # Semi-Markov differential TD exact tick-invariance (rho = 0)
+    mind_ti = OmiChatMind(ChatPhysicsConfig(), RLConfig(seed=7, td_rho_per_sec=0.0), ctx_dim=64, seed=7)
+    mind_ti.avg_j_rate = 0.02
+    adv_fine, _ = mind_ti.compute_differential_returns(
+        rewards=[-0.001] * 20, dts=[3.0] * 20, values=[0.5] * 20, dones=[False] * 20, next_val=0.5
+    )
+    adv_coarse, _ = mind_ti.compute_differential_returns(
+        rewards=[-0.02], dts=[60.0], values=[0.5], dones=[False], next_val=0.5
+    )
+    assert abs(float(adv_fine[0].item()) - float(adv_coarse[0].item())) < 1e-5
+
+    # Exact 0-KL PPO at epoch 0
     rng = np.random.default_rng(7)
-    modes_seq = [MODE_EXPRESS, MODE_SILENCE, MODE_CONSOLIDATE, MODE_REFLECT]
+    modes_seq = [MODE_EXPRESS, MODE_SILENCE]
     for k in range(8):
         hk = rng.standard_normal(64).astype(np.float32)
         hk /= np.linalg.norm(hk)
         sck = build_policy_scalars(12.0 + k, is_peer_msg=(k % 2 == 0), last_i_space=0.2)
-        mind.credit_last_step(0.3 if k % 2 == 0 else -0.05)
-        mind.act(hk, sck, force_mode=modes_seq[k % 4])
+        mind.credit_last_step(0.6 if k % 2 == 0 else -0.02, dt_sec=10.0)
+        mind.act(hk, sck, dt_elapsed_sec=10.0, base_rate_hz=0.1, force_mode=modes_seq[k % 2])
         mind.assign_last_reward(-0.04)
 
     stats = mind.update_ppo(epochs=2)

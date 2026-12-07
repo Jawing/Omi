@@ -42,7 +42,7 @@ def run_cli_chat(
     model_id = getattr(sub, "model_id", sub.name)
     dev = getattr(sub, "device", "cpu")
     print(f"Omi Chat · {sub.name} ({model_id} on {dev})")
-    print("Commands: '/peers', '/add <id>', '/grant', '/pause', '/resume', '/save', '/reset', '/quit'.\n")
+    print("Commands: '/peers', '/add <id>', '/grant', '/pause', '/resume', '/readapt', '/save', '/reset', '/quit'.\n")
 
     try:
         while True:
@@ -59,6 +59,10 @@ def run_cli_chat(
                 portal.reset()
                 seen_ids.clear()
                 print("— reset to birth state —")
+                continue
+            if raw == "/readapt":
+                s = portal.readapt_all(steps=4)
+                print(f"— re-adapted Delta_psi from {s['adapter'].get('memory_count', 0)} memories —")
                 continue
             if raw == "/save":
                 info = portal.save_state()

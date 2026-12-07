@@ -150,10 +150,11 @@ class HTTPSubstrate(WorldNormSubstrate):
         self.timeout_sec = float(timeout_sec)
         self.nominal_cost = 0.25 if self.provider == "ollama" else 0.50
 
-        # Proxy local token-odds scorer for empirical I_space when remote provider hides weights/logits
         from substrates.micro import MicroStatisticalSubstrate
 
-        self._proxy_scorer = MicroStatisticalSubstrate(name=f"{name}_proxy", hidden_dim=self._hidden_size)
+        self._proxy_scorer = MicroStatisticalSubstrate(
+            name=f"{name}_proxy", model_id=f"proxy:{model_id}", hidden_dim=self._hidden_size
+        )
 
     @property
     def hidden_size(self) -> int:
@@ -164,13 +165,18 @@ class HTTPSubstrate(WorldNormSubstrate):
         text: str,
         context: list[dict[str, Any]],
         *,
-        dt_peer_sec: float = 40.0,
-        dt_omi_sec: float = 40.0,
+        dt_peer_sec: float = 20.0,
+        dt_omi_sec: float = 20.0,
         node_id: str = "default",
-        thought_text: str = "",
+        retrieved_memories: list[str] | None = None,
     ) -> TurnScore:
         ts = self._proxy_scorer.score_turn(
-            text, context, dt_peer_sec=dt_peer_sec, dt_omi_sec=dt_omi_sec, node_id=node_id, thought_text=thought_text
+            text,
+            context,
+            dt_peer_sec=dt_peer_sec,
+            dt_omi_sec=dt_omi_sec,
+            node_id=node_id,
+            retrieved_memories=retrieved_memories,
         )
         ts.cost.substrate = self.name
         return ts
@@ -180,8 +186,8 @@ class HTTPSubstrate(WorldNormSubstrate):
         text: str,
         context: list[dict[str, Any]],
         *,
-        dt_peer_sec: float = 40.0,
-        dt_omi_sec: float = 40.0,
+        dt_peer_sec: float = 20.0,
+        dt_omi_sec: float = 20.0,
         node_id: str = "default",
         steps: int = 1,
     ) -> dict[str, float]:
@@ -193,13 +199,17 @@ class HTTPSubstrate(WorldNormSubstrate):
         self,
         context: list[dict[str, Any]],
         *,
-        dt_peer_sec: float = 40.0,
-        dt_omi_sec: float = 40.0,
+        dt_peer_sec: float = 20.0,
+        dt_omi_sec: float = 20.0,
         node_id: str = "default",
-        thought_text: str = "",
+        retrieved_memories: list[str] | None = None,
     ) -> np.ndarray:
         return self._proxy_scorer.encode_context(
-            context, dt_peer_sec=dt_peer_sec, dt_omi_sec=dt_omi_sec, node_id=node_id, thought_text=thought_text
+            context,
+            dt_peer_sec=dt_peer_sec,
+            dt_omi_sec=dt_omi_sec,
+            node_id=node_id,
+            retrieved_memories=retrieved_memories,
         )
 
     def _post_json(self, url: str, payload: dict[str, Any], headers: dict[str, str]) -> dict[str, Any]:
@@ -291,16 +301,19 @@ class HTTPSubstrate(WorldNormSubstrate):
         self,
         context: list[dict[str, Any]],
         *,
-        dt_peer_sec: float = 40.0,
-        dt_omi_sec: float = 40.0,
-        max_new_tokens: int = 48,
+        dt_peer_sec: float = 20.0,
+        dt_omi_sec: float = 20.0,
+        max_new_tokens: int = 64,
         node_id: str = "default",
-        thought_text: str = "",
-        is_reflection: bool = False,
+        retrieved_memories: list[str] | None = None,
     ) -> tuple[str, np.ndarray, dict[str, Any], MetabolicCost]:
         _ = (dt_peer_sec, dt_omi_sec, node_id)
         t0 = time.perf_counter()
         messages: list[dict[str, str]] = []
+        if retrieved_memories:
+            mem_block = "\n".join(m.strip() for m in retrieved_memories if m and m.strip())
+            if mem_block:
+                messages.append({"role": "user", "content": mem_block})
         for turn in context[-12:]:
             sender = str(turn.get("sender", "You")).strip() or "You"
             role = "assistant" if sender == "omi" else "user"
@@ -312,13 +325,11 @@ class HTTPSubstrate(WorldNormSubstrate):
                 messages[-1]["content"] += "\n" + content
             else:
                 messages.append({"role": role, "content": content})
-        if thought_text and not is_reflection:
-            messages.append({"role": "assistant", "content": f"(internal note: {thought_text.strip()})"})
         if not messages:
             messages = [{"role": "user", "content": "..."}]
 
         txt, tin, tout = self._call_once(messages, temp=0.80, top_p=0.92, max_tokens=max(8, int(max_new_tokens)))
-        reply = txt.strip() or "I am here."
+        reply = txt.strip()
         dt_ms = (time.perf_counter() - t0) * 1000.0
         cost_usd = 0.0 if self.provider == "ollama" else ((tin * 0.15 + tout * 0.60) / 1e6)
         c_scalar = 0.002 * (tin + 2.0 * tout) + 0.08 * (dt_ms / 1000.0) + 120.0 * cost_usd
@@ -346,5 +357,5 @@ class HTTPSubstrate(WorldNormSubstrate):
     def export_adapter(self, node_id: str = "default") -> dict[str, Any]:
         return self._proxy_scorer.export_adapter(node_id)
 
-    def load_adapter(self, node_id: str, state: dict[str, Any]) -> None:
-        self._proxy_scorer.load_adapter(node_id, state)
+    def load_adapter(self, node_id: str, state: dict[str, Any]) -> bool:
+        return self._proxy_scorer.load_adapter(node_id, state)

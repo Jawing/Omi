@@ -84,6 +84,8 @@ class OmiPortal:
         self.nodes: dict[str, OmiChatRoom] = {}
         self.friends: dict[str, set[str]] = {}
         self.exchanges: list[PortalExchange] = []
+        self.pair_mi: dict[tuple[str, str], float] = {}
+        self.pair_turns: dict[tuple[str, str], int] = {}
         self._next_ex_id = 1
         self._portal_tick_count = 0
 
@@ -190,19 +192,34 @@ class OmiPortal:
         with self._lock:
             return b in self.friends.get(a, set())
 
+    @staticmethod
+    def _pair_key(a: str, b: str) -> tuple[str, str]:
+        return (a, b) if a <= b else (b, a)
+
     def compute_compatibility(self, id_a: str, id_b: str) -> float:
-        """MI-native compatibility in [0, 1]: exact learned adapter alignment Delta_psi + continuous cadence closeness."""
+        """Model-agnostic compatibility in [0, 1]: realized pairwise MI blended with InformationBank, adapter, and cadence prior."""
         with self._lock:
             na = self.nodes.get(id_a)
             nb = self.nodes.get(id_b)
+            pk = self._pair_key(id_a, id_b)
+            turns = int(self.pair_turns.get(pk, 0))
+            real_mi = float(self.pair_mi.get(pk, 0.0))
         if na is None or nb is None:
             return 0.5
+
+        mem_sim = na.memory.vocabulary_overlap(nb.memory)
         adapter_sim = self.shared_router.get().adapter_compatibility(id_a, id_b)
         pa = na.spacetime._get_peer(na.owner_name)
         pb = nb.spacetime._get_peer(nb.owner_name)
         sig_sum = max(0.5, pa.pub_sigma_t + pb.pub_sigma_t)
         cadence_sim = math.exp(-0.5 * ((pa.pub_mu_t - pb.pub_mu_t) / sig_sum) ** 2)
-        return float(np.clip(0.65 * adapter_sim + 0.35 * cadence_sim, 0.0, 1.0))
+        prior = float(np.clip(0.40 * adapter_sim + 0.35 * mem_sim + 0.25 * cadence_sim, 0.0, 1.0))
+
+        if turns <= 0:
+            return prior
+        mi_score = 1.0 / (1.0 + math.exp(-max(-20.0, min(20.0, 1.5 * real_mi))))
+        w_real = min(0.85, float(turns) / float(turns + 2.0))
+        return float(np.clip((1.0 - w_real) * prior + w_real * mi_score, 0.0, 1.0))
 
     def start_heartbeat(self) -> None:
         if self._hb_thread is not None and self._hb_thread.is_alive():
@@ -241,6 +258,14 @@ class OmiPortal:
             self.exchanges.append(ex)
             if len(self.exchanges) > 60:
                 self.exchanges = self.exchanges[-60:]
+
+            # Symmetric pairwise realized MI update
+            pk = self._pair_key(from_omi, to_omi)
+            cnt = self.pair_turns.get(pk, 0)
+            prev = self.pair_mi.get(pk, 0.0)
+            alpha = 1.0 / float(cnt + 1) if cnt < 4 else 0.25
+            self.pair_mi[pk] = (1.0 - alpha) * prev + alpha * float(i_rel)
+            self.pair_turns[pk] = cnt + 1
             return ex
 
     def exchange_portal_turn(
@@ -354,7 +379,7 @@ class OmiPortal:
         return self.snapshot()
 
     def advance_clock(self, seconds: float, *, simulate: bool = True) -> dict[str, Any]:
-        """True continuous-time Gillespie fast-forward across all active Omis (+1m..+3d)."""
+        """True continuous-time Gillespie fast-forward across all active agents (+1m..+3d)."""
         sec = max(1.0, float(seconds))
         with self._lock:
             items = list(self.nodes.items())
@@ -390,19 +415,34 @@ class OmiPortal:
         self._maybe_autosave()
         return self.snapshot()
 
-    def set_substrate(self, name: str) -> dict[str, Any]:
+    def set_substrate(self, name: str, *, readapt_steps: int = 0) -> dict[str, Any]:
+        with self._lock:
+            nodes = list(self.nodes.values())
+        if self.shared_router.active_name != name:
+            for node in nodes:
+                node._stash_active_adapter()
+            self.shared_router.set_active(name)
+        for node in nodes:
+            node.set_substrate(name, readapt_steps=readapt_steps)
+        self._maybe_autosave()
+        return self.snapshot()
+
+    def readapt_all(self, *, steps: int = 4) -> dict[str, Any]:
+        """Warm re-adapt all active nodes' Delta_psi from their model-agnostic InformationBanks D_i."""
         with self._lock:
             nodes = list(self.nodes.values())
         for node in nodes:
-            node.set_substrate(name)
+            if len(node.memory) > 0:
+                node.readapt_to_substrate(steps=steps)
+        self._maybe_autosave()
         return self.snapshot()
 
     def configure_api(
         self, *, provider: str, model_id: str, base_url: str = "", api_key: str = "", activate: bool = True
     ) -> dict[str, Any]:
-        self.primary.configure_api(
-            provider=provider, model_id=model_id, base_url=base_url, api_key=api_key, activate=activate
-        )
+        name = self.shared_router.register_api(provider=provider, model_id=model_id, base_url=base_url, api_key=api_key)
+        if activate:
+            return self.set_substrate(name)
         return self.snapshot()
 
     def update_physics(

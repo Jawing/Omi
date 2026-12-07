@@ -2,8 +2,13 @@
 
 Shares one frozen HuggingFace causal LM across agents while attaching isolated per-agent
 zero-initialized top-K LoRA adapters and continuous-time embeddings at the detach boundary.
-Adapters train online with token NLL, adaptive symmetric KL regularization, AdamW weight decay,
-and clipped token-level policy gradients on generated replies.
+
+Exact 3-distribution scoring on peer turn a_k:
+  (1) Q_omi(a_k | a_<k, b_<k, D_i, Delta_psi, dt)  — adapted model in full dialogue + memory bank
+  (2) P_world(a_k | a_<k, b_<k)                    — frozen base model in same dialogue (KL anchor)
+  (3) P_world(a_k | a_<k)                          — counterfactual world without Omi (MI baseline)
+
+I_space = log(1) - log(3) = I(B_<k -> A_k | a_<k, W) + I(Delta_psi, D_i; A_k | a_<k, b_<k, W).
 """
 
 from __future__ import annotations
@@ -23,6 +28,16 @@ import torch.nn.functional as F
 from substrates.base import MetabolicCost, TurnScore, WorldNormSubstrate
 
 
+_SYSTEM_STRIP_PATTERNS = (
+    # ChatML (SmolLM2, Qwen2.5, etc.)
+    re.compile(r"<\|im_start\|>system.*?<\|im_end\|>\s*", flags=re.S),
+    # Llama-3 / Llama-3.2
+    re.compile(r"<\|start_header_id\|>system<\|end_header_id\|>.*?<\|eot_id\|>\s*", flags=re.S),
+    # Mistral / Llama-2
+    re.compile(r"<<SYS>>.*?<</SYS>>\s*", flags=re.S),
+)
+
+
 def _time_feature_tensor(dt_peer_sec: float, dt_omi_sec: float, device: torch.device) -> torch.Tensor:
     """Scale-invariant 4d continuous temporal feature vector spanning seconds to weeks."""
     lp = float(np.clip(math.log1p(max(0.0, float(dt_peer_sec))), 0.0, 16.0))
@@ -35,13 +50,14 @@ def _time_feature_tensor(dt_peer_sec: float, dt_omi_sec: float, device: torch.de
 
 
 class OmiLoRAAdapter(nn.Module):
-    """Per-Omi isolated ~181 KB (fp16) plastic mind: top-K zero-init LoRA + continuous time embedding."""
+    """Per-agent isolated zero-initialized top-K LoRA + continuous time embedding."""
 
     def __init__(
         self,
         proj_specs: list[tuple[int, str, int, int]],  # (layer_idx, proj_name, in_features, out_features)
         d_model: int,
         *,
+        model_id: str = "",
         rank: int = 4,
         alpha: float = 8.0,
         lr: float = 2.0e-3,
@@ -51,6 +67,7 @@ class OmiLoRAAdapter(nn.Module):
         device: torch.device | None = None,
     ) -> None:
         super().__init__()
+        self.model_id = str(model_id)
         self.proj_specs = list(proj_specs)
         self.d_model = int(d_model)
         self.rank = max(1, int(rank))
@@ -79,7 +96,6 @@ class OmiLoRAAdapter(nn.Module):
             nn.Linear(32, self.d_model),
         )
         with torch.no_grad():
-            # Deterministic init for layer 0, strictly zero for output layer => e_time === 0 at birth!
             w0 = torch.randn((32, 4), generator=gen, dtype=torch.float32) * 0.35
             self.time_mlp[0].weight.copy_(w0)
             self.time_mlp[0].bias.zero_()
@@ -87,7 +103,6 @@ class OmiLoRAAdapter(nn.Module):
             self.time_mlp[2].bias.zero_()
         self.time_mlp.to(dev)
 
-        # AdamW weight decay on (A, B) implements exact variational nuclear-norm shrinkage sum_i sigma_i(BA)
         self.optimizer = torch.optim.AdamW(
             [
                 {"params": list(self.lora_a.parameters()) + list(self.lora_b.parameters()), "weight_decay": float(weight_decay)},
@@ -99,13 +114,13 @@ class OmiLoRAAdapter(nn.Module):
 
     @torch.no_grad()
     def delta_frob_norm(self) -> float:
-        """Exact Frobenius norm ||Delta W||_F via O(r^2 d) trace identity tr((B^T B)(A A^T)) without materializing d x d."""
+        """Exact Frobenius norm ||Delta W||_F via O(r^2 d) trace identity tr((B^T B)(A A^T))."""
         sq_sum = 0.0
         for key in self.lora_a:
-            a = self.lora_a[key].float()  # [r, d_in]
-            b = self.lora_b[key].float()  # [d_out, r]
-            btb = b.T @ b                 # [r, r]
-            aat = a @ a.T                 # [r, r]
+            a = self.lora_a[key].float()
+            b = self.lora_b[key].float()
+            btb = b.T @ b
+            aat = a @ a.T
             sq_sum += float(torch.sum(btb * aat).item()) * (self.scale * self.scale)
         te_w = self.time_mlp[2].weight.float()
         sq_sum += float(torch.sum(te_w * te_w).item())
@@ -113,23 +128,28 @@ class OmiLoRAAdapter(nn.Module):
 
     @torch.no_grad()
     def frob_inner_product(self, other: "OmiLoRAAdapter") -> float:
-        """Exact Frobenius inner product <Delta W_1, Delta W_2>_F via O(r^2 d) trace tr((B1^T B2)(A2 A1^T))."""
+        """Exact Frobenius inner product <Delta W_1, Delta W_2>_F via O(r^2 d) trace."""
         acc = 0.0
         for key in self.lora_a:
             if key not in other.lora_a:
                 continue
-            a1 = self.lora_a[key].float()
-            b1 = self.lora_b[key].float()
-            a2 = other.lora_a[key].float()
-            b2 = other.lora_b[key].float()
-            b1tb2 = b1.T @ b2  # [r1, r2]
-            a2a1t = a2 @ a1.T  # [r2, r1]
+            a1, b1 = self.lora_a[key].float(), self.lora_b[key].float()
+            a2, b2 = other.lora_a[key].float(), other.lora_b[key].float()
+            if a1.shape != a2.shape or b1.shape != b2.shape:
+                continue
+            b1tb2 = b1.T @ b2
+            a2a1t = a2 @ a1.T
             acc += float(torch.sum(b1tb2 * a2a1t.T).item()) * (self.scale * other.scale)
-        acc += float(torch.sum(self.time_mlp[2].weight.float() * other.time_mlp[2].weight.float()).item())
+        if self.time_mlp[2].weight.shape == other.time_mlp[2].weight.shape:
+            acc += float(torch.sum(self.time_mlp[2].weight.float() * other.time_mlp[2].weight.float()).item())
         return acc
 
     def export_state(self) -> dict[str, Any]:
         return {
+            "kind": "hf_lora_adapter",
+            "model_id": self.model_id,
+            "d_model": int(self.d_model),
+            "rank": int(self.rank),
             "lora_a": {k: v.detach().cpu().to(torch.float16) for k, v in self.lora_a.items()},
             "lora_b": {k: v.detach().cpu().to(torch.float16) for k, v in self.lora_b.items()},
             "time_mlp": {k: v.detach().cpu() for k, v in self.time_mlp.state_dict().items()},
@@ -138,27 +158,61 @@ class OmiLoRAAdapter(nn.Module):
             "updates": int(self.updates),
         }
 
-    def load_state(self, state: dict[str, Any]) -> None:
-        if not state:
-            return
+    def load_state(self, state: dict[str, Any]) -> bool:
+        """Shape- and model-safe restore. Returns False without crashing if incompatible."""
+        if not isinstance(state, dict) or not state:
+            return False
+        if state.get("kind") and state.get("kind") != "hf_lora_adapter":
+            return False
+        if state.get("model_id") and self.model_id and str(state["model_id"]) != self.model_id:
+            return False
+        if state.get("d_model") and int(state["d_model"]) != self.d_model:
+            return False
+
+        lora_a_in = state.get("lora_a") or {}
+        lora_b_in = state.get("lora_b") or {}
+        if not lora_a_in or not lora_b_in:
+            return False
+
+        # Pre-validate all overlapping tensor shapes before mutating any weights
+        matched = 0
+        for k, param in self.lora_a.items():
+            if k in lora_a_in:
+                if tuple(lora_a_in[k].shape) != tuple(param.shape):
+                    return False
+                matched += 1
+        for k, param in self.lora_b.items():
+            if k in lora_b_in:
+                if tuple(lora_b_in[k].shape) != tuple(param.shape):
+                    return False
+        if matched == 0:
+            return False
+
+        tm_in = state.get("time_mlp") or {}
+        if tm_in:
+            cur_tm = self.time_mlp.state_dict()
+            for k, v in cur_tm.items():
+                if k not in tm_in or tuple(tm_in[k].shape) != tuple(v.shape):
+                    return False
+
         with torch.no_grad():
-            for k, t in (state.get("lora_a") or {}).items():
+            for k, t in lora_a_in.items():
                 if k in self.lora_a:
                     self.lora_a[k].copy_(t.to(device=self.lora_a[k].device, dtype=torch.float32))
-            for k, t in (state.get("lora_b") or {}).items():
+            for k, t in lora_b_in.items():
                 if k in self.lora_b:
                     self.lora_b[k].copy_(t.to(device=self.lora_b[k].device, dtype=torch.float32))
-            if state.get("time_mlp"):
-                self.time_mlp.load_state_dict(
-                    {k: v.to(device=self.time_mlp[0].weight.device, dtype=torch.float32) for k, v in state["time_mlp"].items()}
-                )
+            if tm_in:
+                dev_tm = self.time_mlp[0].weight.device
+                self.time_mlp.load_state_dict({k: v.to(device=dev_tm, dtype=torch.float32) for k, v in tm_in.items()})
         self.kl_gamma = float(state.get("kl_gamma", self.kl_gamma))
         self.kl_last = float(state.get("kl_last", 0.0))
         self.updates = int(state.get("updates", 0))
+        return True
 
 
 class HFOpenSubstrate(WorldNormSubstrate):
-    """Native unified open-weights World Model + per-Omi zero-init top-K LoRA & continuous time embedding."""
+    """Unified open-weights World Model + per-agent zero-init top-K LoRA & continuous time embedding."""
 
     def __init__(
         self,
@@ -204,6 +258,7 @@ class HFOpenSubstrate(WorldNormSubstrate):
         self._adapters: dict[str, OmiLoRAAdapter] = {}
         self._pending_adapter_states: dict[str, dict[str, Any]] = {}
         self._last_world_cache: tuple[str, torch.Tensor, int, torch.Tensor] | None = None
+        self._gen_prompt_suffix: str = ""
 
     @property
     def hidden_size(self) -> int:
@@ -215,7 +270,6 @@ class HFOpenSubstrate(WorldNormSubstrate):
             dt = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
             return torch.device("cuda"), dt
         if pref == "mps" or (pref == "auto" and hasattr(torch.backends, "mps") and torch.backends.mps.is_available()):
-            # float32 keeps small open models numerically exact on Apple Silicon MPS
             return torch.device("mps"), torch.float32
         return torch.device("cpu"), torch.float32
 
@@ -233,6 +287,27 @@ class HFOpenSubstrate(WorldNormSubstrate):
             return layer.attn
         return None
 
+    @staticmethod
+    def _strip_system_headers(rendered: str) -> str:
+        out = rendered
+        for pat in _SYSTEM_STRIP_PATTERNS:
+            out = pat.sub("", out)
+        return out
+
+    def _probe_template_suffix(self) -> str:
+        """Detect exact model-specific assistant generation prefix without hardcoding ChatML."""
+        if not self._use_chat_template():
+            return "Omi:"
+        try:
+            probe = [{"role": "user", "content": "__OMI_PROBE__"}]
+            no_gen = self._strip_system_headers(str(self.tokenizer.apply_chat_template(probe, tokenize=False, add_generation_prompt=False)))
+            with_gen = self._strip_system_headers(str(self.tokenizer.apply_chat_template(probe, tokenize=False, add_generation_prompt=True)))
+            if with_gen.startswith(no_gen) and len(with_gen) > len(no_gen):
+                return with_gen[len(no_gen) :]
+        except Exception:
+            pass
+        return "<|im_start|>assistant\n"
+
     def _ensure_loaded(self) -> None:
         with self._infer_lock:
             if self._loaded:
@@ -243,7 +318,10 @@ class HFOpenSubstrate(WorldNormSubstrate):
             self.tokenizer = AutoTokenizer.from_pretrained(self.model_id)
             if self.tokenizer.pad_token_id is None:
                 self.tokenizer.pad_token_id = self.tokenizer.eos_token_id
-            self.model = AutoModelForCausalLM.from_pretrained(self.model_id, dtype=self.model_dtype)
+            try:
+                self.model = AutoModelForCausalLM.from_pretrained(self.model_id, dtype=self.model_dtype)
+            except TypeError:
+                self.model = AutoModelForCausalLM.from_pretrained(self.model_id, torch_dtype=self.model_dtype)
             self.model.to(self.device)
             self.model.eval()
             for p in self.model.parameters():
@@ -269,8 +347,8 @@ class HFOpenSubstrate(WorldNormSubstrate):
                             specs.append((li, pname, int(mod.in_features), int(mod.out_features)))
             self._proj_specs = specs
             self._loaded = True
+            self._gen_prompt_suffix = self._probe_template_suffix()
 
-            # Restore any adapter checkpoints that were loaded prior to lazy model init
             for nid, st in list(self._pending_adapter_states.items()):
                 self._get_adapter(nid).load_state(st)
             self._pending_adapter_states.clear()
@@ -280,11 +358,11 @@ class HFOpenSubstrate(WorldNormSubstrate):
         key = str(node_id or "default")
         ad = self._adapters.get(key)
         if ad is None:
-            # Stable deterministic seed per node_id for A initialization; B is ALWAYS identically 0!
             node_seed = self.seed + sum((i + 1) * ord(ch) for i, ch in enumerate(key)) % 9973
             ad = OmiLoRAAdapter(
                 self._proj_specs,
                 self._d_model,
+                model_id=self.model_id,
                 rank=self.lora_rank,
                 alpha=self.lora_alpha,
                 lr=self.lora_lr,
@@ -305,14 +383,13 @@ class HFOpenSubstrate(WorldNormSubstrate):
         dt_omi_sec: float,
         detach_boundary: bool = False,
     ) -> Iterator[OmiLoRAAdapter]:
-        """Thread-safe context manager attaching per-Omi top-K LoRA + continuous time embedding hooks."""
+        """Thread-safe context manager attaching per-agent top-K LoRA + continuous time embedding hooks."""
         adapter = self._get_adapter(node_id)
         layers = self._get_transformer_layers()
         handles: list[Any] = []
         dt_feat = _time_feature_tensor(dt_peer_sec, dt_omi_sec, self.device)
 
         if layers is not None and len(layers) > 0:
-            # 1. Inject zero-init continuous time embedding e_time at the frozen/plastic layer boundary
             boundary_idx = max(0, self._start_layer - 1)
 
             def _boundary_hook(_mod: Any, _ins: Any, out: Any) -> Any:
@@ -325,7 +402,6 @@ class HFOpenSubstrate(WorldNormSubstrate):
 
             handles.append(layers[boundary_idx].register_forward_hook(_boundary_hook))
 
-            # 2. Attach per-Omi zero-init LoRA hooks on top-K attention projections
             scale = adapter.scale
             for li, pname, _, _ in adapter.proj_specs:
                 attn = self._get_attn_module(layers[li])
@@ -339,7 +415,6 @@ class HFOpenSubstrate(WorldNormSubstrate):
                 def _make_lora_hook(a_param: nn.Parameter = a_p, b_param: nn.Parameter = b_p, sc: float = scale) -> Any:
                     def _lora_hook(_m: Any, ins: Any, out: Any) -> Any:
                         x = ins[0]
-                        # Compute LoRA delta in fp32 for AdamW stability, then cast to base output dtype
                         delta = F.linear(F.linear(x.float(), a_param), b_param) * sc
                         return out + delta.to(dtype=out.dtype, device=out.device)
 
@@ -356,50 +431,51 @@ class HFOpenSubstrate(WorldNormSubstrate):
     def _use_chat_template(self) -> bool:
         return (not self.is_base_model) and bool(getattr(self.tokenizer, "chat_template", None))
 
+    def _build_messages(
+        self,
+        context: list[dict[str, Any]],
+        *,
+        retrieved_memories: list[str] | None = None,
+    ) -> list[dict[str, str]]:
+        msgs: list[dict[str, str]] = []
+        clean_mems = [m.strip() for m in (retrieved_memories or []) if m and m.strip()]
+        if clean_mems:
+            msgs.append({"role": "user", "content": "\n".join(clean_mems)})
+        for turn in context:
+            sender = str(turn.get("sender", "You")).strip() or "You"
+            role = "assistant" if sender == "omi" else "user"
+            txt = str(turn.get("text", "")).strip()
+            if not txt:
+                continue
+            content = txt if sender in ("omi", "You", "User") else f"[{sender}]: {txt}"
+            if msgs and msgs[-1]["role"] == role:
+                msgs[-1]["content"] += "\n" + content
+            else:
+                msgs.append({"role": role, "content": content})
+        return msgs
+
     def _format_context(
         self,
         context: list[dict[str, Any]],
         *,
         add_gen_prompt: bool = False,
-        thought_text: str = "",
-        is_reflection: bool = False,
+        retrieved_memories: list[str] | None = None,
     ) -> str:
-        """Zero-persona formatting preserving speaker tags for connected peers; ephemeral thoughts stay private."""
-        clean_thought = (thought_text or "").strip()
+        """Template-agnostic zero-persona formatting preserving speaker tags and optional retrieved memories."""
         if self._use_chat_template():
-            msgs: list[dict[str, str]] = []
-            if clean_thought:
-                # Private working-memory note placed before recent turns so trailing role boundary
-                # stays identical between P_world (no thought) and Q_omi (with thought).
-                msgs.append({"role": "assistant", "content": clean_thought})
-            for turn in context:
-                sender = str(turn.get("sender", "You")).strip() or "You"
-                role = "assistant" if sender == "omi" else "user"
-                txt = str(turn.get("text", "")).strip()
-                if not txt:
-                    continue
-                content = txt if sender in ("omi", "You", "User") else f"[{sender}]: {txt}"
-                if msgs and msgs[-1]["role"] == role:
-                    msgs[-1]["content"] += "\n" + content
-                else:
-                    msgs.append({"role": role, "content": content})
-
+            msgs = self._build_messages(context, retrieved_memories=retrieved_memories)
             if not msgs:
-                if add_gen_prompt:
-                    return "<|im_start|>assistant\n"
-                return ""
+                return self._gen_prompt_suffix if add_gen_prompt else ""
             if add_gen_prompt and msgs[-1]["role"] == "assistant":
                 rendered = str(self.tokenizer.apply_chat_template(msgs, tokenize=False, add_generation_prompt=False))
-                rendered = re.sub(r"<\|im_start\|>system.*?<\|im_end\|>\s*", "", rendered, flags=re.S)
-                return rendered + "<|im_start|>assistant\n"
+                return self._strip_system_headers(rendered) + self._gen_prompt_suffix
             rendered = str(self.tokenizer.apply_chat_template(msgs, tokenize=False, add_generation_prompt=add_gen_prompt))
-            rendered = re.sub(r"<\|im_start\|>system.*?<\|im_end\|>\s*", "", rendered, flags=re.S)
-            return rendered
+            return self._strip_system_headers(rendered)
 
-        # Raw base model format
         lines: list[str] = []
-        if clean_thought:
-            lines.append(f"Thought: {clean_thought}")
+        for m in retrieved_memories or []:
+            if m and m.strip():
+                lines.append(m.strip())
         for turn in context:
             who = "Omi" if turn.get("sender") == "omi" else str(turn.get("sender", "User"))
             txt = str(turn.get("text", "")).strip()
@@ -420,7 +496,7 @@ class HFOpenSubstrate(WorldNormSubstrate):
         dt_ms = (time.perf_counter() - t0) * 1000.0
         flops_m = (2.0 * self.n_params * max(1, tok_in + tok_out)) / 1e6 + float(extra_flops_m)
         flops_g = flops_m / 1000.0
-        c_scalar = 0.0004 * flops_g + 0.0012 * float(tok_out) + 0.004 * (dt_ms / 1000.0)
+        c_scalar = 0.0004 * flops_g + 0.0012 * float(tok_out) + 0.0005 * (dt_ms / 1000.0)
         return MetabolicCost(
             substrate=self.name,
             latency_ms=dt_ms,
@@ -431,28 +507,35 @@ class HFOpenSubstrate(WorldNormSubstrate):
             c_scalar=float(max(1e-4, c_scalar)),
         )
 
-    def _tokenize_turn(self, text: str, context: list[dict[str, Any]], *, thought_text: str = "", sender: str = "You") -> tuple[torch.Tensor, int]:
-        prefix = self._format_context(context, add_gen_prompt=False, thought_text=thought_text)
+    def _tokenize_turn(
+        self,
+        text: str,
+        context: list[dict[str, Any]],
+        *,
+        retrieved_memories: list[str] | None = None,
+        sender: str = "You",
+    ) -> tuple[torch.Tensor, int]:
+        """Template-agnostic tokenization returning (input_ids [1, L], target_start_index)."""
         clean_txt = (text or "").strip() or "."
+        marker = "__OMI_TARGET_SPLIT__"
         if self._use_chat_template():
-            target_role = "assistant" if sender == "omi" else "user"
-            content = clean_txt if sender in ("omi", "You", "User") else f"[{sender}]: {clean_txt}"
-            last_role = None
-            for tr in reversed(context):
-                if str(tr.get("text", "")).strip():
-                    last_role = "assistant" if str(tr.get("sender", "You")).strip() == "omi" else "user"
-                    break
-            if last_role == target_role and prefix.rstrip().endswith("<|im_end|>"):
-                prefix = prefix.rstrip()[: -len("<|im_end|>")]
-                sep = "\n"
+            ctx_probe = list(context) + [{"sender": sender, "text": marker}]
+            rendered = self._format_context(ctx_probe, add_gen_prompt=False, retrieved_memories=retrieved_memories)
+            idx = rendered.rfind(marker)
+            if idx >= 0:
+                prefix = rendered[:idx]
+                full = prefix + clean_txt
             else:
-                sep = "<|im_start|>assistant\n" if target_role == "assistant" else "<|im_start|>user\n"
+                prefix = self._format_context(context, add_gen_prompt=False, retrieved_memories=retrieved_memories)
+                full = prefix + clean_txt
         else:
+            prefix_base = self._format_context(context, add_gen_prompt=False, retrieved_memories=retrieved_memories)
             who = "Omi" if sender == "omi" else sender
-            sep = f"\n{who}: " if prefix else f"{who}: "
-            content = clean_txt
-        full = f"{prefix}{sep}{content}"
-        p_ids = self.tokenizer(prefix + sep, return_tensors="pt", truncation=True, max_length=320)["input_ids"]
+            sep = f"\n{who}: " if prefix_base else f"{who}: "
+            prefix = prefix_base + sep
+            full = prefix + clean_txt
+
+        p_ids = self.tokenizer(prefix, return_tensors="pt", truncation=True, max_length=320)["input_ids"]
         f_ids = self.tokenizer(full, return_tensors="pt", truncation=True, max_length=384)["input_ids"]
         n_pref = int(p_ids.shape[1])
         n_full = int(f_ids.shape[1])
@@ -465,62 +548,91 @@ class HFOpenSubstrate(WorldNormSubstrate):
         text: str,
         context: list[dict[str, Any]],
         *,
-        dt_peer_sec: float = 40.0,
-        dt_omi_sec: float = 40.0,
+        dt_peer_sec: float = 20.0,
+        dt_omi_sec: float = 20.0,
         node_id: str = "default",
-        thought_text: str = "",
+        retrieved_memories: list[str] | None = None,
     ) -> TurnScore:
-        """Strictly prequential token-level evaluation: exact log Q_omi - log P_world BEFORE updating Delta_psi."""
+        """Strictly prequential 3-distribution scoring BEFORE updating Delta_psi.
+
+        (3) P_world(a_k | a_<k)                          — counterfactual world without Omi (MI baseline)
+        (2) P_world(a_k | a_<k, b_<k)                    — same-context frozen anchor (for KL & i_speech)
+        (1) Q_omi(a_k | a_<k, b_<k, D_i, Delta_psi, dt)  — full adapted Omi model
+        """
         self._ensure_loaded()
         t0 = time.perf_counter()
 
         with self._infer_lock:
-            # 1. Public World Norm P_world(x_k | c_k) — adapter OFF, NEVER sees Omi's private thought!
-            f_ids_p, start_p = self._tokenize_turn(text, context, thought_text="", sender="You")
-            n_full_p = int(f_ids_p.shape[1])
-            target_p = f_ids_p[0, start_p:]
-            out_p = self.model(input_ids=f_ids_p, use_cache=False, output_hidden_states=False)
-            pred_p = out_p.logits[0, start_p - 1 : n_full_p - 1].float()
-            log_p_dist = F.log_softmax(pred_p, dim=-1)
-            tok_lp_p = log_p_dist.gather(-1, target_p.unsqueeze(-1)).squeeze(-1)
-            world_lp = float(tok_lp_p.mean().item()) if target_p.numel() > 0 else -4.0
+            peer_only_ctx = [tr for tr in context if str(tr.get("sender", "")) != "omi"]
+            has_omi_ctx = len(peer_only_ctx) != len(context)
+            clean_mems = [m.strip() for m in (retrieved_memories or []) if m and m.strip()]
 
-            # Cache frozen P_world distribution for immediate learn_read_step reuse (saves ~620ms on CPU!)
-            cache_key = f"{len(context)}|{text.strip()}|{context[-1].get('text', '') if context else ''}"
-            self._last_world_cache = (cache_key, f_ids_p.detach(), int(start_p), log_p_dist.detach())
+            # (3) Counterfactual P_world(a_k | a_<k) — never sees Omi's turns or private memory bank
+            f_ids_w, start_w = self._tokenize_turn(text, peer_only_ctx, retrieved_memories=None, sender="You")
+            n_full_w = int(f_ids_w.shape[1])
+            target_w = f_ids_w[0, start_w:]
+            out_w = self.model(input_ids=f_ids_w, use_cache=False, output_hidden_states=False)
+            pred_w = out_w.logits[0, start_w - 1 : n_full_w - 1].float()
+            log_p_world = F.log_softmax(pred_w, dim=-1)
+            tok_lp_w = log_p_world.gather(-1, target_w.unsqueeze(-1)).squeeze(-1)
+            world_lp = float(tok_lp_w.mean().item()) if target_w.numel() > 0 else -4.0
 
-            # 2. Adapted Q_omi(x_k | h_k, c_k, thought) — adapter ON + continuous time embedding e_time!
-            has_thought = bool((thought_text or "").strip())
-            if has_thought:
-                f_ids_q, start_q = self._tokenize_turn(text, context, thought_text=thought_text, sender="You")
+            # (2) Same-context KL anchor P_world(a_k | a_<k, b_<k) — identical to (3) when Omi hasn't spoken!
+            tokens_in_total = n_full_w
+            if has_omi_ctx:
+                f_ids_same, start_same = self._tokenize_turn(text, context, retrieved_memories=None, sender="You")
+                n_full_same = int(f_ids_same.shape[1])
+                target_same = f_ids_same[0, start_same:]
+                out_same = self.model(input_ids=f_ids_same, use_cache=False, output_hidden_states=False)
+                pred_same = out_same.logits[0, start_same - 1 : n_full_same - 1].float()
+                log_p_same = F.log_softmax(pred_same, dim=-1)
+                tok_lp_same = log_p_same.gather(-1, target_same.unsqueeze(-1)).squeeze(-1)
+                same_lp = float(tok_lp_same.mean().item()) if target_same.numel() > 0 else world_lp
+                tokens_in_total += n_full_same
             else:
-                f_ids_q, start_q = f_ids_p, start_p
+                f_ids_same, start_same, log_p_same, same_lp = f_ids_w, start_w, log_p_world, world_lp
+
+            # Cache same-context distribution (2) strictly for learn_read_step's KL trust region
+            cache_key = f"{len(context)}|{text.strip()}|{context[-1].get('text', '') if context else ''}"
+            self._last_world_cache = (cache_key, f_ids_same.detach(), int(start_same), log_p_same.detach())
+
+            # (1) Adapted Q_omi(a_k | a_<k, b_<k, D_i, Delta_psi, dt)
+            if clean_mems:
+                f_ids_q, start_q = self._tokenize_turn(text, context, retrieved_memories=clean_mems, sender="You")
+            else:
+                f_ids_q, start_q = f_ids_same, start_same
             n_full_q = int(f_ids_q.shape[1])
             target_q = f_ids_q[0, start_q:]
+            tokens_in_total += n_full_q
 
             with self._activate_adapter(node_id, dt_peer_sec=dt_peer_sec, dt_omi_sec=dt_omi_sec, detach_boundary=False):
                 out_q = self.model(input_ids=f_ids_q, use_cache=False, output_hidden_states=True)
             pred_q = out_q.logits[0, start_q - 1 : n_full_q - 1].float()
             log_q_dist = F.log_softmax(pred_q, dim=-1)
             tok_lp_q = log_q_dist.gather(-1, target_q.unsqueeze(-1)).squeeze(-1)
-            omi_lp = float(tok_lp_q.mean().item()) if target_q.numel() > 0 else world_lp
+            omi_lp = float(tok_lp_q.mean().item()) if target_q.numel() > 0 else same_lp
 
-            # Exact symmetric functional KL divergence D_KL_sym(Q_omi || P_world) when spans align
-            if log_q_dist.shape == log_p_dist.shape and log_q_dist.numel() > 0:
-                p_p = log_p_dist.exp()
+            # Same-context symmetric KL D_KL_sym((1) || (2))
+            if log_q_dist.shape == log_p_same.shape and log_q_dist.numel() > 0:
+                p_same = log_p_same.exp()
                 p_q = log_q_dist.exp()
-                kl_qp = float((p_q * (log_q_dist - log_p_dist)).sum(dim=-1).mean().item())
-                kl_pq = float((p_p * (log_p_dist - log_q_dist)).sum(dim=-1).mean().item())
+                kl_qp = float((p_q * (log_q_dist - log_p_same)).sum(dim=-1).mean().item())
+                kl_pq = float((p_same * (log_p_same - log_q_dist)).sum(dim=-1).mean().item())
                 kl_val = max(0.0, 0.5 * (kl_qp + kl_pq))
             else:
                 kl_val = 0.0
 
-            h_span = out_q.hidden_states[-1][0, start_q:].mean(dim=0) if target_q.numel() > 0 else out_q.hidden_states[-1][0].mean(dim=0)
+            h_span = (
+                out_q.hidden_states[-1][0, start_q:].mean(dim=0)
+                if target_q.numel() > 0
+                else out_q.hidden_states[-1][0].mean(dim=0)
+            )
             h_ctx = self._unit_vec(h_span)
 
-        # Exact token-level I_space (automatically <= -world_lp since log Q_omi <= 0 by theorem!)
+        i_speech = float(np.clip(same_lp - world_lp, -3.0, 3.0))
+        i_adapt = float(np.clip(omi_lp - same_lp, -3.0, 3.0))
         i_space = float(np.clip(omi_lp - world_lp, -3.0, 3.0))
-        cost = self._make_cost(t0, tok_in=n_full_p + n_full_q, tok_out=0)
+        cost = self._make_cost(t0, tok_in=tokens_in_total, tok_out=0)
         return TurnScore(
             world_log_prob=world_lp,
             omi_log_prob=omi_lp,
@@ -530,6 +642,8 @@ class HFOpenSubstrate(WorldNormSubstrate):
             world_entropy_cap=max(0.0, -world_lp),
             n_target_tokens=int(target_q.numel()),
             cost=cost,
+            i_speech=i_speech,
+            i_adapt=i_adapt,
         )
 
     def learn_read_step(
@@ -537,19 +651,19 @@ class HFOpenSubstrate(WorldNormSubstrate):
         text: str,
         context: list[dict[str, Any]],
         *,
-        dt_peer_sec: float = 40.0,
-        dt_omi_sec: float = 40.0,
+        dt_peer_sec: float = 20.0,
+        dt_omi_sec: float = 20.0,
         node_id: str = "default",
         steps: int = 1,
     ) -> dict[str, float]:
-        """Online Variational Free Energy update for Delta_psi[node_id]: token NLL + adaptive KL + nuclear-norm decay."""
+        """Online KL-anchored adaptation of Delta_psi[node_id]: token NLL + same-context KL + weight decay."""
         self._ensure_loaded()
         with self._infer_lock:
             cache_key = f"{len(context)}|{text.strip()}|{context[-1].get('text', '') if context else ''}"
             if self._last_world_cache is not None and self._last_world_cache[0] == cache_key:
                 _, f_ids, start, log_p_dist = self._last_world_cache
             else:
-                f_ids, start = self._tokenize_turn(text, context, thought_text="", sender="You")
+                f_ids, start = self._tokenize_turn(text, context, retrieved_memories=None, sender="You")
                 with torch.no_grad():
                     out_p = self.model(input_ids=f_ids, use_cache=False, output_hidden_states=False)
                     pred_p = out_p.logits[0, start - 1 : f_ids.shape[1] - 1].float()
@@ -576,7 +690,6 @@ class HFOpenSubstrate(WorldNormSubstrate):
                     log_q_dist = F.log_softmax(pred_q, dim=-1)
                     nll = F.nll_loss(log_q_dist, target)
 
-                    # Exact symmetric Jeffreys functional KL anchoring Q_omi to P_world
                     p_q = log_q_dist.exp()
                     kl_qp = (p_q * (log_q_dist - log_p_dist)).sum(dim=-1).mean()
                     kl_pq = (p_p * (log_p_dist - log_q_dist)).sum(dim=-1).mean()
@@ -592,14 +705,12 @@ class HFOpenSubstrate(WorldNormSubstrate):
                 ad.kl_last = kl_val
                 ad.updates += 1
 
-                # Adaptive dual Lagrangian trust-region update on gamma (zero manual per-model tuning!)
                 if self.kl_init_gamma > 0.0:
                     if kl_val > 1.5 * self.kl_target:
                         ad.kl_gamma = min(3.0, ad.kl_gamma * 1.25)
                     elif kl_val < 0.5 * self.kl_target:
                         ad.kl_gamma = max(0.02, ad.kl_gamma * 0.92)
 
-            # Exact deterministic FLOPs for top-K forward + backward on n_full tokens
             top_k_frac = float(max(1, self.lora_top_k_layers)) / float(max(1, len(self._get_transformer_layers() or [1])))
             mflops = float(n_steps) * (6.0 * self.n_params * top_k_frac * n_full) / 1e6
             return {
@@ -616,18 +727,18 @@ class HFOpenSubstrate(WorldNormSubstrate):
         context: list[dict[str, Any]],
         advantage: float,
         *,
-        dt_peer_sec: float = 40.0,
-        dt_omi_sec: float = 40.0,
+        dt_peer_sec: float = 20.0,
+        dt_omi_sec: float = 20.0,
         node_id: str = "default",
     ) -> dict[str, float]:
-        """Causal clipped token-level policy gradient on Omi's own generated reply under KL trust region."""
+        """Bounded KL-anchored token-level advantage update on Omi's own generated reply."""
         self._ensure_loaded()
-        adv = float(np.clip(advantage, -1.5, 1.5))
-        if abs(adv) < 0.05 or not (reply_text or "").strip():
+        w_adv = float(math.tanh(float(advantage)))
+        if abs(w_adv) < 1e-3 or not (reply_text or "").strip():
             return {"loss": 0.0, "kl": 0.0, "mflops": 0.0}
 
         with self._infer_lock:
-            f_ids, start = self._tokenize_turn(reply_text, context, thought_text="", sender="omi")
+            f_ids, start = self._tokenize_turn(reply_text, context, retrieved_memories=None, sender="omi")
             n_full = int(f_ids.shape[1])
             target = f_ids[0, start:]
             if target.numel() == 0:
@@ -652,8 +763,7 @@ class HFOpenSubstrate(WorldNormSubstrate):
                     (p_q * (log_q_dist - log_p_dist)).sum(dim=-1).mean()
                     + (p_p * (log_p_dist - log_q_dist)).sum(dim=-1).mean()
                 )
-                # Conservative online REINFORCE + strong KL anchor so speech fluency never destabilizes
-                loss = -0.20 * adv * tok_lp_q + max(0.25, float(ad.kl_gamma)) * kl_sym
+                loss = -0.20 * w_adv * tok_lp_q + max(0.25, float(ad.kl_gamma)) * kl_sym
                 loss.backward()
                 nn.utils.clip_grad_norm_(ad.parameters(), 0.4)
                 ad.optimizer.step()
@@ -663,48 +773,19 @@ class HFOpenSubstrate(WorldNormSubstrate):
             return {"loss": float(loss.item()), "kl": float(max(0.0, kl_sym.item())), "mflops": mflops}
 
     @torch.no_grad()
-    def compute_forward_ci(
-        self,
-        text: str,
-        ctx_with_omi: list[dict[str, Any]],
-        ctx_without_omi: list[dict[str, Any]],
-        *,
-        dt_peer_sec: float = 40.0,
-        dt_omi_sec: float = 40.0,
-        node_id: str = "default",
-    ) -> float:
-        """Exact counterfactual token-level Forward Causal Influence I(Omi -> Peer | W)."""
-        if len(ctx_with_omi) == len(ctx_without_omi):
-            return 0.0
-        self._ensure_loaded()
-        with self._infer_lock:
-            f_w, st_w = self._tokenize_turn(text, ctx_with_omi, sender="You")
-            f_wo, st_wo = self._tokenize_turn(text, ctx_without_omi, sender="You")
-            if f_w.shape[1] <= st_w or f_wo.shape[1] <= st_wo:
-                return 0.0
-            with self._activate_adapter(node_id, dt_peer_sec=dt_peer_sec, dt_omi_sec=dt_omi_sec, detach_boundary=False):
-                out_w = self.model(input_ids=f_w, use_cache=False)
-                out_wo = self.model(input_ids=f_wo, use_cache=False)
-            lp_w = F.log_softmax(out_w.logits[0, st_w - 1 : f_w.shape[1] - 1].float(), dim=-1)
-            lp_wo = F.log_softmax(out_wo.logits[0, st_wo - 1 : f_wo.shape[1] - 1].float(), dim=-1)
-            t_w = lp_w.gather(-1, f_w[0, st_w:].unsqueeze(-1)).squeeze(-1).mean()
-            t_wo = lp_wo.gather(-1, f_wo[0, st_wo:].unsqueeze(-1)).squeeze(-1).mean()
-            return float(np.clip(abs(float((t_w - t_wo).item())), 0.0, 4.0))
-
-    @torch.no_grad()
     def encode_context(
         self,
         context: list[dict[str, Any]],
         *,
-        dt_peer_sec: float = 40.0,
-        dt_omi_sec: float = 40.0,
+        dt_peer_sec: float = 20.0,
+        dt_omi_sec: float = 20.0,
         node_id: str = "default",
-        thought_text: str = "",
+        retrieved_memories: list[str] | None = None,
     ) -> np.ndarray:
-        """Refresh real contextual hidden state h_ctx after consolidation or ephemeral reflection."""
+        """Refresh contextual hidden state h_ctx after consolidation or model swap."""
         self._ensure_loaded()
         with self._infer_lock:
-            prompt = self._format_context(context, add_gen_prompt=False, thought_text=thought_text)
+            prompt = self._format_context(context, add_gen_prompt=False, retrieved_memories=retrieved_memories)
             if not prompt.strip():
                 return np.zeros(self._d_model, dtype=np.float32)
             inp = self.tokenizer(prompt, return_tensors="pt", truncation=True, max_length=320).to(self.device)
@@ -718,30 +799,26 @@ class HFOpenSubstrate(WorldNormSubstrate):
         self,
         context: list[dict[str, Any]],
         *,
-        dt_peer_sec: float = 40.0,
-        dt_omi_sec: float = 40.0,
-        max_new_tokens: int = 48,
+        dt_peer_sec: float = 20.0,
+        dt_omi_sec: float = 20.0,
+        max_new_tokens: int = 64,
         node_id: str = "default",
-        thought_text: str = "",
-        is_reflection: bool = False,
+        retrieved_memories: list[str] | None = None,
     ) -> tuple[str, np.ndarray, dict[str, Any], MetabolicCost]:
-        """Generate outward speech (or ephemeral private reflection) directly from adapted Q_omi[node_id]."""
+        """Generate outward speech directly from adapted Q_omi[node_id]."""
         self._ensure_loaded()
         t0 = time.perf_counter()
 
         used_ctx = list(context) if context else []
-        prompt = self._format_context(
-            used_ctx,
-            add_gen_prompt=True,
-            thought_text="" if is_reflection else thought_text,
-            is_reflection=is_reflection,
-        )
+        prompt = self._format_context(used_ctx, add_gen_prompt=True, retrieved_memories=retrieved_memories)
         tok_cap = max(8, int(max_new_tokens))
 
         with self._infer_lock:
             inp = self.tokenizer(prompt, return_tensors="pt", truncation=True, max_length=384).to(self.device)
             n_in = int(inp["input_ids"].shape[1])
 
+            gen_eos = getattr(getattr(self.model, "generation_config", None), "eos_token_id", None)
+            eos_id = gen_eos if gen_eos is not None else self.tokenizer.eos_token_id
             with self._activate_adapter(node_id, dt_peer_sec=dt_peer_sec, dt_omi_sec=dt_omi_sec, detach_boundary=False) as ad:
                 gen_ids = self.model.generate(
                     **inp,
@@ -751,10 +828,9 @@ class HFOpenSubstrate(WorldNormSubstrate):
                     top_p=0.92,
                     repetition_penalty=1.12,
                     pad_token_id=self.tokenizer.pad_token_id,
-                    eos_token_id=self.tokenizer.eos_token_id,
+                    eos_token_id=eos_id,
                 )
                 delta_norm = ad.delta_frob_norm()
-                # Refresh contextual hidden state over the newly generated turn
                 out_h = self.model(input_ids=gen_ids[:, -min(256, gen_ids.shape[1]) :], use_cache=False, output_hidden_states=True)
                 n_out = max(1, int(gen_ids.shape[1] - n_in))
                 h_span = out_h.hidden_states[-1][0, -min(n_out, out_h.hidden_states[-1].shape[1]) :].mean(dim=0)
@@ -765,22 +841,19 @@ class HFOpenSubstrate(WorldNormSubstrate):
 
         if self.is_base_model and "\nUser:" in raw_text:
             raw_text = raw_text.split("\nUser:", 1)[0].strip()
-        if n_out >= tok_cap and len(raw_text) > 24:
-            last_end = max(raw_text.rfind("."), raw_text.rfind("!"), raw_text.rfind("?"))
-            if last_end >= 16:
-                raw_text = raw_text[: last_end + 1].strip()
 
         cost = self._make_cost(t0, tok_in=n_in, tok_out=n_out)
         meta = {
-            "mode": "native_lora_reflection" if is_reflection else "native_lora_q_omi",
+            "mode": "native_lora_q_omi",
             "delta_norm": round(delta_norm, 4),
             "context_turns": len(used_ctx),
+            "retrieved_memories": len(retrieved_memories or []),
             "device": str(self.device),
         }
         return raw_text, h_ctx, meta, cost
 
     def adapter_compatibility(self, node_a: str, node_b: str) -> float:
-        """Exact cosine alignment of learned LoRA + e_time deltas in [0, 1] (0.5 at neutral birth)."""
+        """Cosine alignment of learned LoRA + e_time deltas in [0, 1] (0.5 at neutral birth)."""
         with self._infer_lock:
             if not self._loaded or node_a not in self._adapters or node_b not in self._adapters:
                 return 0.5
@@ -819,11 +892,15 @@ class HFOpenSubstrate(WorldNormSubstrate):
                 return dict(self._pending_adapter_states.get(node_id, {}))
             return ad.export_state()
 
-    def load_adapter(self, node_id: str, state: dict[str, Any]) -> None:
-        if not state:
-            return
+    def load_adapter(self, node_id: str, state: dict[str, Any]) -> bool:
+        if not isinstance(state, dict) or not state:
+            return False
+        if state.get("kind") and state.get("kind") != "hf_lora_adapter":
+            return False
+        if state.get("model_id") and str(state["model_id"]) != self.model_id:
+            return False
         with self._infer_lock:
             if not self._loaded:
                 self._pending_adapter_states[node_id] = state
-            else:
-                self._get_adapter(node_id).load_state(state)
+                return True
+            return self._get_adapter(node_id).load_state(state)

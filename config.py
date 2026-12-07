@@ -1,4 +1,4 @@
-"""Configuration for model substrates, continuous-time physics, and online optimization."""
+"""Configuration for model substrates, continuous-time physics, and Semi-Markov optimization."""
 
 from __future__ import annotations
 
@@ -24,9 +24,8 @@ class SubstrateConfig:
     kl_target: float = 0.05
     kl_init_gamma: float = 0.25
 
-    # Generation token limits
+    # Generation token cap
     max_new_tokens: int = 64
-    reflect_max_tokens: int = 20
 
     # Optional external HTTP model configuration
     ollama_url: str = "http://127.0.0.1:11434"
@@ -44,7 +43,7 @@ class SubstrateConfig:
 
 @dataclass
 class ChatPhysicsConfig:
-    """Continuous-time relational objective and energy reservoir parameters."""
+    """Continuous-time relational objective, episodic memory, and energy reservoir parameters."""
 
     temporal_hidden_dim: int = 48
     time_mixture_components: int = 3
@@ -65,10 +64,13 @@ class ChatPhysicsConfig:
     energy_max: float = 6.0
     allow_auto_pause: bool = True
 
-    # Birth timing prior and continuous-time loop parameters
-    world_cadence_rate: float = 0.025
+    # Cold-start cadence prior before Turn 1 (adapts per peer thereafter) & memory settings
+    world_cadence_rate: float = 0.05
     heartbeat_sec: float = 3.5
     max_context_turns: int = 12
+    memory_max_records: int = 1024
+    memory_top_k: int = 3
+    idle_consolidate_interval_sec: float = 15.0
     log_dir: str | None = "runs/omi_chat"
     state_path: str | None = None
 
@@ -78,17 +80,16 @@ class ChatPhysicsConfig:
 
 @dataclass
 class RLConfig:
-    """Policy and timing head optimization settings."""
+    """Continuous-time Semi-Markov policy and timing optimization settings."""
 
-    lr_policy: float = 3.0e-3
+    lr_policy: float = 6.0e-3
     lr_predictor: float = 5.0e-3
-    gamma: float = 0.96
-    gae_lambda: float = 0.92
+    td_rho_per_sec: float = 1.0 / 86400.0  # Continuous-time discount rate rho (1/day -> exact tick invariance)
+    avg_j_tau_sec: float = 60.0            # Time constant for differential average net-rate baseline J_bar
     clip_eps: float = 0.2
-    rest_kl_coef: float = 0.03
     value_coef: float = 0.5
     max_grad_norm: float = 0.5
-    online_update_every: int = 4
+    online_update_every: int = 2
     seed: int = 42
 
     def to_dict(self) -> dict[str, Any]:

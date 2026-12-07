@@ -2,13 +2,12 @@
 
 from core.channel import ChatMessage, OmiChatRoom
 from core.checkpoint import load_portal_checkpoint, save_portal_checkpoint
+from core.memory import InformationBank, MemoryRecord
 from core.mind import (
-    MODE_CONSOLIDATE,
     MODE_EXPRESS,
     MODE_NAMES,
-    MODE_REFLECT,
-    MODE_SELF_PLAY,
     MODE_SILENCE,
+    NUM_MODES,
     MindAction,
     OmiChatMind,
     build_policy_scalars,
@@ -27,13 +26,13 @@ from core.trace import TraceLogger
 __all__ = [
     "ChatMessage",
     "ContinuousTimeModel",
-    "MODE_CONSOLIDATE",
+    "InformationBank",
     "MODE_EXPRESS",
     "MODE_NAMES",
-    "MODE_REFLECT",
-    "MODE_SELF_PLAY",
     "MODE_SILENCE",
+    "MemoryRecord",
     "MindAction",
+    "NUM_MODES",
     "OmiChatMind",
     "OmiChatRoom",
     "OmiPortal",

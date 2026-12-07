@@ -25,17 +25,19 @@ class SpaceTimeEstimate:
     """Single prequential Space + Continuous-Time evaluation (I_space from token Q_omi/P_world + I_time from mixture)."""
 
     i_space: float = 0.0
+    i_speech: float = 0.0
+    i_adapt: float = 0.0
     i_time: float = 0.0
     i_time_full: float = 0.0
     i_silence_log_ratio: float = 0.0
     i_rel: float = 0.0
     sq_survival: float = 1.0
     sp_survival: float = 1.0
-    mu_tau: float = 3.6889
+    mu_tau: float = 2.9957
     sigma_tau: float = 2.20
-    pub_mu_tau: float = 3.6889
+    pub_mu_tau: float = 2.9957
     pub_sigma_tau: float = 2.20
-    expected_wait_sec: float = 40.0
+    expected_wait_sec: float = 20.0
     ci_omi_to_peer: float = 0.0
     world_entropy_cap: float = 0.0
     kl_space: float = 0.0
@@ -176,10 +178,10 @@ class ContinuousTimeModel(nn.Module):
     def __init__(
         self,
         ctx_dim: int = 576,
-        num_modes: int = 4,
+        num_modes: int = 2,
         n_components: int = 3,
         hidden_dim: int = 48,
-        world_cadence_rate: float = 0.025,
+        world_cadence_rate: float = 0.05,
         lr: float = 5.0e-3,
         seed: int = 42,
     ) -> None:
@@ -364,7 +366,10 @@ class ContinuousTimeModel(nn.Module):
         for br, hd in zip(self.branches, self.out_heads):
             raw = hd(br(feat))  # [B, 3]
             logits_list.append(3.0 * torch.tanh(0.80 * raw[:, 0]))
-            mu_list.append(b_mt + 11.0 * torch.tanh(0.80 * raw[:, 1]))
+            x_mu = 0.65 * raw[:, 1]
+            # Exact neutral birth at x_mu=0 (mu == b_mt), smoothly transitioning to absolute log-duration as |x_mu| grows
+            mu_comp = self.mu0 + (b_mt - self.mu0) / (1.0 + 2.0 * x_mu * x_mu) + 14.0 * (x_mu / torch.sqrt(1.0 + x_mu * x_mu))
+            mu_list.append(mu_comp)
             sig_list.append((b_st * torch.exp(1.2 * torch.tanh(0.60 * raw[:, 2]))).clamp(min=self._time_sig_floor, max=self._time_sig_ceil))
 
         pis = F.softmax(torch.stack(logits_list, dim=-1), dim=-1)
@@ -411,6 +416,11 @@ class ContinuousTimeModel(nn.Module):
                 ps.pub_mu_t = self.mu0
                 ps.pub_sigma_t = self.sigma0
 
+    def peer_cadence_rate(self, peer_id: str | None = None) -> float:
+        """Adaptive baseline cadence rate lambda_j = exp(-pub_mu_t) in Hz for peer j."""
+        ps = self._get_peer(peer_id)
+        return float(np.clip(math.exp(-float(ps.pub_mu_t)), 1.0 / (7.0 * 86400.0), 0.5))
+
     @torch.no_grad()
     def evaluate_arrival(
         self,
@@ -419,14 +429,15 @@ class ContinuousTimeModel(nn.Module):
         dt_sec: float,
         *,
         i_space: float = 0.0,
+        i_speech: float = 0.0,
+        i_adapt: float = 0.0,
         world_entropy_cap: float = 0.0,
         kl_space: float = 0.0,
-        ci_omi_to_peer: float = 0.0,
         peer_id: str | None = None,
         credited_silence_sec: float = 0.0,
         use_interval: bool = False,
     ) -> SpaceTimeEstimate:
-        """Combine exact token-level I_space with exact prequential continuous-time mixture I_time."""
+        """Combine exact uncancelled token-level I_space with exact prequential continuous-time mixture I_time."""
         dt_val = max(0.1, float(dt_sec))
         ps = self._get_peer(peer_id)
 
@@ -456,13 +467,15 @@ class ContinuousTimeModel(nn.Module):
         sil_ratio = mixture_log_survival_ratio(dt_val, pis_q, mus_q, sigs_q, mu_pf, sig_pf)
         mu_bar, sig_bar = self._summary_mu_sig(pis_q, mus_q, sigs_q)
 
-        # Combine token-level forward CI with counterfactual timing CI (effect of Omi's mode on expected wait)
+        # Causal diagnostic: forward speech influence (already inside i_space) + timing mode sensitivity
         ci_time = self.compute_timing_forward_ci(h_ctx, mode_oh, peer_id=peer_id)
-        ci_total = float(np.clip(float(ci_omi_to_peer) + ci_time, 0.0, 4.0))
+        ci_total = float(np.clip(max(0.0, float(i_speech)) + ci_time, 0.0, 4.0))
         i_rel = float(np.clip(float(i_space) + i_time_inc, -3.5, 4.5))
 
         est = SpaceTimeEstimate(
             i_space=float(i_space),
+            i_speech=float(i_speech),
+            i_adapt=float(i_adapt),
             i_time=i_time_inc,
             i_time_full=i_time_full,
             i_silence_log_ratio=sil_ratio,
@@ -636,19 +649,33 @@ class ContinuousTimeModel(nn.Module):
         *,
         peer_id: str | None = None,
     ) -> float:
-        """Exact right-censored mixture survival MLE: observed dt > elapsed_sec => minimize -log S_Q(elapsed_sec)."""
+        """Exact right-censored mixture survival MLE anchored by arrival replay to prevent catastrophic forgetting."""
         t_t = torch.tensor(max(0.5, float(elapsed_sec)), dtype=torch.float32)
         pis, mus, sigs = self.predict_mixture(self._fit_ctx(h_ctx, None).detach(), self._fit_mode(mode_oh, None).detach(), peer_id=peer_id)
         s_comps = lognormal_survival_torch(t_t, mus, sigs)
         sq = (pis * s_comps).sum().clamp(min=1e-7)
-        loss = -torch.log(sq)
-        if float(loss.item()) < 0.05:
-            return float(loss.item())
+        surv_loss = -torch.log(sq)
+        if float(surv_loss.item()) < 0.05:
+            return float(surv_loss.item())
+        total_loss = 0.25 * surv_loss
+        if self._replay:
+            hcs = torch.stack([b[0] for b in self._replay], dim=0)
+            mos = torch.stack([b[1] for b in self._replay], dim=0)
+            dts = torch.stack([b[2] for b in self._replay], dim=0)
+            b_mts = torch.tensor([b[3] for b in self._replay], dtype=torch.float32)
+            b_sts = torch.tensor([b[4] for b in self._replay], dtype=torch.float32)
+            r_pis, r_mus, r_sigs = self.predict_mixture(hcs, mos, base_mu_t=b_mts, base_sig_t=b_sts)
+            comp_ll = (
+                torch.log(r_pis.clamp(min=1e-7))
+                - torch.log(r_sigs)
+                - 0.5 * ((dts.unsqueeze(-1) - r_mus) / r_sigs).pow(2)
+            )
+            total_loss = total_loss + 0.5 * (-torch.logsumexp(comp_ll, dim=-1).mean())
         self.optimizer.zero_grad()
-        (0.25 * loss).backward()
+        total_loss.backward()
         nn.utils.clip_grad_norm_(self.parameters(), 0.5)
         self.optimizer.step()
-        return float(loss.item())
+        return float(surv_loss.item())
 
     def survival_curve(
         self,
@@ -686,6 +713,7 @@ class ContinuousTimeModel(nn.Module):
     def export_state(self) -> dict[str, Any]:
         return {
             "ctx_dim": self.ctx_dim,
+            "num_modes": self.num_modes,
             "model_state": {k: v.detach().cpu() for k, v in self.state_dict().items()},
             "peer_states": {k: ps.to_dict() for k, ps in self.peer_states.items()},
         }
@@ -696,8 +724,12 @@ class ContinuousTimeModel(nn.Module):
         saved_dim = int(state.get("ctx_dim", self.ctx_dim))
         if saved_dim != self.ctx_dim:
             self.resize_ctx_dim(saved_dim)
-        if state.get("model_state"):
-            self.load_state_dict(state["model_state"])
+        ms = state.get("model_state") or {}
+        if ms:
+            cur = self.state_dict()
+            compatible = {k: v for k, v in ms.items() if k in cur and tuple(v.shape) == tuple(cur[k].shape)}
+            if compatible:
+                self.load_state_dict(compatible, strict=False)
         if state.get("peer_states"):
             self.peer_states = {k: PeerWorldState.from_dict(v) for k, v in state["peer_states"].items()}
 
