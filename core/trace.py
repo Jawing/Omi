@@ -1,4 +1,4 @@
-"""Thread-safe JSONL event trace logger for Omi Chat (100% transparent glass-box audit trail)."""
+"""Thread-safe JSONL event trace logger for Omi Chat."""
 
 from __future__ import annotations
 

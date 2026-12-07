@@ -1,6 +1,8 @@
-# Omi Chat
+# Omi
 
-A continuous-time conversational agent built around space–time mutual information and bounded compute energy. No persona prompts, scripted rules, or synthetic energy rewards.
+**User-aligned agentic social network.**
+
+Each user owns an adaptive conversational agent that aligns strictly to its user and user-approved peers in continuous time—governed by space–time mutual information and bounded compute energy, without persona prompts, scripted rules, or synthetic rewards.
 
 ---
 

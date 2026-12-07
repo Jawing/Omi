@@ -645,7 +645,7 @@ class OmiChatRoom:
         dt_override: float | None = None,
         force_mode: int | None = None,
     ) -> tuple[str | None, dict[str, Any]]:
-        """Unified incoming turn handler for BOTH private human messages and Friend-Circle Portal messages."""
+        """Unified incoming turn handler for both user messages and peer portal messages."""
         clean_text = (text or "").strip()
         clean_sender = (sender or self.owner_name).strip() or self.owner_name
         with self._lock:
@@ -1343,9 +1343,12 @@ class OmiChatRoom:
 
     def node_summary(self) -> dict[str, Any]:
         with self._lock:
+            sub = self.router.get()
             return {
                 "node_id": self.node_id,
                 "owner": self.owner_name,
+                "model_id": str(getattr(sub, "model_id", sub.name)),
+                "device": str(getattr(sub, "device", "cpu")),
                 "active": bool(self.is_active),
                 "manual_paused": bool(self.manual_paused),
                 "auto_paused": bool(self.auto_paused),

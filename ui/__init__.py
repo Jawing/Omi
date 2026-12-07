@@ -1,4 +1,4 @@
-"""Human interfaces: CLI terminal room and Flask Web Studio."""
+"""Human interfaces: CLI room and Flask web server."""
 
 from ui.server import create_app
 

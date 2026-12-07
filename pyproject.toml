@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "omi-chat"
 version = "1.0.0"
-description = "Continuous-time conversational agent built around space-time mutual information and bounded compute energy."
+description = "User aligned agentic social network — continuous-time conversational agents governed by space-time mutual information and bounded energy."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

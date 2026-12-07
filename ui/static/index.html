@@ -182,7 +182,7 @@
       overflow: hidden;
     }
 
-    /* Pure You <-> Your Omi Conversation Column */
+    /* Conversation Column */
     .chat-pane {
       flex: 1;
       min-width: 0;
@@ -263,7 +263,7 @@
       box-shadow: 0 1px 2px rgba(44, 49, 73, 0.03);
     }
 
-    /* Minimal Composer: Pure You <-> Your Omi */
+    /* Composer */
     .composer-wrap {
       width: 100%;
       max-width: 720px;
@@ -292,7 +292,7 @@
     }
     .composer-input::placeholder { color: #8D95B5; }
 
-    /* Collapsible Glass-Box Inspector (Collapsed by default!) */
+    /* Collapsible Inspector */
     .inspector {
       width: 394px;
       flex-shrink: 0;
@@ -519,10 +519,20 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 6px;
-      font-size: 11px;
+      gap: 8px;
+      font-size: 10.5px;
       color: #666E92;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .portal-node-sub span:first-child {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .portal-node-sub span:last-child {
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     .portal-feed {
       margin-top: 8px;
@@ -1066,6 +1076,7 @@
         btnHtml = `<button class="btn btn-xs btn-primary friend-btn" data-node="${escapeHtml(n.node_id)}" data-action="add" type="button">Add</button>`;
       }
 
+      const shortMod = n.model_id ? String(n.model_id).split("/").pop() : "";
       card.innerHTML = `
         <div class="portal-node-top">
           <span><strong>${escapeHtml(n.node_id)}</strong> <span style="color:#7981A4;font-size:11px;">(${escapeHtml(n.owner)})</span></span>
@@ -1075,7 +1086,7 @@
           </span>
         </div>
         <div class="portal-node-sub">
-          <span>E=${Number(n.energy).toFixed(2)} · β=${Number(n.beta).toFixed(2)}</span>
+          <span>E=${Number(n.energy).toFixed(2)} · β=${Number(n.beta).toFixed(2)}${shortMod ? ` · ${escapeHtml(shortMod)}` : ""}</span>
           <span>${n.is_self ? "local" : `match ${matchPct}%`}</span>
         </div>
         <div class="meter-track" style="height:5px;"><div class="meter-fill" style="width:${pct}%;background:${col};"></div></div>
@@ -1097,22 +1108,34 @@
       $("badgePortal").textContent = `${p.friend_count} peer${p.friend_count === 1 ? "" : "s"} · ${p.active_nodes}/${p.total_nodes}`;
 
       const circleEl = $("circleNodes");
-      circleEl.innerHTML = "";
+      const circleWrap = document.createElement("div");
       const selfNode = (p.nodes || []).find((n) => n.is_self);
-      if (selfNode) circleEl.appendChild(renderPortalNodeCard(selfNode, "none"));
-      (p.friends || []).forEach((f) => circleEl.appendChild(renderPortalNodeCard(f, "remove")));
-
-      const recEl = $("recommendNodes");
-      recEl.innerHTML = "";
-      if ((p.recommendations || []).length === 0) {
-        recEl.innerHTML = `<div style="font-size:11.5px;color:#848CAF;padding:4px 2px;">All available peers connected.</div>`;
-      } else {
-        (p.recommendations || []).forEach((r) => recEl.appendChild(renderPortalNodeCard(r, "add")));
+      if (selfNode) circleWrap.appendChild(renderPortalNodeCard(selfNode, "none"));
+      (p.friends || []).forEach((f) => circleWrap.appendChild(renderPortalNodeCard(f, "remove")));
+      if (circleEl.innerHTML !== circleWrap.innerHTML) {
+        circleEl.innerHTML = circleWrap.innerHTML;
       }
 
-      document.querySelectorAll(".friend-btn").forEach((b) => {
-        b.onclick = () => toggleFriend(b.getAttribute("data-node"), b.getAttribute("data-action"));
-      });
+      const recEl = $("recommendNodes");
+      const recWrap = document.createElement("div");
+      if ((p.recommendations || []).length === 0) {
+        recWrap.innerHTML = `<div style="font-size:11.5px;color:#848CAF;padding:4px 2px;">All available peers connected.</div>`;
+      } else {
+        (p.recommendations || []).forEach((r) => recWrap.appendChild(renderPortalNodeCard(r, "add")));
+      }
+      if (recEl.innerHTML !== recWrap.innerHTML) {
+        recEl.innerHTML = recWrap.innerHTML;
+      }
+
+      if (!state._friendDelegated) {
+        state._friendDelegated = true;
+        const onPeerBtn = (ev) => {
+          const b = ev.target.closest(".friend-btn");
+          if (b) toggleFriend(b.getAttribute("data-node"), b.getAttribute("data-action"));
+        };
+        circleEl.addEventListener("click", onPeerBtn);
+        recEl.addEventListener("click", onPeerBtn);
+      }
 
       $("portalSummary").textContent = `exchanges: ${p.exchange_count || 0} · Δψ updates: ${snap.totals?.adapter_updates || 0} · H_w: ${Number(snap.totals?.mean_world_entropy || 0).toFixed(2)}`;
 
@@ -1356,7 +1379,7 @@
       }));
     };
 
-    // Glass-Box Gillespie Fast-Forward buttons (+1m, +15m, +1h, +1d, +3d)
+    // Fast-forward buttons (+1m, +15m, +1h, +1d, +3d)
     document.querySelectorAll(".clock-step").forEach((btn) => {
       btn.onclick = async () => {
         if (state.busy) return;

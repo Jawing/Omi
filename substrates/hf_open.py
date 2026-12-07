@@ -364,7 +364,7 @@ class HFOpenSubstrate(WorldNormSubstrate):
         thought_text: str = "",
         is_reflection: bool = False,
     ) -> str:
-        """Zero-persona formatting preserving speaker tags for Friend-Circle peers; ephemeral thoughts stay private."""
+        """Zero-persona formatting preserving speaker tags for connected peers; ephemeral thoughts stay private."""
         clean_thought = (thought_text or "").strip()
         if self._use_chat_template():
             msgs: list[dict[str, str]] = []
