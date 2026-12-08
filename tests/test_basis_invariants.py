@@ -25,7 +25,7 @@ from core.portal import OmiPortal
 from substrates.micro import MicroStatisticalSubstrate
 
 
-def test_information_bank_multilingual_retrieval_and_mi_weighted_sampling() -> None:
+def test_information_bank_multilingual_retrieval_and_unbiased_sampling() -> None:
     bank = InformationBank(max_records=64)
     bank.add(t_rel=1.0, peer_id="You", sender="You", text="Our weather station uses the BMP390 barometer on mast north.", i_rel=1.4)
     bank.add(t_rel=2.0, peer_id="peer-1", sender="peer-1", text="東京の天気予報では明日の朝に強い北風が吹く予定です。", i_rel=1.1)
@@ -52,20 +52,22 @@ def test_information_bank_multilingual_retrieval_and_mi_weighted_sampling() -> N
     )
     assert all("BMP390" not in r.text for r in r_excl)
 
-    # Consolidation sampling favors positive-I_rel records over negative-I_rel noise
+    # Unbiased unconsolidated-first sampling visits every newly added record once before uniform replay
     rng = np.random.default_rng(123)
-    counts = {"signal": 0, "noise": 0}
-    for _ in range(120):
-        # Reset consolidated count so we measure pure MI weighting
-        for r in bank.records:
-            r.consolidated = 0
+    seen_first_pass = set()
+    for _ in range(4):
         rec = bank.sample_for_consolidation(rng)
         assert rec is not None
-        if "random noise" in rec.text:
-            counts["noise"] += 1
-        else:
-            counts["signal"] += 1
-    assert counts["signal"] > counts["noise"] * 5
+        seen_first_pass.add(rec.id)
+    assert len(seen_first_pass) == 4 and bank.unconsolidated_count == 0
+
+    # Pure Jaccard overlap: 0.5 when empty, 1.0 when identical, 0.0 when disjoint
+    empty_b = InformationBank()
+    assert abs(bank.vocabulary_overlap(empty_b) - 0.5) < 1e-6
+    assert abs(bank.vocabulary_overlap(bank) - 1.0) < 1e-6
+    disjoint = InformationBank()
+    disjoint.add(t_rel=1.0, peer_id="p", sender="p", text="quasar nebula pulsar", i_rel=0.0)
+    assert abs(bank.vocabulary_overlap(disjoint) - 0.0) < 1e-6
 
     # Round-trip export/load preserves all records and indices
     exported = bank.export_state()
@@ -187,4 +189,89 @@ def test_modular_hotswap_preserves_layer1_and_readapts_cleanly() -> None:
     portal.set_substrate("micro")
     assert abs(portal.shared_router.get("micro").adapter_stats("local")["delta_norm"] - n_loc_before) < 1e-4
     assert abs(portal.shared_router.get("micro").adapter_stats("peer-1")["delta_norm"] - n_p1_before) < 1e-4
+
+
+def test_fast_slow_continuous_time_ema_lora_and_legacy_checkpoint_compat() -> None:
+    """Verify continuous-time Fast->Slow EMA alpha(dt)=1-exp(-dt/tau), spam damping, and legacy checkpoint restore."""
+    import torch
+    from substrates.hf_open import OmiLoRAAdapter
+
+    specs = [(0, "q_proj", 32, 32), (0, "v_proj", 32, 32)]
+    ad = OmiLoRAAdapter(specs, d_model=32, model_id="test-model", rank=4, ema_tau_sec=45.0, seed=7)
+
+    # Exact neutral birth on both fast and slow weights
+    assert ad.delta_frob_norm(use_slow=True) == 0.0
+    assert ad.delta_frob_norm(use_slow=False) == 0.0
+
+    # Perturb fast weights, then compare rapid spam dt=0.5s vs normal dialogue dt=30s
+    with torch.no_grad():
+        for k in ad.lora_b:
+            ad.lora_b[k].fill_(0.5)
+    fast_norm = ad.delta_frob_norm(use_slow=False)
+    assert fast_norm > 0.1
+
+    alpha_spam = ad.consolidate_ema(0.5)
+    norm_after_spam = ad.delta_frob_norm(use_slow=True)
+    assert abs(alpha_spam - (1.0 - math.exp(-0.5 / 45.0))) < 1e-6
+    assert norm_after_spam < 0.05 * fast_norm  # Rapid spam barely perturbs serving slow weights
+
+    alpha_dialogue = ad.consolidate_ema(45.0)
+    norm_after_dialogue = ad.delta_frob_norm(use_slow=True)
+    assert abs(alpha_dialogue - (1.0 - math.exp(-1.0))) < 1e-6
+    assert norm_after_dialogue > 0.55 * fast_norm
+
+    # Legacy checkpoint lacking slow_lora_* keys loads cleanly and syncs slow = fast
+    exported = ad.export_state()
+    legacy_blob = {k: v for k, v in exported.items() if not k.startswith("slow_")}
+    ad2 = OmiLoRAAdapter(specs, d_model=32, model_id="test-model", rank=4, ema_tau_sec=45.0, seed=11)
+    assert ad2.load_state(legacy_blob) is True
+    assert abs(ad2.delta_frob_norm(use_slow=True) - ad2.delta_frob_norm(use_slow=False)) < 1e-3
+
+
+def test_model_size_invariant_energy_scaling_and_timing_reserve() -> None:
+    """Verify compute cost scales consistently from 135M to 8B (and HTTP) and idle consolidation respects E[dt] reserve."""
+    import time
+    from substrates.hf_open import HFOpenSubstrate
+    from substrates.http_api import HTTPSubstrate
+
+    t0 = time.perf_counter()
+    s_small = HFOpenSubstrate(model_id="small-135m")
+    s_small.n_params = 135_000_000
+    s_large = HFOpenSubstrate(model_id="large-8b")
+    s_large.n_params = 8_000_000_000
+
+    c_small = s_small._make_cost(t0, tok_in=120, tok_out=60)
+    c_large = s_large._make_cost(t0, tok_in=120, tok_out=60)
+    # Physical FLOPs scale with n_params, while normalized energy c_scalar stays identical across 135M and 8B!
+    assert c_large.flops_m > c_small.flops_m * 50.0
+    assert abs(c_large.c_scalar - c_small.c_scalar) < 0.01
+    assert c_large.c_scalar < 0.15  # 8B model never auto-pauses in 1-2 turns!
+
+    # HTTPSubstrate with slow 10s reply still stays reasonably bounded (no 1.20 E drain per message!)
+    hs = HTTPSubstrate(name="ollama", provider="ollama", model_id="qwen2.5:3b")
+    hs._call_once = lambda msgs, temp=0.8, top_p=0.92, max_tokens=64: ("Calm answer.", 100, 40)  # type: ignore[method-assign]
+    _, _, _, c_http = hs.generate([{"sender": "You", "text": "Hello"}])
+    assert c_http.c_scalar < 0.12
+
+    # Timing-derived idle consolidation reserve: consolidates when spare E > c_basal*E[dt], conserves on 3-day wait
+    room = OmiChatRoom(
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=2.0, allow_auto_pause=False, idle_consolidate_interval_sec=5.0),
+        substrate_cfg=SubstrateConfig(active_substrate="micro"),
+        rl_cfg=RLConfig(seed=7),
+    )
+    room.send_message("You", "Quick check on ridge telemetry.", dt_override=10.0, force_mode=MODE_SILENCE)
+    assert room.consolidate_steps == 0
+    # Short expected wait (~10-20s): spare energy is ample -> consolidates cleanly inside hold_silence
+    room.tick_continuous(dt_beat_override=10.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False, allow_idle_consolidate=True)
+    assert room.consolidate_steps >= 1
+
+    # Now set peer timing baseline to multi-day pause (100,000s -> reserve ~52 E >> 2.0 E) -> skips consolidation to conserve battery!
+    ps = room.spacetime._get_peer("You")
+    ps.pub_mu_t = math.log(100_000.0)
+    ps.interval_forecast = None
+    room.send_message("You", "Heading offline for three days.", dt_override=100_000.0, force_mode=MODE_SILENCE)
+    steps_before = room.consolidate_steps
+    room.tick_continuous(dt_beat_override=20.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False, allow_idle_consolidate=True)
+    assert room.consolidate_steps == steps_before
+
 

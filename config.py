@@ -23,6 +23,7 @@ class SubstrateConfig:
     lora_weight_decay: float = 1.0e-2
     kl_target: float = 0.05
     kl_init_gamma: float = 0.25
+    ema_tau_sec: float = 45.0  # Continuous-time Fast->Slow EMA consolidation time constant (seconds)
 
     # Generation token cap
     max_new_tokens: int = 64

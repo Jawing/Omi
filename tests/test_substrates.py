@@ -67,7 +67,7 @@ def test_http_substrate_zero_persona_proxy_tier() -> None:
     assert txt.startswith("A clear grounded reply")
     assert h_ctx.shape == (sub.hidden_size,)
     assert meta["mode"] == "proxy_http_zero_persona"
-    assert cost.c_scalar > 0.05
+    assert 0.005 <= cost.c_scalar < 0.05
 
 
 def test_hf_open_substrate_real_smollm2_3dist_lora_etime_memory_and_safe_hotswap() -> None:

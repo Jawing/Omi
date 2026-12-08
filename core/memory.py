@@ -1,4 +1,4 @@
-"""Model-agnostic episodic Information Bank (D_i) with lexical retrieval and MI-weighted consolidation."""
+"""Model-agnostic episodic Information Bank (D_i) with lexical retrieval and unbiased replay sampling."""
 
 from __future__ import annotations
 
@@ -68,8 +68,8 @@ class InformationBank:
 
     - Completely independent of base LM weights or hidden dimensions (portable across model swaps).
     - Retrieves relevant past memories into Q_omi's context (never into counterfactual P_world).
-    - Samples consolidation episodes weighted by realized relational mutual information I_rel
-      (not raw world surprisal, avoiding replay of random noise/gibberish).
+    - Samples consolidation episodes without handcrafted weights (unconsolidated-first, then uniform
+      over lived episodes) so KL-anchored Fast/Slow LoRA integrates recurring patterns cleanly.
     """
 
     def __init__(self, max_records: int = 1024) -> None:
@@ -218,40 +218,27 @@ class InformationBank:
         return f"[{src}] {rec.text}"
 
     def sample_for_consolidation(self, rng: np.random.Generator) -> MemoryRecord | None:
-        """Sample a lived episode weighted by realized relational MI max(0, i_rel) and freshness."""
+        """Unbiased sampling over lived episodes (draining newly arrived unconsolidated episodes first, then uniform)."""
         if not self.records:
             return None
-        weights = np.array(
-            [
-                (0.20 + max(0.0, float(r.i_rel))) / (1.0 + 0.5 * float(r.consolidated))
-                for r in self.records
-            ],
-            dtype=np.float64,
-        )
-        total = float(weights.sum())
-        if total <= 1e-12:
-            idx = int(rng.integers(0, len(self.records)))
-        else:
-            weights /= total
-            idx = int(rng.choice(len(self.records), p=weights))
-        rec = self.records[idx]
+        uncons = [r for r in self.records if r.consolidated == 0]
+        pool = uncons if uncons else self.records
+        rec = pool[int(rng.integers(0, len(pool)))]
         rec.consolidated += 1
         if self._unconsolidated > 0:
             self._unconsolidated -= 1
         return rec
 
     def vocabulary_overlap(self, other: "InformationBank") -> float:
-        """Model-agnostic lexical overlap in [0, 1] between two agents' lived Information Banks."""
+        """Model-agnostic lexical Jaccard overlap in [0, 1] between two agents' lived Information Banks (0.5 when empty)."""
         if not self._df or not other._df:
             return 0.5
         a_keys = set(self._df.keys())
         b_keys = set(other._df.keys())
-        inter = len(a_keys & b_keys)
         union = len(a_keys | b_keys)
         if union == 0:
             return 0.5
-        # Centered at 0.5 when empty; smooth Jaccard lift when overlapping
-        return float(min(1.0, max(0.0, 0.35 + 0.65 * (inter / float(union)))))
+        return float(len(a_keys & b_keys) / float(union))
 
     def reset(self) -> None:
         self.records.clear()

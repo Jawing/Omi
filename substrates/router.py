@@ -35,6 +35,7 @@ class SubstrateRouter:
                 lora_weight_decay=self.cfg.lora_weight_decay,
                 kl_target=self.cfg.kl_target,
                 kl_init_gamma=self.cfg.kl_init_gamma,
+                ema_tau_sec=self.cfg.ema_tau_sec,
             )
         )
         self.register(
@@ -50,6 +51,7 @@ class SubstrateRouter:
                 lora_weight_decay=self.cfg.lora_weight_decay,
                 kl_target=self.cfg.kl_target,
                 kl_init_gamma=self.cfg.kl_init_gamma,
+                ema_tau_sec=self.cfg.ema_tau_sec,
             )
         )
         self.register(

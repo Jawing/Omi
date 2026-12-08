@@ -480,7 +480,8 @@ class OmiChatRoom:
             node_id=self.node_id,
         )
         mflops = float(info.get("mflops", 0.0))
-        return float(self.physics.self_play_cost * 0.5 + 0.0004 * (mflops / 1000.0))
+        u_cost = float(info.get("update_cost", 0.0004 * (mflops / 1000.0)))
+        return float(self.physics.self_play_cost * 0.5 + u_cost)
 
     def consolidate_step(self) -> dict[str, Any]:
         """Run one explicit energy-metered consolidation step from InformationBank D_i (zero fake external MI)."""
@@ -739,7 +740,7 @@ class OmiChatRoom:
             )
 
             # 2. Strictly causal credit to preceding action a_{k-1} + Speech PG + KL-anchored Read update
-            pg_mflops = 0.0
+            pg_update_cost = 0.0
             if self.mind.buffer:
                 self.mind.credit_last_step(est.i_rel, dt_sec=dt_since_beat)
 
@@ -756,7 +757,7 @@ class OmiChatRoom:
                     dt_omi_sec=float(ps_info["dt_omi"]),
                     node_id=self.node_id,
                 )
-                pg_mflops = float(pg_res.get("mflops", 0.0))
+                pg_update_cost = float(pg_res.get("update_cost", 0.0004 * (float(pg_res.get("mflops", 0.0)) / 1000.0)))
 
             read_learn = sub_eval.learn_read_step(
                 clean_text,
@@ -766,7 +767,7 @@ class OmiChatRoom:
                 node_id=self.node_id,
                 steps=1,
             )
-            read_mflops = float(read_learn.get("mflops", 0.0))
+            read_update_cost = float(read_learn.get("update_cost", 0.0004 * (float(read_learn.get("mflops", 0.0)) / 1000.0)))
 
             # Record lived turn into model-agnostic InformationBank D_i with realized I_rel
             self.memory.add(
@@ -793,7 +794,7 @@ class OmiChatRoom:
             )
             st_batch = max(1, len(self.spacetime._replay)) if has_prior_ctx else 0
             st_mflops = (6.0 * self._n_params_st * st_batch * st_steps) / 1e6
-            lora_learn_cost = 0.0004 * ((read_mflops + pg_mflops) / 1000.0)
+            lora_learn_cost = read_update_cost + pg_update_cost
             learn_cost_total = self.physics.learn_cost_per_mflop * st_mflops + lora_learn_cost
 
             self._world_entropies.append(float(ts.world_entropy_cap))
@@ -1056,10 +1057,10 @@ class OmiChatRoom:
             elif (
                 allow_idle_consolidate
                 and self.memory.unconsolidated_count > 0
-                and self.energy > 0.35 * float(self.physics.energy_max)
+                and self.energy > (float(self.physics.basal_cost_per_sec) * min(86400.0, float(est.expected_wait_sec)) + float(self.physics.self_play_cost))
                 and (now_t - self._last_consolidate_t) >= float(self.physics.idle_consolidate_interval_sec)
             ):
-                # Quiet internal consolidation inside hold_silence (burns c_update, zero fake external MI)
+                # Quiet internal consolidation inside hold_silence when spare energy exceeds expected wait reserve
                 c_update += self._run_consolidate(now_t)
                 omi_sub_name = "consolidate"
 

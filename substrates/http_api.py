@@ -332,14 +332,14 @@ class HTTPSubstrate(WorldNormSubstrate):
         reply = txt.strip()
         dt_ms = (time.perf_counter() - t0) * 1000.0
         cost_usd = 0.0 if self.provider == "ollama" else ((tin * 0.15 + tout * 0.60) / 1e6)
-        c_scalar = 0.002 * (tin + 2.0 * tout) + 0.08 * (dt_ms / 1000.0) + 120.0 * cost_usd
+        c_scalar = 0.00012 * float(tin) + 0.0012 * float(tout) + 0.0005 * (dt_ms / 1000.0) + 10.0 * cost_usd
         cost = MetabolicCost(
             substrate=self.name,
             latency_ms=dt_ms,
             tokens_in=tin,
             tokens_out=tout,
             cost_usd=cost_usd,
-            c_scalar=float(max(0.05, c_scalar)),
+            c_scalar=float(max(0.005, c_scalar)),
         )
         h_ctx = hash_semantic_vec(reply, self._hidden_size)
         meta = {"mode": "proxy_http_zero_persona", "provider": self.provider, "model_id": self.model_id}

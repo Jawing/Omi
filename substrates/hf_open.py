@@ -13,6 +13,7 @@ I_space = log(1) - log(3) = I(B_<k -> A_k | a_<k, W) + I(Delta_psi, D_i; A_k | a
 
 from __future__ import annotations
 
+import copy
 from contextlib import contextmanager
 import math
 import re
@@ -50,7 +51,7 @@ def _time_feature_tensor(dt_peer_sec: float, dt_omi_sec: float, device: torch.de
 
 
 class OmiLoRAAdapter(nn.Module):
-    """Per-agent isolated zero-initialized top-K LoRA + continuous time embedding."""
+    """Per-agent isolated zero-initialized top-K LoRA + continuous-time Fast/Slow EMA consolidation."""
 
     def __init__(
         self,
@@ -63,6 +64,7 @@ class OmiLoRAAdapter(nn.Module):
         lr: float = 2.0e-3,
         weight_decay: float = 1.0e-2,
         kl_init_gamma: float = 0.25,
+        ema_tau_sec: float = 45.0,
         seed: int = 42,
         device: torch.device | None = None,
     ) -> None:
@@ -74,20 +76,26 @@ class OmiLoRAAdapter(nn.Module):
         self.alpha = float(alpha)
         self.scale = float(alpha) / float(self.rank)
         self.kl_gamma = float(kl_init_gamma)
+        self.ema_tau_sec = max(1.0, float(ema_tau_sec))
         self.kl_last = 0.0
         self.updates = 0
 
         dev = device or torch.device("cpu")
         gen = torch.Generator().manual_seed(int(seed))
 
+        # Fast learner (updated by online / replay gradients) + Slow EMA learner (serves stable inference)
         self.lora_a = nn.ParameterDict()
         self.lora_b = nn.ParameterDict()
+        self.slow_lora_a: dict[str, torch.Tensor] = {}
+        self.slow_lora_b: dict[str, torch.Tensor] = {}
         for li, pname, d_in, d_out in self.proj_specs:
             key = f"l{li}_{pname}"
-            a_init = torch.randn((self.rank, d_in), generator=gen, dtype=torch.float32) * (1.0 / math.sqrt(float(d_in)))
-            b_init = torch.zeros((d_out, self.rank), dtype=torch.float32)
-            self.lora_a[key] = nn.Parameter(a_init.to(dev))
-            self.lora_b[key] = nn.Parameter(b_init.to(dev))
+            a_init = (torch.randn((self.rank, d_in), generator=gen, dtype=torch.float32) * (1.0 / math.sqrt(float(d_in)))).to(dev)
+            b_init = torch.zeros((d_out, self.rank), dtype=torch.float32, device=dev)
+            self.lora_a[key] = nn.Parameter(a_init)
+            self.lora_b[key] = nn.Parameter(b_init)
+            self.slow_lora_a[key] = a_init.detach().clone()
+            self.slow_lora_b[key] = b_init.detach().clone()
 
         # Zero-initialized continuous time embedding e_time(dt_peer, dt_omi) -> R^{d_model}
         self.time_mlp = nn.Sequential(
@@ -103,6 +111,10 @@ class OmiLoRAAdapter(nn.Module):
             self.time_mlp[2].bias.zero_()
         self.time_mlp.to(dev)
 
+        self.slow_time_mlp = copy.deepcopy(self.time_mlp)
+        for p in self.slow_time_mlp.parameters():
+            p.requires_grad_(False)
+
         self.optimizer = torch.optim.AdamW(
             [
                 {"params": list(self.lora_a.parameters()) + list(self.lora_b.parameters()), "weight_decay": float(weight_decay)},
@@ -110,38 +122,57 @@ class OmiLoRAAdapter(nn.Module):
             ],
             lr=float(lr),
         )
-        self.n_params = sum(p.numel() for p in self.parameters())
+        self.n_params = sum(p.numel() for p in self.parameters() if p.requires_grad)
 
     @torch.no_grad()
-    def delta_frob_norm(self) -> float:
-        """Exact Frobenius norm ||Delta W||_F via O(r^2 d) trace identity tr((B^T B)(A A^T))."""
-        sq_sum = 0.0
+    def consolidate_ema(self, dt_sec: float) -> float:
+        """Continuous-time Fast->Slow EMA consolidation: alpha(dt) = 1 - exp(-dt / tau_slow).
+
+        Rapid spam/jitter (dt << tau) barely perturbs inference weights; steady dialogue and quiet rest
+        smoothly integrate fast updates into the slow inference adapter with zero extra forward passes.
+        """
+        dt = max(0.1, float(dt_sec))
+        alpha = 1.0 - math.exp(-dt / self.ema_tau_sec)
         for key in self.lora_a:
-            a = self.lora_a[key].float()
-            b = self.lora_b[key].float()
+            self.slow_lora_a[key].lerp_(self.lora_a[key].detach(), alpha)
+            self.slow_lora_b[key].lerp_(self.lora_b[key].detach(), alpha)
+        for p_slow, p_fast in zip(self.slow_time_mlp.parameters(), self.time_mlp.parameters()):
+            p_slow.lerp_(p_fast.detach(), alpha)
+        return float(alpha)
+
+    @torch.no_grad()
+    def delta_frob_norm(self, *, use_slow: bool = True) -> float:
+        """Exact Frobenius norm ||Delta W||_F via O(r^2 d) trace identity tr((B^T B)(A A^T))."""
+        la = self.slow_lora_a if use_slow else self.lora_a
+        lb = self.slow_lora_b if use_slow else self.lora_b
+        tm = self.slow_time_mlp if use_slow else self.time_mlp
+        sq_sum = 0.0
+        for key in la:
+            a = la[key].float()
+            b = lb[key].float()
             btb = b.T @ b
             aat = a @ a.T
             sq_sum += float(torch.sum(btb * aat).item()) * (self.scale * self.scale)
-        te_w = self.time_mlp[2].weight.float()
+        te_w = tm[2].weight.float()
         sq_sum += float(torch.sum(te_w * te_w).item())
         return math.sqrt(max(0.0, sq_sum))
 
     @torch.no_grad()
     def frob_inner_product(self, other: "OmiLoRAAdapter") -> float:
-        """Exact Frobenius inner product <Delta W_1, Delta W_2>_F via O(r^2 d) trace."""
+        """Exact Frobenius inner product <Delta W_1, Delta W_2>_F over serving slow weights."""
         acc = 0.0
-        for key in self.lora_a:
-            if key not in other.lora_a:
+        for key in self.slow_lora_a:
+            if key not in other.slow_lora_a:
                 continue
-            a1, b1 = self.lora_a[key].float(), self.lora_b[key].float()
-            a2, b2 = other.lora_a[key].float(), other.lora_b[key].float()
+            a1, b1 = self.slow_lora_a[key].float(), self.slow_lora_b[key].float()
+            a2, b2 = other.slow_lora_a[key].float(), other.slow_lora_b[key].float()
             if a1.shape != a2.shape or b1.shape != b2.shape:
                 continue
             b1tb2 = b1.T @ b2
             a2a1t = a2 @ a1.T
             acc += float(torch.sum(b1tb2 * a2a1t.T).item()) * (self.scale * other.scale)
-        if self.time_mlp[2].weight.shape == other.time_mlp[2].weight.shape:
-            acc += float(torch.sum(self.time_mlp[2].weight.float() * other.time_mlp[2].weight.float()).item())
+        if self.slow_time_mlp[2].weight.shape == other.slow_time_mlp[2].weight.shape:
+            acc += float(torch.sum(self.slow_time_mlp[2].weight.float() * other.slow_time_mlp[2].weight.float()).item())
         return acc
 
     def export_state(self) -> dict[str, Any]:
@@ -150,16 +181,20 @@ class OmiLoRAAdapter(nn.Module):
             "model_id": self.model_id,
             "d_model": int(self.d_model),
             "rank": int(self.rank),
+            "ema_tau_sec": float(self.ema_tau_sec),
             "lora_a": {k: v.detach().cpu().to(torch.float16) for k, v in self.lora_a.items()},
             "lora_b": {k: v.detach().cpu().to(torch.float16) for k, v in self.lora_b.items()},
             "time_mlp": {k: v.detach().cpu() for k, v in self.time_mlp.state_dict().items()},
+            "slow_lora_a": {k: v.detach().cpu().to(torch.float16) for k, v in self.slow_lora_a.items()},
+            "slow_lora_b": {k: v.detach().cpu().to(torch.float16) for k, v in self.slow_lora_b.items()},
+            "slow_time_mlp": {k: v.detach().cpu() for k, v in self.slow_time_mlp.state_dict().items()},
             "kl_gamma": float(self.kl_gamma),
             "kl_last": float(self.kl_last),
             "updates": int(self.updates),
         }
 
     def load_state(self, state: dict[str, Any]) -> bool:
-        """Shape- and model-safe restore. Returns False without crashing if incompatible."""
+        """Shape- and model-safe restore (backward-compatible with checkpoints lacking slow EMA tensors)."""
         if not isinstance(state, dict) or not state:
             return False
         if state.get("kind") and state.get("kind") != "hf_lora_adapter":
@@ -195,6 +230,10 @@ class OmiLoRAAdapter(nn.Module):
                 if k not in tm_in or tuple(tm_in[k].shape) != tuple(v.shape):
                     return False
 
+        slow_a_in = state.get("slow_lora_a") or lora_a_in
+        slow_b_in = state.get("slow_lora_b") or lora_b_in
+        slow_tm_in = state.get("slow_time_mlp") or tm_in
+
         with torch.no_grad():
             for k, t in lora_a_in.items():
                 if k in self.lora_a:
@@ -202,9 +241,20 @@ class OmiLoRAAdapter(nn.Module):
             for k, t in lora_b_in.items():
                 if k in self.lora_b:
                     self.lora_b[k].copy_(t.to(device=self.lora_b[k].device, dtype=torch.float32))
+            for k, t in slow_a_in.items():
+                if k in self.slow_lora_a and tuple(t.shape) == tuple(self.slow_lora_a[k].shape):
+                    self.slow_lora_a[k].copy_(t.to(device=self.slow_lora_a[k].device, dtype=torch.float32))
+            for k, t in slow_b_in.items():
+                if k in self.slow_lora_b and tuple(t.shape) == tuple(self.slow_lora_b[k].shape):
+                    self.slow_lora_b[k].copy_(t.to(device=self.slow_lora_b[k].device, dtype=torch.float32))
             if tm_in:
                 dev_tm = self.time_mlp[0].weight.device
                 self.time_mlp.load_state_dict({k: v.to(device=dev_tm, dtype=torch.float32) for k, v in tm_in.items()})
+            if slow_tm_in:
+                dev_stm = self.slow_time_mlp[0].weight.device
+                cur_stm = self.slow_time_mlp.state_dict()
+                if all(k in slow_tm_in and tuple(slow_tm_in[k].shape) == tuple(v.shape) for k, v in cur_stm.items()):
+                    self.slow_time_mlp.load_state_dict({k: v.to(device=dev_stm, dtype=torch.float32) for k, v in slow_tm_in.items()})
         self.kl_gamma = float(state.get("kl_gamma", self.kl_gamma))
         self.kl_last = float(state.get("kl_last", 0.0))
         self.updates = int(state.get("updates", 0))
@@ -212,7 +262,7 @@ class OmiLoRAAdapter(nn.Module):
 
 
 class HFOpenSubstrate(WorldNormSubstrate):
-    """Unified open-weights World Model + per-agent zero-init top-K LoRA & continuous time embedding."""
+    """Unified open-weights World Model + per-agent zero-init Fast/Slow EMA LoRA & continuous time embedding."""
 
     def __init__(
         self,
@@ -228,6 +278,7 @@ class HFOpenSubstrate(WorldNormSubstrate):
         lora_weight_decay: float = 1.0e-2,
         kl_target: float = 0.05,
         kl_init_gamma: float = 0.25,
+        ema_tau_sec: float = 45.0,
         seed: int = 42,
     ) -> None:
         self.name = name
@@ -242,8 +293,9 @@ class HFOpenSubstrate(WorldNormSubstrate):
         self.lora_weight_decay = float(lora_weight_decay)
         self.kl_target = float(kl_target)
         self.kl_init_gamma = float(kl_init_gamma)
+        self.ema_tau_sec = max(1.0, float(ema_tau_sec))
         self.seed = int(seed)
-        self.nominal_cost = 0.12
+        self.nominal_cost = 0.09
         self._infer_lock = threading.RLock()
 
         self._loaded = False
@@ -368,6 +420,7 @@ class HFOpenSubstrate(WorldNormSubstrate):
                 lr=self.lora_lr,
                 weight_decay=self.lora_weight_decay,
                 kl_init_gamma=self.kl_init_gamma,
+                ema_tau_sec=self.ema_tau_sec,
                 seed=node_seed,
                 device=self.device,
             )
@@ -382,18 +435,22 @@ class HFOpenSubstrate(WorldNormSubstrate):
         dt_peer_sec: float,
         dt_omi_sec: float,
         detach_boundary: bool = False,
+        use_slow: bool = True,
     ) -> Iterator[OmiLoRAAdapter]:
         """Thread-safe context manager attaching per-agent top-K LoRA + continuous time embedding hooks."""
         adapter = self._get_adapter(node_id)
         layers = self._get_transformer_layers()
         handles: list[Any] = []
         dt_feat = _time_feature_tensor(dt_peer_sec, dt_omi_sec, self.device)
+        tm = adapter.slow_time_mlp if use_slow else adapter.time_mlp
+        la_map = adapter.slow_lora_a if use_slow else adapter.lora_a
+        lb_map = adapter.slow_lora_b if use_slow else adapter.lora_b
 
         if layers is not None and len(layers) > 0:
             boundary_idx = max(0, self._start_layer - 1)
 
             def _boundary_hook(_mod: Any, _ins: Any, out: Any) -> Any:
-                te = adapter.time_mlp(dt_feat).view(1, 1, -1)
+                te = tm(dt_feat).view(1, 1, -1)
                 if isinstance(out, tuple):
                     h0 = out[0].detach() if detach_boundary else out[0]
                     return (h0 + te.to(dtype=h0.dtype, device=h0.device),) + out[1:]
@@ -409,10 +466,10 @@ class HFOpenSubstrate(WorldNormSubstrate):
                 if mod is None:
                     continue
                 k = f"l{li}_{pname}"
-                a_p = adapter.lora_a[k]
-                b_p = adapter.lora_b[k]
+                a_p = la_map[k]
+                b_p = lb_map[k]
 
-                def _make_lora_hook(a_param: nn.Parameter = a_p, b_param: nn.Parameter = b_p, sc: float = scale) -> Any:
+                def _make_lora_hook(a_param: torch.Tensor = a_p, b_param: torch.Tensor = b_p, sc: float = scale) -> Any:
                     def _lora_hook(_m: Any, ins: Any, out: Any) -> Any:
                         x = ins[0]
                         delta = F.linear(F.linear(x.float(), a_param), b_param) * sc
@@ -495,8 +552,8 @@ class HFOpenSubstrate(WorldNormSubstrate):
     def _make_cost(self, t0: float, tok_in: int, tok_out: int, *, extra_flops_m: float = 0.0) -> MetabolicCost:
         dt_ms = (time.perf_counter() - t0) * 1000.0
         flops_m = (2.0 * self.n_params * max(1, tok_in + tok_out)) / 1e6 + float(extra_flops_m)
-        flops_g = flops_m / 1000.0
-        c_scalar = 0.0004 * flops_g + 0.0012 * float(tok_out) + 0.0005 * (dt_ms / 1000.0)
+        # Standardized per-model token work so energy reservoir and beta scale consistently from 135M to 8B+
+        c_scalar = 0.00012 * float(tok_in) + 0.0012 * float(tok_out) + 0.0005 * (dt_ms / 1000.0)
         return MetabolicCost(
             substrate=self.name,
             latency_ms=dt_ms,
@@ -673,7 +730,7 @@ class HFOpenSubstrate(WorldNormSubstrate):
             target = f_ids[0, start:]
             if target.numel() == 0:
                 ad = self._get_adapter(node_id)
-                return {"loss": 0.0, "kl": ad.kl_last, "gamma": ad.kl_gamma, "delta_norm": ad.delta_frob_norm(), "mflops": 0.0}
+                return {"loss": 0.0, "kl": ad.kl_last, "gamma": ad.kl_gamma, "delta_norm": ad.delta_frob_norm(), "mflops": 0.0, "update_cost": 0.0}
 
             p_p = log_p_dist.exp()
             loss_val = 0.0
@@ -684,7 +741,9 @@ class HFOpenSubstrate(WorldNormSubstrate):
             for _ in range(n_steps):
                 ad.optimizer.zero_grad(set_to_none=True)
                 with torch.enable_grad():
-                    with self._activate_adapter(node_id, dt_peer_sec=dt_peer_sec, dt_omi_sec=dt_omi_sec, detach_boundary=True):
+                    with self._activate_adapter(
+                        node_id, dt_peer_sec=dt_peer_sec, dt_omi_sec=dt_omi_sec, detach_boundary=True, use_slow=False
+                    ):
                         out_q = self.model(input_ids=f_ids, use_cache=False, output_hidden_states=False)
                     pred_q = out_q.logits[0, start - 1 : n_full - 1].float()
                     log_q_dist = F.log_softmax(pred_q, dim=-1)
@@ -700,6 +759,7 @@ class HFOpenSubstrate(WorldNormSubstrate):
                     nn.utils.clip_grad_norm_(ad.parameters(), 0.8)
                     ad.optimizer.step()
 
+                ad.consolidate_ema(dt_peer_sec)
                 loss_val = float(loss.item())
                 kl_val = float(max(0.0, kl_sym.item()))
                 ad.kl_last = kl_val
@@ -713,12 +773,14 @@ class HFOpenSubstrate(WorldNormSubstrate):
 
             top_k_frac = float(max(1, self.lora_top_k_layers)) / float(max(1, len(self._get_transformer_layers() or [1])))
             mflops = float(n_steps) * (6.0 * self.n_params * top_k_frac * n_full) / 1e6
+            update_cost = float(n_steps) * (3.0 * top_k_frac) * (0.00012 * float(n_full))
             return {
                 "loss": loss_val,
                 "kl": kl_val,
                 "gamma": float(ad.kl_gamma),
                 "delta_norm": ad.delta_frob_norm(),
                 "mflops": mflops,
+                "update_cost": update_cost,
             }
 
     def learn_speak_pg_step(
@@ -735,14 +797,14 @@ class HFOpenSubstrate(WorldNormSubstrate):
         self._ensure_loaded()
         w_adv = float(math.tanh(float(advantage)))
         if abs(w_adv) < 1e-3 or not (reply_text or "").strip():
-            return {"loss": 0.0, "kl": 0.0, "mflops": 0.0}
+            return {"loss": 0.0, "kl": 0.0, "mflops": 0.0, "update_cost": 0.0}
 
         with self._infer_lock:
             f_ids, start = self._tokenize_turn(reply_text, context, retrieved_memories=None, sender="omi")
             n_full = int(f_ids.shape[1])
             target = f_ids[0, start:]
             if target.numel() == 0:
-                return {"loss": 0.0, "kl": 0.0, "mflops": 0.0}
+                return {"loss": 0.0, "kl": 0.0, "mflops": 0.0, "update_cost": 0.0}
 
             with torch.no_grad():
                 out_p = self.model(input_ids=f_ids, use_cache=False, output_hidden_states=False)
@@ -753,7 +815,9 @@ class HFOpenSubstrate(WorldNormSubstrate):
             ad = self._get_adapter(node_id)
             ad.optimizer.zero_grad(set_to_none=True)
             with torch.enable_grad():
-                with self._activate_adapter(node_id, dt_peer_sec=dt_peer_sec, dt_omi_sec=dt_omi_sec, detach_boundary=True):
+                with self._activate_adapter(
+                    node_id, dt_peer_sec=dt_peer_sec, dt_omi_sec=dt_omi_sec, detach_boundary=True, use_slow=False
+                ):
                     out_q = self.model(input_ids=f_ids, use_cache=False, output_hidden_states=False)
                 pred_q = out_q.logits[0, start - 1 : n_full - 1].float()
                 log_q_dist = F.log_softmax(pred_q, dim=-1)
@@ -768,9 +832,11 @@ class HFOpenSubstrate(WorldNormSubstrate):
                 nn.utils.clip_grad_norm_(ad.parameters(), 0.4)
                 ad.optimizer.step()
 
+            ad.consolidate_ema(dt_peer_sec)
             top_k_frac = float(max(1, self.lora_top_k_layers)) / float(max(1, len(self._get_transformer_layers() or [1])))
             mflops = (6.0 * self.n_params * top_k_frac * n_full) / 1e6
-            return {"loss": float(loss.item()), "kl": float(max(0.0, kl_sym.item())), "mflops": mflops}
+            update_cost = (3.0 * top_k_frac) * (0.00012 * float(n_full))
+            return {"loss": float(loss.item()), "kl": float(max(0.0, kl_sym.item())), "mflops": mflops, "update_cost": update_cost}
 
     @torch.no_grad()
     def encode_context(
