@@ -6,7 +6,7 @@ Outward modes (symmetric):
 
 - On incoming turns: symmetric 50/50 zero-initialized birth policy over {hold_silence, express_outward}.
 - On silence beats of duration dt: peer-adaptive continuous-time Poisson hazard
-    lambda_exp = base_rate_hz * exp(clamp(l_exp - l_sil, -8, 4)),
+    lambda_exp = base_rate_hz * exp(clamp(l_exp - l_sil, -8, 1)),
     P(hold_silence) = exp(-lambda_exp * dt),  P(express_outward) = 1 - exp(-lambda_exp * dt).
 - Optimization: continuous-time Semi-Markov differential TD (tick-rate invariant):
     delta_k = r_k - J_bar * dt_k + exp(-rho * dt_k) * V(s_{k+1}) - V(s_k).
@@ -52,7 +52,8 @@ class _RolloutStep:
     scalars: torch.Tensor
     mode: int
     is_silence_beat: bool
-    dt_sec: float
+    dt_beat: float  # Sampling window used for Poisson silence hazard in act() (immutable)
+    dt_sec: float   # Semi-Markov sojourn interval [t_k, t_{k+1}] for differential TD
     base_rate_hz: float
     logp: float
     value: float
@@ -119,7 +120,7 @@ class OmiChatMind(nn.Module):
         self.last_express_rate_hz: float = float(self.physics.world_cadence_rate)
         self.last_ci_peer_to_omi: float = 0.0
         self.avg_j_num: float = 0.0
-        self.avg_j_den: float = 5.0
+        self.avg_j_den: float = 0.0
         self.avg_j_rate: float = 0.0
         self.buffer: list[_RolloutStep] = []
         self.update_count: int = 0
@@ -143,9 +144,10 @@ class OmiChatMind(nn.Module):
             nn.LayerNorm(self.hidden_dim),
             nn.SiLU(),
         )
-        self.mode_head = nn.Linear(self.hidden_dim, NUM_MODES)
+        self.reply_head = nn.Linear(self.hidden_dim, NUM_MODES)
+        self.init_head = nn.Linear(self.hidden_dim, NUM_MODES)
         self.value_head = nn.Linear(self.hidden_dim, 1)
-        for head in (self.mode_head, self.value_head):
+        for head in (self.reply_head, self.init_head, self.value_head):
             nn.init.zeros_(head.weight)
             nn.init.zeros_(head.bias)
 
@@ -155,9 +157,18 @@ class OmiChatMind(nn.Module):
         lr = float(self.rl.lr_policy)
         self.optimizer = torch.optim.Adam(
             [
-                {"params": list(self.ctx_proj.parameters()) + list(self.trunk.parameters()) + list(self.mode_head.parameters()), "lr": lr},
-                {"params": list(self.value_head.parameters()), "lr": lr * 3.0},
-            ]
+                {
+                    "params": (
+                        list(self.ctx_proj.parameters())
+                        + list(self.trunk.parameters())
+                        + list(self.reply_head.parameters())
+                        + list(self.init_head.parameters())
+                    ),
+                    "lr": lr,
+                },
+                {"params": list(self.value_head.parameters()), "lr": lr * 0.5},
+            ],
+            eps=1e-3,
         )
 
     def resize_ctx_dim(self, new_ctx_dim: int) -> None:
@@ -185,10 +196,25 @@ class OmiChatMind(nn.Module):
             return F.pad(t, (0, self.ctx_dim - t.shape[-1]))
         return t[..., : self.ctx_dim]
 
-    def forward_heads(self, h_ctx: torch.Tensor, scalars: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    def forward_heads(
+        self,
+        h_ctx: torch.Tensor,
+        scalars: torch.Tensor,
+        *,
+        is_silence_beat: bool = False,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         hc = self._fit_ctx(h_ctx)
         z = self.trunk(torch.cat([self.ctx_proj(hc), scalars], dim=-1))
-        return self.mode_head(z), self.value_head(z).squeeze(-1)
+        logits = self.init_head(z) if is_silence_beat else self.reply_head(z)
+        return logits, self.value_head(z).squeeze(-1)
+
+    @torch.no_grad()
+    def value_estimate(self, h_ctx: np.ndarray | torch.Tensor, scalars: np.ndarray | torch.Tensor) -> float:
+        """Evaluate differential state value V(s) without mutating rollout state."""
+        hc = self._fit_ctx(h_ctx)
+        sc = torch.as_tensor(scalars, dtype=torch.float32).reshape(self.SCALAR_DIM)
+        _, val = self.forward_heads(hc, sc, is_silence_beat=False)
+        return float(val.item())
 
     def reset_state(self) -> None:
         self.last_mode_onehot = torch.zeros(NUM_MODES, dtype=torch.float32)
@@ -197,14 +223,14 @@ class OmiChatMind(nn.Module):
         self.last_express_rate_hz = float(self.physics.world_cadence_rate)
         self.last_ci_peer_to_omi = 0.0
         self.avg_j_num = 0.0
-        self.avg_j_den = 5.0
+        self.avg_j_den = 0.0
         self.avg_j_rate = 0.0
         self.buffer.clear()
 
     def _hazard_from_logits(self, mode_logits: torch.Tensor, *, base_rate_hz: float | None = None) -> torch.Tensor:
         base = float(base_rate_hz) if base_rate_hz is not None else float(self.physics.world_cadence_rate)
         base = float(np.clip(base, 1.0 / (7.0 * 86400.0), 0.5))
-        delta = (mode_logits[MODE_EXPRESS] - mode_logits[MODE_SILENCE]).clamp(min=-8.0, max=4.0)
+        delta = (mode_logits[MODE_EXPRESS] - mode_logits[MODE_SILENCE]).clamp(min=-8.0, max=1.0)
         return base * torch.exp(delta)
 
     def mode_distribution(
@@ -240,7 +266,7 @@ class OmiChatMind(nn.Module):
         """Exact continuous-time Poisson express hazard rate lambda_exp in Hz without mutating state."""
         hc = self._fit_ctx(h_ctx)
         sc = torch.as_tensor(scalars, dtype=torch.float32).reshape(self.SCALAR_DIM)
-        logits, _ = self.forward_heads(hc, sc)
+        logits, _ = self.forward_heads(hc, sc, is_silence_beat=True)
         return float(self._hazard_from_logits(logits, base_rate_hz=base_rate_hz).item())
 
     @torch.no_grad()
@@ -250,7 +276,7 @@ class OmiChatMind(nn.Module):
         sc = torch.as_tensor(scalars, dtype=torch.float32).reshape(self.SCALAR_DIM).clone()
         sc[7] = 1.0  # is_peer_msg = 1
         sc[8] = 0.0
-        logits, _ = self.forward_heads(hc, sc)
+        logits, _ = self.forward_heads(hc, sc, is_silence_beat=False)
         dist, _ = self.mode_distribution(logits, is_silence_beat=False, dt_beat=1.0)
         return float(dist.probs[MODE_EXPRESS].item())
 
@@ -278,10 +304,17 @@ class OmiChatMind(nn.Module):
         hc = self._fit_ctx(h_ctx)
         sc = torch.as_tensor(scalars, dtype=torch.float32).reshape(self.SCALAR_DIM)
         eff_base = float(base_rate_hz) if base_rate_hz is not None else float(self.physics.world_cadence_rate)
-        mode_logits, value = self.forward_heads(hc, sc)
-        mode_dist, r_exp = self.mode_distribution(
-            mode_logits, is_silence_beat=is_silence_beat, dt_beat=dt_beat, base_rate_hz=eff_base
+        dt_window = max(0.05, float(dt_beat))
+        mode_logits, value = self.forward_heads(hc, sc, is_silence_beat=is_silence_beat)
+        mode_dist, _ = self.mode_distribution(
+            mode_logits, is_silence_beat=is_silence_beat, dt_beat=dt_window, base_rate_hz=eff_base
         )
+        # Always report the true silence initiation hazard from init_head
+        if is_silence_beat:
+            r_exp = float(self._hazard_from_logits(mode_logits, base_rate_hz=eff_base).item())
+        else:
+            init_logits, _ = self.forward_heads(hc, sc, is_silence_beat=True)
+            r_exp = float(self._hazard_from_logits(init_logits, base_rate_hz=eff_base).item())
 
         if force_mode is not None:
             mode_t = torch.tensor(int(np.clip(force_mode, 0, NUM_MODES - 1)), dtype=torch.long)
@@ -295,7 +328,7 @@ class OmiChatMind(nn.Module):
         sc_null = sc.clone()
         sc_null[7] = 0.0
         sc_null[8] = 0.0
-        logits_null, _ = self.forward_heads(torch.zeros_like(hc), sc_null)
+        logits_null, _ = self.forward_heads(torch.zeros_like(hc), sc_null, is_silence_beat=is_silence_beat)
         p_act = F.softmax(mode_logits, dim=-1).clamp(min=1e-7)
         p_null = F.softmax(logits_null, dim=-1).clamp(min=1e-7)
         ci_rev = float(np.clip((p_act * (torch.log(p_act) - torch.log(p_null))).sum().item(), 0.0, 4.0))
@@ -311,7 +344,7 @@ class OmiChatMind(nn.Module):
         self.last_express_rate_hz = r_exp
         self.last_ci_peer_to_omi = ci_rev
 
-        dt_step = float(dt_elapsed_sec) if dt_elapsed_sec is not None else float(dt_beat)
+        dt_step = float(dt_elapsed_sec) if dt_elapsed_sec is not None else dt_window
         if record_step:
             self.buffer.append(
                 _RolloutStep(
@@ -319,6 +352,7 @@ class OmiChatMind(nn.Module):
                     scalars=sc.detach().clone(),
                     mode=mode_int,
                     is_silence_beat=bool(is_silence_beat),
+                    dt_beat=dt_window,
                     dt_sec=max(0.05, dt_step),
                     base_rate_hz=eff_base,
                     logp=logp,
@@ -359,9 +393,9 @@ class OmiChatMind(nn.Module):
         logps: list[torch.Tensor] = []
         vals: list[torch.Tensor] = []
         for st in steps:
-            logits, val = self.forward_heads(st.h_ctx, st.scalars)
+            logits, val = self.forward_heads(st.h_ctx, st.scalars, is_silence_beat=st.is_silence_beat)
             m_dist, _ = self.mode_distribution(
-                logits, is_silence_beat=st.is_silence_beat, dt_beat=st.dt_sec, base_rate_hz=st.base_rate_hz
+                logits, is_silence_beat=st.is_silence_beat, dt_beat=st.dt_beat, base_rate_hz=st.base_rate_hz
             )
             lp = m_dist.log_prob(torch.tensor(st.mode, dtype=torch.long))
             logps.append(lp)
@@ -453,6 +487,8 @@ class OmiChatMind(nn.Module):
         adv = adv.clamp(min=-4.0, max=4.0)
 
         p_loss_val, v_loss_val, kl_epoch0, kl_last = 0.0, 0.0, 0.0, 0.0
+        zero_ctx = torch.zeros(self.ctx_dim, dtype=torch.float32)
+        zero_sc = torch.zeros(self.SCALAR_DIM, dtype=torch.float32)
         for ep in range(max(1, int(epochs))):
             new_logps, new_vals = self._eval_buffer(steps)
             log_ratio = new_logps - old_logps
@@ -465,7 +501,9 @@ class OmiChatMind(nn.Module):
             s1 = ratio * adv
             s2 = torch.clamp(ratio, 1.0 - self.rl.clip_eps, 1.0 + self.rl.clip_eps) * adv
             p_loss = -torch.min(s1, s2).mean()
-            v_loss = F.mse_loss(new_vals, returns)
+            # Soft RVI reference anchor V(0) ~= 0 eliminates shift gauge drift in average-reward SMDPs
+            _, v_ref = self.forward_heads(zero_ctx, zero_sc, is_silence_beat=False)
+            v_loss = F.mse_loss(new_vals, returns) + 0.02 * v_ref.pow(2)
 
             loss = p_loss + self.rl.value_coef * v_loss
             self.optimizer.zero_grad()
@@ -509,7 +547,7 @@ class OmiChatMind(nn.Module):
         }
 
     def load_state(self, state: dict[str, Any]) -> None:
-        """Shape- and version-safe restore (backward-compatible with legacy 4-mode / 10-scalar checkpoints)."""
+        """Shape- and version-safe restore (backward-compatible with legacy single/4-mode checkpoints)."""
         if not state:
             return
         saved_dim = int(state.get("ctx_dim", self.ctx_dim))
@@ -522,15 +560,20 @@ class OmiChatMind(nn.Module):
             for k, v in ms.items():
                 if k in cur and tuple(v.shape) == tuple(cur[k].shape):
                     compatible[k] = v
-                elif k == "mode_head.weight" and k in cur and v.ndim == 2 and v.shape[0] >= NUM_MODES and v.shape[1] == cur[k].shape[1]:
-                    compatible[k] = v[:NUM_MODES].clone()
-                elif k == "mode_head.bias" and k in cur and v.ndim == 1 and v.shape[0] >= NUM_MODES:
-                    compatible[k] = v[:NUM_MODES].clone()
+                elif k == "mode_head.weight" and v.ndim == 2 and v.shape[0] >= NUM_MODES:
+                    for dst in ("reply_head.weight", "init_head.weight"):
+                        if dst in cur and dst not in ms and v.shape[1] == cur[dst].shape[1]:
+                            compatible[dst] = v[:NUM_MODES].clone()
+                elif k == "mode_head.bias" and v.ndim == 1 and v.shape[0] >= NUM_MODES:
+                    for dst in ("reply_head.bias", "init_head.bias"):
+                        if dst in cur and dst not in ms:
+                            compatible[dst] = v[:NUM_MODES].clone()
             if compatible:
                 self.load_state_dict(compatible, strict=False)
         self.update_count = int(state.get("update_count", 0))
         self.avg_j_rate = float(state.get("avg_j_rate", 0.0))
-        self.avg_j_den = float(state.get("avg_j_den", 5.0))
+        default_den = 0.0 if abs(self.avg_j_rate) < 1e-9 else 5.0
+        self.avg_j_den = float(state.get("avg_j_den", default_den))
         self.avg_j_num = float(state.get("avg_j_num", self.avg_j_rate * self.avg_j_den))
         if state.get("last_mode_onehot") is not None:
             oh = torch.as_tensor(state["last_mode_onehot"], dtype=torch.float32)

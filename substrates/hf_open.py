@@ -650,7 +650,7 @@ class HFOpenSubstrate(WorldNormSubstrate):
                 f_ids_same, start_same, log_p_same, same_lp = f_ids_w, start_w, log_p_world, world_lp
 
             # Cache same-context distribution (2) strictly for learn_read_step's KL trust region
-            cache_key = f"{len(context)}|{text.strip()}|{context[-1].get('text', '') if context else ''}"
+            cache_key = self._make_cache_key(text, context)
             self._last_world_cache = (cache_key, f_ids_same.detach(), int(start_same), log_p_same.detach())
 
             # (1) Adapted Q_omi(a_k | a_<k, b_<k, D_i, Delta_psi, dt)
@@ -703,6 +703,11 @@ class HFOpenSubstrate(WorldNormSubstrate):
             i_adapt=i_adapt,
         )
 
+    @staticmethod
+    def _make_cache_key(text: str, context: list[dict[str, Any]]) -> str:
+        ctx_sig = "\x1e".join(f"{t.get('sender', '')}:{t.get('text', '')}" for t in context)
+        return f"{ctx_sig}\x1f{text.strip()}"
+
     def learn_read_step(
         self,
         text: str,
@@ -716,7 +721,7 @@ class HFOpenSubstrate(WorldNormSubstrate):
         """Online KL-anchored adaptation of Delta_psi[node_id]: token NLL + same-context KL + weight decay."""
         self._ensure_loaded()
         with self._infer_lock:
-            cache_key = f"{len(context)}|{text.strip()}|{context[-1].get('text', '') if context else ''}"
+            cache_key = self._make_cache_key(text, context)
             if self._last_world_cache is not None and self._last_world_cache[0] == cache_key:
                 _, f_ids, start, log_p_dist = self._last_world_cache
             else:
@@ -833,10 +838,13 @@ class HFOpenSubstrate(WorldNormSubstrate):
                 ad.optimizer.step()
 
             ad.consolidate_ema(dt_peer_sec)
+            kl_pg = float(max(0.0, kl_sym.item()))
+            ad.kl_last = kl_pg
+            ad.updates += 1
             top_k_frac = float(max(1, self.lora_top_k_layers)) / float(max(1, len(self._get_transformer_layers() or [1])))
             mflops = (6.0 * self.n_params * top_k_frac * n_full) / 1e6
             update_cost = (3.0 * top_k_frac) * (0.00012 * float(n_full))
-            return {"loss": float(loss.item()), "kl": float(max(0.0, kl_sym.item())), "mflops": mflops, "update_cost": update_cost}
+            return {"loss": float(loss.item()), "kl": kl_pg, "mflops": mflops, "update_cost": update_cost}
 
     @torch.no_grad()
     def encode_context(
@@ -905,8 +913,10 @@ class HFOpenSubstrate(WorldNormSubstrate):
             new_ids = gen_ids[0, n_in:]
             raw_text = str(self.tokenizer.decode(new_ids, skip_special_tokens=True)).strip()
 
-        if self.is_base_model and "\nUser:" in raw_text:
-            raw_text = raw_text.split("\nUser:", 1)[0].strip()
+        if self.is_base_model:
+            for stop_marker in ("\nUser:", "\nYou:"):
+                if stop_marker in raw_text:
+                    raw_text = raw_text.split(stop_marker, 1)[0].strip()
 
         cost = self._make_cost(t0, tok_in=n_in, tok_out=n_out)
         meta = {

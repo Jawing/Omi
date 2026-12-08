@@ -16,7 +16,6 @@ from core.portal import OmiPortal, PortalExchange
 from core.spacetime import (
     ContinuousTimeModel,
     SpaceTimeEstimate,
-    SpaceTimeResidualModel,
     lognormal_survival_scalar,
     mixture_log_survival_ratio,
     mixture_survival_scalar,
@@ -38,7 +37,6 @@ __all__ = [
     "OmiPortal",
     "PortalExchange",
     "SpaceTimeEstimate",
-    "SpaceTimeResidualModel",
     "TraceLogger",
     "build_policy_scalars",
     "load_portal_checkpoint",

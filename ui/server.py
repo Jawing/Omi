@@ -25,8 +25,7 @@ def create_app(
 ) -> Flask:
     app = Flask(__name__, static_folder=STATIC_DIR)
     sub_cfg = SubstrateConfig(active_substrate=default_substrate, device=device)
-    if hf_model:
-        sub_cfg.hf_instruct_model = hf_model
+    sub_cfg.apply_model_override(hf_model)
     active_portal = portal or OmiPortal(
         physics=ChatPhysicsConfig(log_dir=log_dir, state_path=state_path),
         substrate_cfg=sub_cfg,

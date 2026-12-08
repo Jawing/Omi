@@ -36,6 +36,15 @@ class SubstrateConfig:
     api_model: str = ""
     api_key: str = ""
 
+    def apply_model_override(self, model_id: str | None) -> None:
+        """Apply a CLI/API --model override to the active HuggingFace substrate (instruct or base)."""
+        if not model_id:
+            return
+        if self.active_substrate == "hf_base":
+            self.hf_base_model = model_id
+        else:
+            self.hf_instruct_model = model_id
+
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
         d["api_key"] = "***" if self.api_key else ""
@@ -56,7 +65,7 @@ class ChatPhysicsConfig:
 
     # Physical resource rates contributing to total energy cost c(t)
     basal_cost_per_sec: float = 0.0006
-    self_play_cost: float = 0.025
+    consolidate_cost: float = 0.025
     learn_cost_per_mflop: float = 0.0002
     net_cost_per_msg: float = 0.003
 

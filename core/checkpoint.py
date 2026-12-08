@@ -21,21 +21,19 @@ def save_portal_checkpoint(portal: "OmiPortal", path: str) -> dict[str, Any]:
     if parent:
         os.makedirs(parent, exist_ok=True)
 
-    payload: dict[str, Any] = {
-        "format_version": CHECKPOINT_FORMAT_VERSION,
-        "substrate_active": portal.shared_router.active_name,
-        "active_model_id": str(getattr(portal.shared_router.get(), "model_id", "")),
-        "friends": {k: sorted(v) for k, v in portal.friends.items()},
-        "exchanges": [e.to_dict() for e in portal.exchanges],
-        "pair_mi": {f"{a}\t{b}": float(v) for (a, b), v in getattr(portal, "pair_mi", {}).items()},
-        "pair_turns": {f"{a}\t{b}": int(v) for (a, b), v in getattr(portal, "pair_turns", {}).items()},
-        "next_ex_id": int(portal._next_ex_id),
-        "portal_tick_count": int(portal._portal_tick_count),
-        "nodes": {},
-    }
-
-    for nid, node in portal.nodes.items():
-        payload["nodes"][nid] = node.export_state()
+    with portal._lock:
+        payload: dict[str, Any] = {
+            "format_version": CHECKPOINT_FORMAT_VERSION,
+            "substrate_active": portal.shared_router.active_name,
+            "active_model_id": str(getattr(portal.shared_router.get(), "model_id", "")),
+            "friends": {k: sorted(v) for k, v in portal.friends.items()},
+            "exchanges": [e.to_dict() for e in portal.exchanges],
+            "pair_mi": {f"{a}\t{b}": float(v) for (a, b), v in getattr(portal, "pair_mi", {}).items()},
+            "pair_turns": {f"{a}\t{b}": int(v) for (a, b), v in getattr(portal, "pair_turns", {}).items()},
+            "next_ex_id": int(portal._next_ex_id),
+            "portal_tick_count": int(portal._portal_tick_count),
+            "nodes": {nid: node.export_state() for nid, node in portal.nodes.items()},
+        }
 
     tmp_path = f"{abs_path}.tmp.{os.getpid()}"
     torch.save(payload, tmp_path)

@@ -197,8 +197,8 @@ class ContinuousTimeModel(nn.Module):
         self.sigma0 = 2.20
         self._time_sig_floor = 0.35
         self._time_sig_ceil = 2.60
-        self._gamma_t = 0.72
-        self._wt0 = 0.35
+        self._gamma_t = 0.62
+        self._wt0 = 0.12
 
         self.peer_states: dict[str, PeerWorldState] = {}
         self.default_peer_id: str = "default"
@@ -223,7 +223,7 @@ class ContinuousTimeModel(nn.Module):
             nn.Linear(self.ctx_dim, self.hidden_dim),
             nn.SiLU(),
         )
-        # Input to component branches: [proj(h_ctx) (H), mode_onehot (4), pub_t_norm (2)]
+        # Input to component branches: [proj(h_ctx) (H), mode_onehot (num_modes), pub_t_norm (2)]
         branch_in = self.hidden_dim + self.num_modes + 2
         self.branches = nn.ModuleList(
             [
@@ -246,9 +246,9 @@ class ContinuousTimeModel(nn.Module):
     def _make_optimizer(self) -> torch.optim.Optimizer:
         return torch.optim.AdamW(
             [
-                {"params": list(self.ctx_proj.parameters()), "weight_decay": 3e-2},
-                {"params": list(self.branches.parameters()), "weight_decay": 1e-3},
-                {"params": list(self.out_heads.parameters()), "weight_decay": 0.0},
+                {"params": list(self.ctx_proj.parameters()), "weight_decay": 5e-2},
+                {"params": list(self.branches.parameters()), "weight_decay": 2e-2},
+                {"params": list(self.out_heads.parameters()), "weight_decay": 5e-2},
             ],
             lr=self.lr,
         )
@@ -326,7 +326,7 @@ class ContinuousTimeModel(nn.Module):
     def pub_sigma_t(self) -> float:
         return self._get_peer(self.default_peer_id).pub_sigma_t
 
-    def predict_mixture(
+    def _predict_mixture_core(
         self,
         h_ctx: torch.Tensor | np.ndarray,
         mode_oh: torch.Tensor | np.ndarray | int,
@@ -334,8 +334,8 @@ class ContinuousTimeModel(nn.Module):
         peer_id: str | None = None,
         base_mu_t: torch.Tensor | float | None = None,
         base_sig_t: torch.Tensor | float | None = None,
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Return (pis [B, M], mus [B, M], sigmas [B, M]) as exact zero-init residual over peer j's P_world(dt)."""
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Return (pis, mus, sigmas, raw_l2_mean) as exact zero-init residual over peer j's P_world(dt)."""
         h_raw = torch.as_tensor(h_ctx, dtype=torch.float32)
         squeeze = h_raw.dim() == 1
         bsz = 1 if squeeze else int(h_raw.shape[0])
@@ -363,20 +363,38 @@ class ContinuousTimeModel(nn.Module):
         logits_list: list[torch.Tensor] = []
         mu_list: list[torch.Tensor] = []
         sig_list: list[torch.Tensor] = []
+        raw_sq_terms: list[torch.Tensor] = []
         for br, hd in zip(self.branches, self.out_heads):
             raw = hd(br(feat))  # [B, 3]
-            logits_list.append(3.0 * torch.tanh(0.80 * raw[:, 0]))
-            x_mu = 0.65 * raw[:, 1]
+            raw_sq_terms.append(raw.pow(2).mean())
+            logits_list.append(3.0 * torch.tanh(0.60 * raw[:, 0]))
+            x_mu = 0.28 * raw[:, 1]
             # Exact neutral birth at x_mu=0 (mu == b_mt), smoothly transitioning to absolute log-duration as |x_mu| grows
-            mu_comp = self.mu0 + (b_mt - self.mu0) / (1.0 + 2.0 * x_mu * x_mu) + 14.0 * (x_mu / torch.sqrt(1.0 + x_mu * x_mu))
+            mu_comp = self.mu0 + (b_mt - self.mu0) / (1.0 + 2.0 * x_mu * x_mu) + 12.0 * (x_mu / torch.sqrt(1.0 + x_mu * x_mu))
             mu_list.append(mu_comp)
-            sig_list.append((b_st * torch.exp(1.2 * torch.tanh(0.60 * raw[:, 2]))).clamp(min=self._time_sig_floor, max=self._time_sig_ceil))
+            sig_list.append((b_st * torch.exp(1.2 * torch.tanh(0.45 * raw[:, 2]))).clamp(min=self._time_sig_floor, max=self._time_sig_ceil))
 
         pis = F.softmax(torch.stack(logits_list, dim=-1), dim=-1)
         mus = torch.stack(mu_list, dim=-1)
         sigs = torch.stack(sig_list, dim=-1)
+        raw_reg = torch.stack(raw_sq_terms).mean()
         if squeeze:
-            return pis[0], mus[0], sigs[0]
+            return pis[0], mus[0], sigs[0], raw_reg
+        return pis, mus, sigs, raw_reg
+
+    def predict_mixture(
+        self,
+        h_ctx: torch.Tensor | np.ndarray,
+        mode_oh: torch.Tensor | np.ndarray | int,
+        *,
+        peer_id: str | None = None,
+        base_mu_t: torch.Tensor | float | None = None,
+        base_sig_t: torch.Tensor | float | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Return (pis [B, M], mus [B, M], sigmas [B, M]) as exact zero-init residual over peer j's P_world(dt)."""
+        pis, mus, sigs, _ = self._predict_mixture_core(
+            h_ctx, mode_oh, peer_id=peer_id, base_mu_t=base_mu_t, base_sig_t=base_sig_t
+        )
         return pis, mus, sigs
 
     @staticmethod
@@ -610,18 +628,14 @@ class ContinuousTimeModel(nn.Module):
             b_sts = torch.tensor([b[4] for b in batch], dtype=torch.float32)
 
             for _ in range(max(1, int(steps))):
-                pis, mus, sigs = self.predict_mixture(hcs, mos, base_mu_t=b_mts, base_sig_t=b_sts)
+                pis, mus, sigs, raw_reg = self._predict_mixture_core(hcs, mos, base_mu_t=b_mts, base_sig_t=b_sts)
                 comp_ll = (
                     torch.log(pis.clamp(min=1e-7))
                     - torch.log(sigs)
                     - 0.5 * ((dts.unsqueeze(-1) - mus) / sigs).pow(2)
                 )
                 nll_mix = -torch.logsumexp(comp_ll, dim=-1).mean()
-                reg = 8e-3 * (
-                    ((mus - b_mts.unsqueeze(-1)) / 10.0).pow(2).mean()
-                    + torch.log(sigs / b_sts.unsqueeze(-1)).pow(2).mean()
-                )
-                loss = nll_mix + reg
+                loss = nll_mix + 0.03 * raw_reg
                 self.optimizer.zero_grad()
                 loss.backward()
                 nn.utils.clip_grad_norm_(self.parameters(), 1.0)
@@ -732,7 +746,3 @@ class ContinuousTimeModel(nn.Module):
                 self.load_state_dict(compatible, strict=False)
         if state.get("peer_states"):
             self.peer_states = {k: PeerWorldState.from_dict(v) for k, v in state["peer_states"].items()}
-
-
-# Clean alias for backward clarity
-SpaceTimeResidualModel = ContinuousTimeModel

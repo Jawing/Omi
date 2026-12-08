@@ -17,8 +17,7 @@ def run_cli_chat(
     state_path: str | None = None,
 ) -> None:
     sub_cfg = SubstrateConfig(active_substrate=substrate, device=device)
-    if hf_model:
-        sub_cfg.hf_instruct_model = hf_model
+    sub_cfg.apply_model_override(hf_model)
     portal = OmiPortal(
         physics=ChatPhysicsConfig(state_path=state_path),
         substrate_cfg=sub_cfg,

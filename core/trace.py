@@ -10,7 +10,7 @@ from typing import Any
 
 
 class TraceLogger:
-    """Appends structured JSONL records for every communication, silence, self-play, and RL event."""
+    """Appends structured JSONL records for every communication, silence, consolidation, and RL event."""
 
     def __init__(self, log_dir: str | None = None, *, run_name: str = "omi_chat") -> None:
         self._lock = threading.Lock()

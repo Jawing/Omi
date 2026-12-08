@@ -32,8 +32,7 @@ from substrates.micro import MicroStatisticalSubstrate
 
 def _make_sub_cfg(substrate: str, hf_model: str | None = None, device: str = "auto") -> SubstrateConfig:
     cfg = SubstrateConfig(active_substrate=substrate, device=device)
-    if hf_model:
-        cfg.hf_instruct_model = hf_model
+    cfg.apply_model_override(hf_model)
     return cfg
 
 
@@ -317,7 +316,7 @@ def exp_closed_loop_speech_vs_ignored(
     }
 
 
-def exp_wirehead_recovery(
+def exp_idle_consolidation_and_drift_recovery(
     substrate: str = "micro", seed: int = 42, *, hf_model: str | None = None, device: str = "auto"
 ) -> dict[str, Any]:
     """Basis: quiet idle consolidation inside hold_silence burns real energy with 0 external MI & timing drift recovers."""
@@ -812,15 +811,21 @@ def run_all_experiments(
         exp_coherent_vs_noise(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
         exp_spam_and_repetition_immunity(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
         exp_closed_loop_speech_vs_ignored(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
-        exp_wirehead_recovery(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
+        exp_idle_consolidation_and_drift_recovery(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
         exp_friend_circle_per_peer_and_unified_memory(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
         exp_silence_respect_fuel_autopause_and_manual_pause(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
         exp_token_adaptation_non_forgetting_and_persistence(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
         exp_hotswap_and_backward_compatibility(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
     ]
+    default_cfg = _make_sub_cfg(substrate, hf_model, device)
+    model_name = (
+        "micro-token-ci"
+        if substrate == "micro"
+        else (default_cfg.hf_base_model if substrate == "hf_base" else default_cfg.hf_instruct_model)
+    )
     return {
         "substrate": substrate,
-        "model": hf_model or ("micro-token-ci" if substrate == "micro" else "HuggingFaceTB/SmolLM2-135M-Instruct"),
+        "model": model_name,
         "seed": seed,
         "all_passed": all(r["passed"] for r in results),
         "passed_count": sum(1 for r in results if r["passed"]),

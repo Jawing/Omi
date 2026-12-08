@@ -11,7 +11,6 @@ import json
 import math
 import time
 from typing import Any
-import urllib.error
 import urllib.request
 
 import numpy as np

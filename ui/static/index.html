@@ -33,18 +33,6 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .thought-box {
-      margin-top: 7px;
-      padding: 6px 8px;
-      background: #F7F8FD;
-      border: 1px dashed #CBD2EC;
-      border-radius: 8px;
-      font-size: 11.5px;
-      color: #4D5578;
-      line-height: 1.4;
-      display: none;
-    }
-    .thought-box b { color: #4854A8; font-weight: 600; }
     html, body {
       height: 100%;
       background: #EEF0FA;
@@ -469,27 +457,6 @@
       justify-content: flex-end;
     }
 
-    .z-bars {
-      display: grid;
-      grid-template-columns: repeat(8, 1fr);
-      gap: 5px;
-      align-items: end;
-      height: 52px;
-      padding: 6px 4px 2px;
-      background: #F7F8FD;
-      border: 1px solid #E3E7F5;
-      border-radius: 8px;
-    }
-    .z-col {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      height: 100%;
-      justify-content: flex-end;
-    }
-    .z-bar { width: 100%; border-radius: 3px; min-height: 3px; transition: height 0.25s ease; }
-    .z-idx { font-size: 9.5px; color: #7981A4; margin-top: 3px; font-family: monospace; }
-
     .portal-subhead {
       font-size: 10.5px;
       font-weight: 600;
@@ -702,13 +669,13 @@
       <div class="ins-card">
         <div class="ins-head">
           <span class="ins-title" title="3-component Log-Normal mixture survival over silence">Timing Survival S_Q(t)</span>
-          <span id="badgeWait" class="ins-badge" title="Expected time until next turn">E[Δt] 40s</span>
+          <span id="badgeWait" class="ins-badge" title="Expected time until next turn">E[Δt] 20s</span>
         </div>
         <canvas id="survivalCanvas" class="chart" width="354" height="112"></canvas>
         <div class="chart-legend">
           <span style="color:#5463C7;">— Q(t)</span>
           <span style="color:#8D95B5;">-- P_world(t)</span>
-          <span id="lblMuSig">Q:3.69/2.2 P:3.69/2.2</span>
+          <span id="lblMuSig">Q:3.00/2.2 P:3.00/2.2</span>
         </div>
       </div>
 
@@ -856,7 +823,11 @@
         headers: { "Content-Type": "application/json" },
         ...opts,
       });
-      return await res.json();
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      return data;
     }
 
     function renderStream(snap) {
@@ -1132,15 +1103,20 @@
       const exs = p.recent_exchanges || [];
       if (exs.length === 0) {
         feedEl.style.display = "none";
+        feedEl.innerHTML = "";
       } else {
         feedEl.style.display = "flex";
-        feedEl.innerHTML = "";
-        exs.slice().reverse().forEach((e) => {
-          const item = document.createElement("div");
-          item.className = "portal-ex";
-          item.innerHTML = `<b>${escapeHtml(e.from_omi)} → ${escapeHtml(e.to_omi)}</b> <span style="color:#848CAF;font-family:monospace;">(I=${Number(e.i_rel_receiver).toFixed(2)})</span><br/>${escapeHtml(e.text)}`;
-          feedEl.appendChild(item);
-        });
+        const nextFeedHtml = exs
+          .slice()
+          .reverse()
+          .map(
+            (e) =>
+              `<div class="portal-ex"><b>${escapeHtml(e.from_omi)} → ${escapeHtml(e.to_omi)}</b> <span style="color:#848CAF;font-family:monospace;">(I=${Number(e.i_rel_receiver).toFixed(2)})</span><br/>${escapeHtml(e.text)}</div>`
+          )
+          .join("");
+        if (feedEl.innerHTML !== nextFeedHtml) {
+          feedEl.innerHTML = nextFeedHtml;
+        }
       }
     }
 
@@ -1217,8 +1193,8 @@
       $("valJNet").textContent = fmtNum(m.j_net, 3);
       $("valSQ").textContent = fmtNum(snap.live_sq ?? m.sq_survival ?? 1, 3);
 
-      $("badgeWait").textContent = `E[Δt] ${fmtDuration(m.expected_wait_sec ?? 40)}`;
-      $("lblMuSig").textContent = `Q:${Number(m.mu_tau ?? 3.69).toFixed(2)}/${Number(m.sigma_tau ?? 2.2).toFixed(1)} P:${Number(m.pub_mu_tau ?? 3.69).toFixed(2)}/${Number(m.pub_sigma_tau ?? 2.2).toFixed(1)}`;
+      $("badgeWait").textContent = `E[Δt] ${fmtDuration(m.expected_wait_sec ?? 20)}`;
+      $("lblMuSig").textContent = `Q:${Number(m.mu_tau ?? 3.0).toFixed(2)}/${Number(m.sigma_tau ?? 2.2).toFixed(1)} P:${Number(m.pub_mu_tau ?? 3.0).toFixed(2)}/${Number(m.pub_sigma_tau ?? 2.2).toFixed(1)}`;
       $("badgeMeanJ").textContent = `mean J ${fmtNum(snap.totals?.mean_j, 3)}`;
       $("badgeMode").textContent = m.mode || "hold_silence";
 
@@ -1366,17 +1342,27 @@
     };
 
     $("substrateSelect").onchange = async (e) => {
-      renderSnapshot(await api("/api/substrate", { method: "POST", body: JSON.stringify({ substrate: e.target.value }) }));
+      if (state.busy) return;
+      setBusy(true);
+      try {
+        renderSnapshot(await api("/api/substrate", { method: "POST", body: JSON.stringify({ substrate: e.target.value }) }));
+      } catch (_) {
+        if (state.lastSnap?.substrate_active) e.target.value = state.lastSnap.substrate_active;
+      } finally {
+        setBusy(false);
+      }
     };
 
     $("betaSlider").oninput = (e) => {
       $("betaVal").textContent = Number(e.target.value).toFixed(2);
     };
     $("betaSlider").onchange = async (e) => {
-      renderSnapshot(await api("/api/physics", {
-        method: "POST",
-        body: JSON.stringify({ metabolic_beta: Number(e.target.value) }),
-      }));
+      try {
+        renderSnapshot(await api("/api/physics", {
+          method: "POST",
+          body: JSON.stringify({ metabolic_beta: Number(e.target.value) }),
+        }));
+      } catch (_) {}
     };
 
     // Fast-forward buttons (+1m, +15m, +1h, +1d, +3d)
@@ -1396,18 +1382,24 @@
     $("btnApi").onclick = () => $("apiModal").classList.add("open");
     $("btnApiCancel").onclick = () => $("apiModal").classList.remove("open");
     $("btnApiSave").onclick = async () => {
-      const snap = await api("/api/api_config", {
-        method: "POST",
-        body: JSON.stringify({
-          provider: $("apiProvider").value,
-          model_id: $("apiModel").value.trim(),
-          base_url: $("apiUrl").value.trim(),
-          api_key: $("apiKey").value.trim(),
-          activate: true,
-        }),
-      });
-      $("apiModal").classList.remove("open");
-      renderSnapshot(snap);
+      if (state.busy) return;
+      setBusy(true);
+      try {
+        const snap = await api("/api/api_config", {
+          method: "POST",
+          body: JSON.stringify({
+            provider: $("apiProvider").value,
+            model_id: $("apiModel").value.trim(),
+            base_url: $("apiUrl").value.trim(),
+            api_key: $("apiKey").value.trim(),
+            activate: true,
+          }),
+        });
+        $("apiModal").classList.remove("open");
+        renderSnapshot(snap);
+      } finally {
+        setBusy(false);
+      }
     };
 
     // Live 1s quiet timer + 2.5s sync with autonomous server Portal heartbeat

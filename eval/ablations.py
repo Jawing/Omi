@@ -13,8 +13,6 @@ import argparse
 import json
 from typing import Any
 
-import numpy as np
-
 from config import ChatPhysicsConfig, RLConfig, SubstrateConfig
 from core.channel import OmiChatRoom
 from core.mind import MODE_SILENCE
@@ -45,8 +43,7 @@ def run_ablations(
             kl_init_gamma=kl_gamma,
             kl_target=100.0 if kl_gamma == 0.0 else 0.05,
         )
-        if hf_model:
-            sub_cfg.hf_instruct_model = hf_model
+        sub_cfg.apply_model_override(hf_model)
         room = OmiChatRoom(
             physics=ChatPhysicsConfig(log_dir=None, allow_auto_pause=False),
             substrate_cfg=sub_cfg,
@@ -78,30 +75,26 @@ def run_ablations(
         _eval_adaptation("unconstrained_mle", freeze=False, kl_gamma=0.0, weight_decay=0.0),
     ]
 
-    # Pareto beta frontier sweep (interactive + silence ticks under varying Pareto exchange rate beta)
+    # Pareto beta frontier sweep under exact continuous-time telescoping (varying exchange rate beta)
     pareto_sweep: list[dict[str, Any]] = []
     for beta in (0.10, 0.35, 1.50):
         sub_cfg = SubstrateConfig(active_substrate="micro", device=device)
         room = OmiChatRoom(
             physics=ChatPhysicsConfig(log_dir=None, metabolic_beta=beta, energy_init=5.0, allow_auto_pause=False),
             substrate_cfg=sub_cfg,
-            rl_cfg=RLConfig(seed=seed, lr_policy=1.5e-2, online_update_every=4),
+            rl_cfg=RLConfig(seed=seed, lr_policy=1.5e-2, online_update_every=2),
         )
         active_actions = 0
-        n_rounds = 24
-        for r in range(n_rounds):
-            snap_m = room.send_message("You", domain_turns[r % len(domain_turns)], dt_override=15.0)
-            if snap_m["metrics"]["mode"] != "hold_silence":
+        n_ticks = 60
+        for _ in range(n_ticks):
+            snap_t = room.tick_continuous(dt_beat_override=4.0, allow_idle_consolidate=False)
+            if snap_t["metrics"]["mode"] != "hold_silence":
                 active_actions += 1
-            for _ in range(3):
-                snap_t = room.tick_continuous(dt_beat_override=4.0)
-                if snap_t["metrics"]["mode"] != "hold_silence":
-                    active_actions += 1
-        total_steps = n_rounds * 4
         pareto_sweep.append(
             {
                 "beta": beta,
-                "active_action_rate": round(active_actions / float(total_steps), 4),
+                "active_action_rate": round(active_actions / float(n_ticks), 4),
+                "express_rate_hz": round(float(room.mind.last_express_rate_hz), 5),
                 "total_fuel_burned": round(5.0 - room.energy, 4),
                 "mean_j": round(room.cum_j / max(1, room.step_count), 4),
             }

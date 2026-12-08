@@ -1,7 +1,7 @@
 """Comprehensive basis-invariant tests covering every theoretical & architectural foundation of Omi.
 
 Basis domains verified:
-  1. InformationBank (D_i): multilingual retrieval (Latin, CJK, code), MI-weighted consolidation (no noise bias),
+  1. InformationBank (D_i): multilingual retrieval (Latin, CJK, code), unbiased consolidation (no noise bias),
      capacity eviction, exact serialization, and v1 legacy migration.
   2. Markov-blanket anti-wireheading & global pairwise symmetry: agents score only external arrivals (never
      self-generated tokens); two connected peers obey the identical symmetric law with model-agnostic compatibility.
@@ -273,5 +273,130 @@ def test_model_size_invariant_energy_scaling_and_timing_reserve() -> None:
     steps_before = room.consolidate_steps
     room.tick_continuous(dt_beat_override=20.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False, allow_idle_consolidate=True)
     assert room.consolidate_steps == steps_before
+
+
+def test_decoupled_reply_vs_init_heads_rvi_centering_and_mixed_dt_zero_kl() -> None:
+    """Verify decoupled Marked TPP heads (reply_head vs init_head), exact 0-KL across mixed dt_beat/dt_sec, and legacy migration."""
+    import torch
+    from core.mind import build_policy_scalars
+
+    mind = OmiChatMind(ChatPhysicsConfig(), RLConfig(seed=13, lr_policy=2e-2), ctx_dim=32, seed=13)
+    rng = np.random.default_rng(13)
+
+    # 1. Pure silence-beat updates penalizing spontaneous speech must push init_head down WITHOUT touching reply_head!
+    h_probe = np.ones(32, dtype=np.float32) / math.sqrt(32.0)
+    sc_probe = build_policy_scalars(15.0, is_peer_msg=True)
+    reply_p_before = mind.incoming_speak_prob(h_probe, sc_probe)
+    init_rate_before = mind.silence_hazard_rate(h_probe, build_policy_scalars(15.0, is_peer_msg=False), base_rate_hz=0.05)
+
+    for k in range(6):
+        sc_sil = build_policy_scalars(15.0, is_peer_msg=False)
+        m_k = MODE_EXPRESS if k % 2 == 0 else MODE_SILENCE
+        mind.act(h_probe, sc_sil, is_silence_beat=True, dt_beat=3.5, base_rate_hz=0.05, force_mode=m_k)
+        mind.assign_last_reward(-0.5 if m_k == MODE_EXPRESS else -0.002)
+    mind.update_ppo(epochs=3)
+
+    reply_p_after = mind.incoming_speak_prob(h_probe, sc_probe)
+    init_rate_after = mind.silence_hazard_rate(h_probe, build_policy_scalars(15.0, is_peer_msg=False), base_rate_hz=0.05)
+    assert init_rate_after < init_rate_before * 0.95
+    assert abs(reply_p_after - reply_p_before) < 1e-4  # Silence updates cannot suppress incoming reply probability!
+    assert float(mind.reply_head.weight.abs().max().item()) < 1e-7
+
+    # 2. Mixed silence beat (dt_beat=3.5s) credited with long sojourn (dt_sec=25.0s) must keep EXACT approx_kl_epoch0 == 0!
+    mind_mix = OmiChatMind(ChatPhysicsConfig(), RLConfig(seed=29), ctx_dim=32, seed=29)
+    for k in range(4):
+        hk = rng.standard_normal(32).astype(np.float32)
+        hk /= np.linalg.norm(hk)
+        is_sil = (k % 2 == 0)
+        mind_mix.act(
+            hk,
+            build_policy_scalars(10.0, is_peer_msg=not is_sil),
+            is_silence_beat=is_sil,
+            dt_beat=3.5,
+            base_rate_hz=0.05,
+            force_mode=MODE_SILENCE if is_sil else MODE_EXPRESS,
+        )
+        mind_mix.assign_last_reward(-0.02)
+        # Credit with a completely different sojourn duration dt_sec=25.0 (simulating user replying 25s after a 3.5s beat)
+        mind_mix.credit_last_step(0.4 if not is_sil else -0.05, dt_sec=25.0)
+    stats_mix = mind_mix.update_ppo(epochs=2)
+    assert stats_mix["approx_kl_epoch0"] < 1e-6
+
+    # 3. Soft RVI reference anchor keeps V(0) bounded near 0
+    v0 = mind_mix.value_estimate(np.zeros(32, dtype=np.float32), np.zeros(mind_mix.SCALAR_DIM, dtype=np.float32))
+    assert abs(v0) < 0.5
+
+    # 4. Backward compatibility: legacy single mode_head checkpoint migrates into BOTH reply_head and init_head
+    legacy_w = torch.full((2, mind.hidden_dim), 0.12, dtype=torch.float32)
+    legacy_b = torch.tensor([-0.25, 0.25], dtype=torch.float32)
+    mind_leg = OmiChatMind(ChatPhysicsConfig(), RLConfig(seed=31), ctx_dim=32, seed=31)
+    mind_leg.load_state({"ctx_dim": 32, "model_state": {"mode_head.weight": legacy_w, "mode_head.bias": legacy_b}})
+    assert torch.allclose(mind_leg.reply_head.bias, legacy_b)
+    assert torch.allclose(mind_leg.init_head.bias, legacy_b)
+
+
+def test_multi_edge_symmetric_silence_heartbeat_and_per_peer_speech_isolation() -> None:
+    """Verify symmetric silence survival across all active edges j in N(i) and per-peer _pending_speech isolation."""
+    room = OmiChatRoom(
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=5.0, allow_auto_pause=False),
+        substrate_cfg=SubstrateConfig(active_substrate="micro"),
+        rl_cfg=RLConfig(seed=42),
+    )
+    # Owner sends a turn and Omi speaks -> _pending_speech["You"] is recorded
+    room.send_message("You", "Calibrating alpine summit barometer today.", dt_override=15.0, force_mode=MODE_EXPRESS)
+    assert "You" in room._pending_speech
+    assert "You" in room.peer_last_h_ctx
+
+    # Connected peer-1 sends a portal message -> must NOT hijack or consume You's pending speech!
+    room.receive_portal_message("peer-1", "Independent coastal buoy telemetry check.", dt_override=20.0, force_mode=MODE_SILENCE)
+    assert "You" in room._pending_speech
+    assert "peer-1" in room.peer_last_h_ctx
+    assert not np.allclose(room.peer_last_h_ctx["You"], room.peer_last_h_ctx["peer-1"])
+
+    # Symmetric heartbeat evaluates silence across BOTH You and peer-1 intervals cleanly
+    room.spacetime.begin_interval(room.peer_last_h_ctx["You"], room.peer_last_mode_oh["You"], peer_id="You")
+    room.spacetime.begin_interval(room.peer_last_h_ctx["peer-1"], room.peer_last_mode_oh["peer-1"], peer_id="peer-1")
+    room.tick_continuous(dt_beat_override=120.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False, allow_idle_consolidate=False)
+    assert room.spacetime._get_peer("You").interval_forecast is not None
+    assert room.spacetime._get_peer("peer-1").interval_forecast is not None
+
+    # When You finally replies, You's pending speech is consumed with exact Semi-Markov differential advantage
+    captured_adv: list[float] = []
+    sub = room.router.get()
+    orig_pg = sub.learn_speak_pg_step
+
+    def spy_pg(reply_text, context, advantage, **kwargs):
+        captured_adv.append(float(advantage))
+        return orig_pg(reply_text, context, advantage, **kwargs)
+
+    sub.learn_speak_pg_step = spy_pg  # type: ignore[method-assign]
+    room.send_message("You", "Confirmed alpine summit barometer reads steady.", dt_override=25.0, force_mode=MODE_SILENCE)
+    assert "You" not in room._pending_speech
+    assert len(captured_adv) == 1 and math.isfinite(captured_adv[0])
+
+
+def test_information_bank_eviction_and_model_override() -> None:
+    """Verify unconsolidated_count stays exact across eviction/reload and --model routes cleanly for hf_base."""
+    bank = InformationBank(max_records=16)
+    for i in range(24):
+        bank.add(t_rel=float(i), peer_id="You", sender="You", text=f"unique telemetry log item_{i}", mark_unconsolidated=True)
+    assert len(bank) == 16
+    assert bank.unconsolidated_count == 16
+
+    # Reload preserves exact unconsolidated count
+    bank2 = InformationBank(max_records=16)
+    bank2.load_state(bank.export_state())
+    assert bank2.unconsolidated_count == 16
+
+    # SubstrateConfig.apply_model_override targets hf_base_model when active_substrate == 'hf_base'
+    cfg_base = SubstrateConfig(active_substrate="hf_base")
+    cfg_base.apply_model_override("Qwen/Qwen2.5-1.5B")
+    assert cfg_base.hf_base_model == "Qwen/Qwen2.5-1.5B"
+    assert cfg_base.hf_instruct_model == "HuggingFaceTB/SmolLM2-135M-Instruct"
+
+    cfg_inst = SubstrateConfig(active_substrate="hf_instruct")
+    cfg_inst.apply_model_override("Qwen/Qwen2.5-3B-Instruct")
+    assert cfg_inst.hf_instruct_model == "Qwen/Qwen2.5-3B-Instruct"
+
 
 

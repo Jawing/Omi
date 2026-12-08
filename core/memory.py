@@ -76,7 +76,6 @@ class InformationBank:
         self.max_records = max(16, int(max_records))
         self.records: list[MemoryRecord] = []
         self._next_id: int = 1
-        self._unconsolidated: int = 0
         self._df: dict[str, int] = {}
         self._tf_cache: dict[int, dict[str, float]] = {}
 
@@ -85,7 +84,7 @@ class InformationBank:
 
     @property
     def unconsolidated_count(self) -> int:
-        return int(max(0, self._unconsolidated))
+        return sum(1 for r in self.records if r.consolidated == 0)
 
     def _index_record(self, rec: MemoryRecord) -> None:
         terms = _extract_terms(rec.text)
@@ -137,13 +136,11 @@ class InformationBank:
                 for c in (context_tail or [])[-8:]
                 if str(c.get("text", "")).strip()
             ],
-            consolidated=0,
+            consolidated=0 if mark_unconsolidated else 1,
         )
         self._next_id += 1
         self.records.append(rec)
         self._index_record(rec)
-        if mark_unconsolidated:
-            self._unconsolidated += 1
 
         while len(self.records) > self.max_records:
             old = self.records.pop(0)
@@ -225,8 +222,6 @@ class InformationBank:
         pool = uncons if uncons else self.records
         rec = pool[int(rng.integers(0, len(pool)))]
         rec.consolidated += 1
-        if self._unconsolidated > 0:
-            self._unconsolidated -= 1
         return rec
 
     def vocabulary_overlap(self, other: "InformationBank") -> float:
@@ -243,7 +238,6 @@ class InformationBank:
     def reset(self) -> None:
         self.records.clear()
         self._next_id = 1
-        self._unconsolidated = 0
         self._df.clear()
         self._tf_cache.clear()
 
@@ -251,7 +245,7 @@ class InformationBank:
         return {
             "max_records": self.max_records,
             "next_id": self._next_id,
-            "unconsolidated": self._unconsolidated,
+            "unconsolidated": self.unconsolidated_count,
             "records": [r.to_dict() for r in self.records],
         }
 
@@ -261,7 +255,6 @@ class InformationBank:
             return
         self.max_records = max(16, int(st.get("max_records", self.max_records)))
         self._next_id = int(st.get("next_id", 1))
-        self._unconsolidated = int(st.get("unconsolidated", 0))
         for raw in st.get("records") or []:
             rec = MemoryRecord.from_dict(raw)
             if rec.text.strip():
