@@ -55,12 +55,15 @@ python3 main.py serve --substrate hf_instruct --model Qwen/Qwen2.5-1.5B-Instruct
 # Interactive terminal chat
 python3 main.py chat --substrate hf_instruct --state-path runs/omi_state/portal.pt
 
-# Verification suite (9 basis experiments) and ablations
+# Verification suite (9 basis experiments), ablations, unit tests & fast UI smoke
 python3 main.py eval --substrate hf_instruct
 python3 main.py ablate --substrate hf_instruct
 pytest -v
+python3 eval/e2e_qa.py --spawn-micro
 ```
 
-### Google Colab (GPU)
+### Docs, Presentation & Google Colab (GPU)
 
-Open [`notebooks/omi_colab.ipynb`](notebooks/omi_colab.ipynb) directly in [Google Colab](https://colab.research.google.com/github/Jawing/Omi/blob/main/notebooks/omi_colab.ipynb) (**Runtime → Change runtime type → T4 or L4 GPU**) to run `Qwen/Qwen2.5-1.5B-Instruct` or `3B-Instruct` live with optional Google Drive checkpoint persistence.
+- **Interactive Architecture Presentation:** [`docs/architecture_presentation.html`](docs/architecture_presentation.html) — standalone offline-ready presentation with native MathML equations, clickable module map, turn/silence walkthrough, live survival & Pareto $\beta$ visualizers, and epistemic honesty audit (clone or download and open directly in any browser).
+- **Research Roadmap & Testing Playbook:** [`docs/colab_research_playbook.md`](docs/colab_research_playbook.md) — prioritized TODO, empirical hypotheses (`H1–H14`), fixed regressions (`B1–B8`), open warnings (`W1–W7`), and step-by-step live GPU Checks `1–8`.
+- **Google Colab GPU Launcher:** Open [`notebooks/omi_colab.ipynb`](notebooks/omi_colab.ipynb) directly in [Google Colab](https://colab.research.google.com/github/Jawing/Omi/blob/main/notebooks/omi_colab.ipynb) (**Runtime → Change runtime type → L4 / A100 / T4 GPU**) to run `Qwen/Qwen2.5-1.5B-Instruct`, `3B-Instruct`, or `7B-Instruct` live with optional Google Drive checkpoint persistence.
