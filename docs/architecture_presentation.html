@@ -114,6 +114,7 @@
     .p-0\.5 { padding: 0.125rem; }
     .p-2 { padding: 0.5rem; }
     .p-2\.5 { padding: 0.625rem; }
+    .p-3 { padding: 0.75rem; }
     .p-4 { padding: 1rem; }
     .p-5 { padding: 1.25rem; }
     .px-2 { padding-left: 0.5rem; padding-right: 0.5rem; }
@@ -124,6 +125,7 @@
     .py-1 { padding-top: 0.25rem; padding-bottom: 0.25rem; }
     .py-1\.5 { padding-top: 0.375rem; padding-bottom: 0.375rem; }
     .py-2 { padding-top: 0.5rem; padding-bottom: 0.5rem; }
+    .pt-2 { padding-top: 0.5rem; }
     .pr-3 { padding-right: 0.75rem; }
     .pl-4 { padding-left: 1rem; }
 
@@ -138,10 +140,12 @@
     .h-full { height: 100%; }
     .h-\[220px\] { height: 220px; }
 
+    .space-y-1 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.25rem; }
     .space-y-1\.5 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.375rem; }
     .space-y-2 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.5rem; }
     .space-y-2\.5 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.625rem; }
     .space-y-3 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.75rem; }
+    .space-y-3\.5 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.875rem; }
     .space-y-4 > :not([hidden]) ~ :not([hidden]) { margin-top: 1rem; }
     .space-y-5 > :not([hidden]) ~ :not([hidden]) { margin-top: 1.25rem; }
 
@@ -153,6 +157,7 @@
     .rounded-full { border-radius: 9999px; }
 
     .border { border-width: 1px; border-style: solid; }
+    .border-t { border-top-width: 1px; border-top-style: solid; }
     .border-b { border-bottom-width: 1px; border-bottom-style: solid; }
     .border-collapse { border-collapse: collapse; }
     .divide-y > :not([hidden]) ~ :not([hidden]) { border-top-width: 1px; border-top-style: solid; }
@@ -208,6 +213,7 @@
     @media (min-width: 768px) {
       .md\:flex-row { flex-direction: row; }
       .md\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .md\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .md\:items-center { align-items: center; }
       .md\:justify-between { justify-content: space-between; }
       .md\:p-6 { padding: 1.5rem; }
@@ -253,7 +259,7 @@
     math[display="block"] {
       display: block math;
       margin: 0.25rem auto;
-      font-size: 1.12em;
+      font-size: 1.10em;
       max-width: 100%;
     }
     .eq-box {
@@ -272,6 +278,11 @@
       color: var(--muted-foreground);
       text-align: center;
       line-height: 1.45;
+    }
+    .ub {
+      border-bottom: 1.4px solid var(--muted-foreground);
+      border-radius: 0 0 4px 4px;
+      padding: 0 4px 3px 4px;
     }
   </style>
 </head>
@@ -299,19 +310,96 @@
 
     <!-- Primary Navigation Tabs -->
     <nav class="flex flex-wrap gap-2">
-      <button class="tab-btn active px-3.5 py-1.5 text-xs font-medium rounded-lg border border-[var(--border)] bg-[var(--card)]" data-tab="overview">1. Core Idea &amp; System Map</button>
-      <button class="tab-btn px-3.5 py-1.5 text-xs font-medium rounded-lg border border-[var(--border)] bg-[var(--card)]" data-tab="lifecycle">2. How a Turn &amp; Silence Flow</button>
+      <button class="tab-btn active px-3.5 py-1.5 text-xs font-medium rounded-lg border border-[var(--border)] bg-[var(--card)]" data-tab="overview">1. Master Law &amp; System Map</button>
+      <button class="tab-btn px-3.5 py-1.5 text-xs font-medium rounded-lg border border-[var(--border)] bg-[var(--card)]" data-tab="lifecycle">2. Step-by-Step Walkthrough (4 Paths)</button>
       <button class="tab-btn px-3.5 py-1.5 text-xs font-medium rounded-lg border border-[var(--border)] bg-[var(--card)]" data-tab="visualizers">3. Interactive Physics Lab</button>
       <button class="tab-btn px-3.5 py-1.5 text-xs font-medium rounded-lg border border-[var(--border)] bg-[var(--card)]" data-tab="codebase">4. Codebase &amp; Honesty Audit</button>
       <button class="tab-btn px-3.5 py-1.5 text-xs font-medium rounded-lg border border-[var(--border)] bg-[var(--card)]" data-tab="testing">5. Two-Tier Test Workflow</button>
     </nav>
 
     <!-- ================================================================ -->
-    <!-- TAB 1: CORE IDEA & INTERACTIVE SYSTEM MAP                        -->
+    <!-- TAB 1: MASTER LAW, DERIVATION & INTERACTIVE SYSTEM MAP           -->
     <!-- ================================================================ -->
     <section id="tab-overview" class="tab-panel space-y-4">
 
-      <!-- Four Balanced Pillar Cards (Intuition + Real LaTeX MathML) -->
+      <!-- Master Law & Derivation Bridge Card -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-3.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-semibold">The Single Master Law &amp; How Every Equation Derives From It</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">Nothing in Omi is an arbitrary extra reward — every term below comes directly from maximizing Space + Time mutual information under a finite physical energy tank.</p>
+          </div>
+          <span class="px-2.5 py-1 rounded-md bg-[var(--secondary)] text-[var(--secondary-foreground)] text-xs font-medium whitespace-nowrap shrink-0">Unified Thesis</span>
+        </div>
+
+        <div class="eq-box">
+          <math display="block">
+            <msub><mi>&#x1D4A5;</mi><mi>i</mi></msub>
+            <mo>=</mo>
+            <munder><mi>lim</mi><mrow><mi>T</mi><mo>&#x2192;</mo><mo>&#x221E;</mo></mrow></munder>
+            <mfrac><mn>1</mn><mi>T</mi></mfrac>
+            <mspace width="0.15em"/>
+            <mi>&#x1D53C;</mi>
+            <mrow>
+              <mo>[</mo>
+              <munder><mo>&#x2211;</mo><mrow><mi>j</mi><mo>&#x2208;</mo><mi>&#x1D4A9;</mi><mo>(</mo><mi>i</mi><mo>)</mo></mrow></munder>
+              <munder>
+                <mrow class="ub">
+                  <mo>(</mo>
+                  <msub><mi>I</mi><mrow><mtext>space</mtext><mo>,</mo><mi>j</mi></mrow></msub>
+                  <mo>+</mo>
+                  <msub><mi>I</mi><mrow><mtext>time</mtext><mo>,</mo><mi>j</mi></mrow></msub>
+                  <mo>)</mo>
+                </mrow>
+                <mrow><mo>&#x2261;</mo><mspace width="0.15em"/><msub><mi>I</mi><mrow><mtext>rel</mtext><mo>,</mo><mi>j</mi></mrow></msub></mrow>
+              </munder>
+              <msub><mo>|</mo><mrow><mo>[</mo><mn>0</mn><mo>,</mo><mi>T</mi><mo>]</mo></mrow></msub>
+              <mo>&#x2212;</mo>
+              <mi>&#x3B2;</mi>
+              <msubsup><mo>&#x222B;</mo><mn>0</mn><mi>T</mi></msubsup>
+              <mi>c</mi><mo>(</mo><mi>t</mi><mo>)</mo><mspace width="0.15em"/><mi>d</mi><mi>t</mi>
+              <mo>]</mo>
+            </mrow>
+          </math>
+          <math display="block">
+            <mtext>subject to finite battery conservation:&#xA0;&#xA0;</mtext>
+            <mfrac><mrow><mi>d</mi><mi>E</mi></mrow><mrow><mi>d</mi><mi>t</mi></mrow></mfrac>
+            <mo>=</mo>
+            <msub><mi>r</mi><mtext>supply</mtext></msub><mo>(</mo><mi>t</mi><mo>)</mo>
+            <mo>&#x2212;</mo>
+            <mi>c</mi><mo>(</mo><mi>t</mi><mo>)</mo>
+            <mo>,</mo>
+            <mspace width="1.0em"/>
+            <mi>E</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>&#x2208;</mo><mo>[</mo><mn>0</mn><mo>,</mo><msub><mi>E</mi><mtext>max</mtext></msub><mo>]</mo>
+            <mo>,</mo>
+            <mspace width="1.0em"/>
+            <mi>E</mi><mo>=</mo><mn>0</mn><mo>&#x21D2;</mo><mi>c</mi><mo>&#x2261;</mo><mn>0</mn>
+          </math>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-1">
+            <div class="font-semibold text-[var(--primary)]">1. Why <math><msub><mi>I</mi><mtext>rel</mtext></msub></math> = Space + Time</div>
+            <p class="text-[var(--muted-foreground)] leading-relaxed">
+              Our thesis never changed: <math><msub><mi>I</mi><mtext>rel</mtext></msub></math> ("relational MI") is simply shorthand for <math><msub><mi>I</mi><mtext>space</mtext></msub><mo>+</mo><msub><mi>I</mi><mtext>time</mtext></msub></math>. Every step's net gain is <math><mi>&#x394;</mi><msub><mi>J</mi><mi>k</mi></msub><mo>=</mo><mo>(</mo><msub><mi>I</mi><mrow><mtext>space</mtext><mo>,</mo><mi>k</mi></mrow></msub><mo>+</mo><msub><mi>I</mi><mrow><mtext>time</mtext><mo>,</mo><mi>k</mi></mrow></msub><mo>)</mo><mo>&#x2212;</mo><mi>&#x3B2;</mi><msub><mi>c</mi><mi>k</mi></msub></math>.
+            </p>
+          </div>
+          <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-1">
+            <div class="font-semibold text-[var(--chart-2)]">2. Where <math><mi>&#x394;</mi><msub><mi>I</mi><mtext>sil</mtext></msub><mo>=</mo><mi>&#x394;</mi><mi>log</mi><mo>(</mo><msub><mi>S</mi><mi>Q</mi></msub><mo>/</mo><msub><mi>S</mi><mi>P</mi></msub><mo>)</mo></math> Fits</div>
+            <p class="text-[var(--muted-foreground)] leading-relaxed">
+              It is <strong>not</strong> a separate third reward — it is the live streaming slice of <math><msub><mi>I</mi><mtext>time</mtext></msub></math> during silence. By point-process algebra (<math><mi>q</mi><mo>=</mo><mi>&#x3BB;</mi><mi>S</mi></math>), all silence slices plus the final arrival jump telescope back to exact <math><mi>log</mi><mo>(</mo><mi>q</mi><mo>(</mo><mi>T</mi><mo>)</mo><mo>/</mo><mi>p</mi><mo>(</mo><mi>T</mi><mo>)</mo><mo>)</mo></math>.
+            </p>
+          </div>
+          <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-1">
+            <div class="font-semibold text-[var(--chart-3)]">3. Where <math><mfrac><mrow><mi>d</mi><mi>E</mi></mrow><mrow><mi>d</mi><mi>t</mi></mrow></mfrac><mo>=</mo><msub><mi>r</mi><mtext>supply</mtext></msub><mo>&#x2212;</mo><mi>c</mi></math> Fits</div>
+            <p class="text-[var(--muted-foreground)] leading-relaxed">
+              Maximizing <math><mover><mi>I</mi><mo>&#xAF;</mo></mover></math> subject to staying within external recharge (<math><mover><mi>c</mi><mo>&#xAF;</mo></mover><mo>&#x2264;</mo><msub><mover><mi>r</mi><mo>&#xAF;</mo></mover><mtext>supply</mtext></msub></math>) yields the Lagrangian <math><mover><mi>I</mi><mo>&#xAF;</mo></mover><mo>&#x2212;</mo><mi>&#x3B2;</mi><mover><mi>c</mi><mo>&#xAF;</mo></mover></math>: <math><mi>&#x3B2;</mi></math> is the soft energy price, while <math><mi>E</mi><mo>(</mo><mi>t</mi><mo>)</mo></math> is the hard battery tank (0 W at <math><mi>E</mi><mo>=</mo><mn>0</mn></math>).
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Four Balanced Pillar Cards (Intuition + Full Derivation + Variable Roles) -->
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
 
         <!-- Pillar 1 -->
@@ -321,7 +409,7 @@
             <code class="text-xs text-[var(--muted-foreground)]">hf_open.py</code>
           </div>
           <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
-            Instead of following a scripted personality, Omi asks one honest question on every incoming message: <em>did my past conversation and shared memory help me understand you better than a generic model that never met you?</em>
+            Instead of following a scripted personality, Omi asks one honest question on every incoming message: <em>did my past words, shared memory, and learned weights help predict your message better than a generic model that never met you?</em>
           </p>
           <div class="eq-box">
             <math display="block">
@@ -343,14 +431,37 @@
                   <msub><mi>a</mi><mrow><mo>&lt;</mo><mi>k</mi></mrow></msub><mo>)</mo>
                 </mrow>
               </mfrac>
-              <mo>=</mo>
-              <msub><mi>I</mi><mtext>speech</mtext></msub>
-              <mo>+</mo>
-              <msub><mi>I</mi><mtext>adapt</mtext></msub>
             </math>
-            <div class="eq-caption">
-              Split cleanly into <strong>speech influence</strong> (did Omi's words shape your reply?) + <strong>memory &amp; adapter gain</strong> (did lived history help predict it?).
-            </div>
+            <math display="block">
+              <mo>=</mo>
+              <munder>
+                <mrow class="ub">
+                  <mi>log</mi>
+                  <mfrac>
+                    <mrow><msub><mi>P</mi><mtext>world</mtext></msub><mo>(</mo><msub><mi>a</mi><mi>k</mi></msub><mo>&#x2223;</mo><msub><mi>a</mi><mrow><mo>&lt;</mo><mi>k</mi></mrow></msub><mo>,</mo><msub><mi>b</mi><mrow><mo>&lt;</mo><mi>k</mi></mrow></msub><mo>)</mo></mrow>
+                    <mrow><msub><mi>P</mi><mtext>world</mtext></msub><mo>(</mo><msub><mi>a</mi><mi>k</mi></msub><mo>&#x2223;</mo><msub><mi>a</mi><mrow><mo>&lt;</mo><mi>k</mi></mrow></msub><mo>)</mo></mrow>
+                  </mfrac>
+                </mrow>
+                <mrow><msub><mi>I</mi><mtext>speech</mtext></msub><mspace width="0.2em"/><mtext>(driven by </mtext><msub><mi>b</mi><mrow><mo>&lt;</mo><mi>k</mi></mrow></msub><mtext>)</mtext></mrow>
+              </munder>
+              <mo>+</mo>
+              <munder>
+                <mrow class="ub">
+                  <mi>log</mi>
+                  <mfrac>
+                    <mrow><msub><mi>Q</mi><mtext>omi</mtext></msub><mo>(</mo><msub><mi>a</mi><mi>k</mi></msub><mo>&#x2223;</mo><msub><mi>a</mi><mrow><mo>&lt;</mo><mi>k</mi></mrow></msub><mo>,</mo><msub><mi>b</mi><mrow><mo>&lt;</mo><mi>k</mi></mrow></msub><mo>,</mo><msub><mi>&#x1D49F;</mi><mi>i</mi></msub><mo>,</mo><msub><mi>&#x394;</mi><mi>&#x3C8;</mi></msub><mo>)</mo></mrow>
+                    <mrow><msub><mi>P</mi><mtext>world</mtext></msub><mo>(</mo><msub><mi>a</mi><mi>k</mi></msub><mo>&#x2223;</mo><msub><mi>a</mi><mrow><mo>&lt;</mo><mi>k</mi></mrow></msub><mo>,</mo><msub><mi>b</mi><mrow><mo>&lt;</mo><mi>k</mi></mrow></msub><mo>)</mo></mrow>
+                  </mfrac>
+                </mrow>
+                <mrow><msub><mi>I</mi><mtext>adapt</mtext></msub><mspace width="0.2em"/><mtext>(driven by </mtext><msub><mi>&#x1D49F;</mi><mi>i</mi></msub><mo>,</mo><msub><mi>&#x394;</mi><mi>&#x3C8;</mi></msub><mtext>)</mtext></mrow>
+              </munder>
+            </math>
+          </div>
+          <div class="text-xs text-[var(--muted-foreground)] space-y-1 pt-2 border-t border-[var(--border)] leading-relaxed">
+            <div><strong class="text-[var(--foreground)]">How each variable influences the score:</strong></div>
+            <div>• <math><msub><mi>a</mi><mi>k</mi></msub></math> (arriving external message) &amp; <math><msub><mi>a</mi><mrow><mo>&lt;</mo><mi>k</mi></mrow></msub></math> (your prior turns): only external arrivals are scored — never Omi's own replies — making self-echo wireheading impossible.</div>
+            <div>• <math><msub><mi>b</mi><mrow><mo>&lt;</mo><mi>k</mi></mrow></msub></math> (Omi's past replies): isolates <math><msub><mi>I</mi><mtext>speech</mtext></msub></math> — positive only when Omi's words genuinely shape what you say next; near 0 if ignored.</div>
+            <div>• <math><msub><mi>&#x1D49F;</mi><mi>i</mi></msub></math> (prequential memory bank) &amp; <math><msub><mi>&#x394;</mi><mi>&#x3C8;</mi></msub></math> (personal fast/slow LoRA): isolate <math><msub><mi>I</mi><mtext>adapt</mtext></msub></math> — holding dialogue fixed, measures pure gain from lived history &amp; adaptation.</div>
           </div>
         </div>
 
@@ -361,30 +472,46 @@
             <code class="text-xs text-[var(--muted-foreground)]">spacetime.py</code>
           </div>
           <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
-            Silence carries real meaning. Saying <em>"back in three days"</em> shifts Omi's expected arrival curve so three days of quiet feels expected, while vanishing mid-sentence registers real surprise — summed seamlessly without double-counting.
+            Silence carries real information. Saying <em>"back in three days"</em> shifts Omi's arrival density <math><msub><mi>q</mi><mi>j</mi></msub></math> so three days of quiet earns positive survival alignment, while vanishing mid-sentence registers real surprise.
           </p>
           <div class="eq-box">
             <math display="block">
-              <msub><mi>I</mi><mtext>time</mtext></msub>
+              <msub><mi>I</mi><mtext>time</mtext></msub><mo>(</mo><mi>T</mi><mo>)</mo>
               <mo>=</mo>
               <mi>log</mi>
               <mfrac>
-                <mrow><msub><mi>q</mi><mi>j</mi></msub><mo>(</mo><mi>&#x394;</mi><mi>t</mi><mo>&#x2223;</mo><msub><mi>&#x210B;</mi><mi>t</mi></msub><mo>)</mo></mrow>
-                <mrow><msub><mi>p</mi><mrow><mtext>world</mtext><mo>,</mo><mi>j</mi></mrow></msub><mo>(</mo><mi>&#x394;</mi><mi>t</mi><mo>)</mo></mrow>
-              </mfrac>
-              <mo>,</mo>
-              <mspace width="1.1em"/>
-              <mi>&#x394;</mi><msub><mi>I</mi><mtext>sil</mtext></msub>
-              <mo>=</mo>
-              <mi>&#x394;</mi><mi>log</mi>
-              <mfrac>
-                <mrow><msub><mi>S</mi><mi>Q</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo></mrow>
-                <mrow><msub><mi>S</mi><mi>P</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo></mrow>
+                <mrow><msub><mi>q</mi><mi>j</mi></msub><mo>(</mo><mi>T</mi><mo>&#x2223;</mo><msub><mi>&#x210B;</mi><mi>t</mi></msub><mo>)</mo></mrow>
+                <mrow><msub><mi>p</mi><mrow><mtext>world</mtext><mo>,</mo><mi>j</mi></mrow></msub><mo>(</mo><mi>T</mi><mo>)</mo></mrow>
               </mfrac>
             </math>
-            <div class="eq-caption">
-              Frozen interval forecasts guarantee exact telescoping across any heartbeat interval: increments sum cleanly to the final arrival score.
-            </div>
+            <math display="block">
+              <mo>=</mo>
+              <munder>
+                <mrow class="ub">
+                  <munderover><mo>&#x2211;</mo><mrow><mi>m</mi><mo>=</mo><mn>1</mn></mrow><mi>M</mi></munderover>
+                  <mi>&#x394;</mi><mi>log</mi>
+                  <mfrac><mrow><msub><mi>S</mi><mi>Q</mi></msub><mo>(</mo><msub><mi>t</mi><mi>m</mi></msub><mo>)</mo></mrow><mrow><msub><mi>S</mi><mi>P</mi></msub><mo>(</mo><msub><mi>t</mi><mi>m</mi></msub><mo>)</mo></mrow></mfrac>
+                </mrow>
+                <mrow><mtext>live silence&#xA0;</mtext><mi>&#x394;</mi><msub><mi>I</mi><mtext>sil</mtext></msub></mrow>
+              </munder>
+              <mo>+</mo>
+              <munder>
+                <mrow class="ub">
+                  <mo>(</mo>
+                  <mi>log</mi><mfrac><mrow><msub><mi>q</mi><mi>j</mi></msub><mo>(</mo><mi>T</mi><mo>)</mo></mrow><mrow><msub><mi>p</mi><mi>j</mi></msub><mo>(</mo><mi>T</mi><mo>)</mo></mrow></mfrac>
+                  <mo>&#x2212;</mo>
+                  <mi>log</mi><mfrac><mrow><msub><mi>S</mi><mi>Q</mi></msub><mo>(</mo><msub><mi>t</mi><mi>M</mi></msub><mo>)</mo></mrow><mrow><msub><mi>S</mi><mi>P</mi></msub><mo>(</mo><msub><mi>t</mi><mi>M</mi></msub><mo>)</mo></mrow></mfrac>
+                  <mo>)</mo>
+                </mrow>
+                <mrow><mtext>arrival jump&#xA0;</mtext><mi>&#x394;</mi><msub><mi>I</mi><mtext>arr</mtext></msub></mrow>
+              </munder>
+            </math>
+          </div>
+          <div class="text-xs text-[var(--muted-foreground)] space-y-1 pt-2 border-t border-[var(--border)] leading-relaxed">
+            <div><strong class="text-[var(--foreground)]">Derivation from point-process survival:</strong></div>
+            <div>• Before <math><mi>T</mi></math> arrives, all we know at time <math><mi>t</mi></math> is "still quiet" — probability <math><msub><mi>S</mi><mi>Q</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo><msubsup><mo>&#x222B;</mo><mi>t</mi><mo>&#x221E;</mo></msubsup><msub><mi>q</mi><mi>j</mi></msub><mo>(</mo><mi>u</mi><mo>)</mo><mspace width="0.1em"/><mi>d</mi><mi>u</mi></math> vs. baseline <math><msub><mi>S</mi><mi>P</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo></math>.</div>
+            <div>• Freezing the interval forecast at turn start makes every silence slice <math><mi>&#x394;</mi><msub><mi>I</mi><mtext>sil</mtext></msub></math> cancel cleanly upon arrival — zero double-counting regardless of tick frequency.</div>
+            <div>• <em>Code note:</em> individual log-ratios are safety-clamped to <math><mo>[</mo><mo>&#x2212;</mo><mn>2.5</mn><mo>,</mo><mo>+</mo><mn>2.5</mn><mo>]</mo></math> in <code>spacetime.py</code> to bound extreme outliers.</div>
           </div>
         </div>
 
@@ -395,25 +522,25 @@
             <code class="text-xs text-[var(--muted-foreground)]">channel.py · mind.py</code>
           </div>
           <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
-            Every reply, memory update, and quiet second consumes finite battery. Exchange rate <math><mi>&#x3B2;</mi></math> balances meaningful connection against energy burn; when the battery hits zero, Omi rests at 0 W until resupplied.
+            Every reply, memory update, and quiet second draws real energy from a finite tank. Exchange rate <math><mi>&#x3B2;</mi></math> is the Lagrangian shadow price balancing information gained against energy spent.
           </p>
           <div class="eq-box">
             <math display="block">
-              <mi>J</mi><mo>(</mo><mi>t</mi><mo>)</mo>
+              <mi>&#x394;</mi><msub><mi>J</mi><mi>k</mi></msub>
               <mo>=</mo>
-              <msub><mi>I</mi><mtext>rel</mtext></msub><mo>(</mo><mi>t</mi><mo>)</mo>
+              <mo>(</mo><msub><mi>I</mi><mrow><mtext>space</mtext><mo>,</mo><mi>k</mi></mrow></msub><mo>+</mo><msub><mi>I</mi><mrow><mtext>time</mtext><mo>,</mo><mi>k</mi></mrow></msub><mo>)</mo>
               <mo>&#x2212;</mo>
-              <mi>&#x3B2;</mi><mspace width="0.15em"/><mi>c</mi><mo>(</mo><mi>t</mi><mo>)</mo>
+              <mi>&#x3B2;</mi><mspace width="0.15em"/><msub><mi>c</mi><mi>k</mi></msub>
               <mo>,</mo>
-              <mspace width="1.1em"/>
+              <mspace width="1.0em"/>
               <mfrac><mrow><mi>d</mi><mi>E</mi></mrow><mrow><mi>d</mi><mi>t</mi></mrow></mfrac>
               <mo>=</mo>
-              <mi>r</mi><mo>(</mo><mi>t</mi><mo>)</mo>
+              <msub><mi>r</mi><mtext>supply</mtext></msub><mo>(</mo><mi>t</mi><mo>)</mo>
               <mo>&#x2212;</mo>
               <mi>c</mi><mo>(</mo><mi>t</mi><mo>)</mo>
             </math>
             <div class="eq-caption">
-              Exact 1:1 conservation: <math><mi>c</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo><msub><mi>c</mi><mtext>idle</mtext></msub><mo>+</mo><msub><mi>c</mi><mtext>compute</mtext></msub><mo>+</mo><msub><mi>c</mi><mtext>update</mtext></msub></math>, with zero fake reward during quiet consolidation.
+              Exact 1:1 conservation: <math><mi>c</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo><msub><mi>c</mi><mtext>idle</mtext></msub><mo>+</mo><msub><mi>c</mi><mtext>compute</mtext></msub><mo>+</mo><msub><mi>c</mi><mtext>update</mtext></msub></math>. External recharge <math><msub><mi>r</mi><mtext>supply</mtext></msub><mo>(</mo><mi>t</mi><mo>)</mo></math> is never self-generated; at <math><mi>E</mi><mo>=</mo><mn>0</mn></math>, compute stops at 0 W until resupplied.
             </div>
           </div>
         </div>
@@ -425,7 +552,7 @@
             <code class="text-xs text-[var(--muted-foreground)]">memory.py · portal.py</code>
           </div>
           <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
-            Lived memories stay in a plain, model-agnostic Information Bank (<math><msub><mi>&#x1D49F;</mi><mi>i</mi></msub></math>), separated from each model's lightweight LoRA adapter (<math><msub><mi>&#x394;</mi><mi>&#x3C8;</mi></msub></math>). Upgrade models (1.5B → 7B) without amnesia, and connect peers under one shared base model.
+            Lived memories live in a plain, model-agnostic Information Bank (<math><msub><mi>&#x1D49F;</mi><mi>i</mi></msub></math>), decoupled from each model's lightweight LoRA adapter (<math><msub><mi>&#x394;</mi><mi>&#x3C8;</mi></msub></math>). Upgrade models (1.5B → 7B) without amnesia, and connect peers under one shared base model.
           </p>
           <div class="eq-box">
             <math display="block">
@@ -442,7 +569,7 @@
               <msup><mi>e</mi><mrow><mo>&#x2212;</mo><mi>&#x394;</mi><mi>t</mi><mo>/</mo><msub><mi>&#x3C4;</mi><mtext>slow</mtext></msub></mrow></msup>
             </math>
             <div class="eq-caption">
-              Starts neutral at birth (<math><msub><mi>&#x394;</mi><mi>&#x3C8;</mi></msub><mo>=</mo><mn>0</mn><mo>&#x21D2;</mo><msub><mi>I</mi><mtext>rel</mtext></msub><mo>=</mo><mn>0</mn></math>); Fast → Slow EMA filters rapid spam while preserving steady learning.
+              Neutral birth (<math><msub><mi>&#x394;</mi><mi>&#x3C8;</mi></msub><mo>=</mo><mn>0</mn><mo>&#x21D2;</mo><msub><mi>I</mi><mtext>rel</mtext></msub><mo>=</mo><mn>0</mn></math>); Fast → Slow EMA filters rapid spam while preserving steady learning; pairwise peer scoring sums to symmetric <math><mi>I</mi><mo>(</mo><msub><mi>A</mi><mi>j</mi></msub><mo>;</mo><msub><mi>B</mi><mi>i</mi></msub><mo>&#x2223;</mo><mi>W</mi><mo>)</mo></math>.
             </div>
           </div>
         </div>
@@ -585,18 +712,20 @@
     </section>
 
     <!-- ================================================================ -->
-    <!-- TAB 2: HOW A TURN & SILENCE FLOW (BALANCED WALKTHROUGH)          -->
+    <!-- TAB 2: COMPLETE 4-PATH EXECUTION WALKTHROUGH                     -->
     <!-- ================================================================ -->
     <section id="tab-lifecycle" class="tab-panel hidden space-y-4">
       <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 class="text-sm font-semibold">Step-by-Step Execution Walkthrough</h2>
-            <p class="text-xs text-[var(--muted-foreground)]">Follow what happens inside Omi from the moment a message arrives — and during quiet stretches in between.</p>
+            <h2 class="text-sm font-semibold">Step-by-Step Execution Walkthrough (Every Path of Omi's Thesis)</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">Walk intuitively through all four core lifecycles: incoming turns, quiet silence, peer-to-peer networking, and battery/model upgrades.</p>
           </div>
-          <div class="inline-flex rounded-lg border border-[var(--border)] p-0.5 bg-[var(--background)] gap-1">
-            <button id="pathIncoming" class="px-3 py-1 text-xs rounded-md font-medium bg-[var(--primary)] text-[var(--primary-foreground)]">Path A: Incoming Message</button>
-            <button id="pathSilence" class="px-3 py-1 text-xs rounded-md font-medium text-[var(--muted-foreground)]">Path B: Continuous Silence</button>
+          <div class="flex flex-wrap rounded-lg border border-[var(--border)] p-0.5 bg-[var(--background)] gap-1">
+            <button class="path-btn px-3 py-1 text-xs rounded-md font-medium bg-[var(--primary)] text-[var(--primary-foreground)]" data-path="incoming">Path A: Incoming Turn</button>
+            <button class="path-btn px-3 py-1 text-xs rounded-md font-medium text-[var(--muted-foreground)]" data-path="silence">Path B: Continuous Silence</button>
+            <button class="path-btn px-3 py-1 text-xs rounded-md font-medium text-[var(--muted-foreground)]" data-path="network">Path C: Peer Network</button>
+            <button class="path-btn px-3 py-1 text-xs rounded-md font-medium text-[var(--muted-foreground)]" data-path="lifecycle">Path D: Energy &amp; Hotswap</button>
           </div>
         </div>
 
@@ -653,7 +782,7 @@
               <mo>&#x2261;</mo>
               <mi>log</mi><mfrac><mrow><mi>q</mi><mo>(</mo><mi>T</mi><mo>)</mo></mrow><mrow><mi>p</mi><mo>(</mo><mi>T</mi><mo>)</mo></mrow></mfrac>
             </math>
-            <div class="eq-caption">Exact prequential telescoping: checking the clock 1 time or 1,000 times yields the exact same total timing score.</div>
+            <div class="eq-caption">Exact prequential telescoping: checking the clock 1 time or 1,000 times yields the exact same total timing score <math><msub><mi>I</mi><mtext>time</mtext></msub><mo>(</mo><mi>T</mi><mo>)</mo></math>.</div>
           </div>
         </div>
 
@@ -709,13 +838,13 @@
           <code class="text-xs text-[var(--muted-foreground)]">core/mind.py:compute_differential_returns</code>
         </div>
         <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
-          Because real human conversations happen over irregular spans (5 seconds or 3 days), standard fixed-step RL breaks. Omi grades every transition relative to the running net rate <math><mover><mi>J</mi><mo>&#xAF;</mo></mover></math> with exact exponential time discounting <math><msup><mi>e</mi><mrow><mo>&#x2212;</mo><mi>&#x3C1;</mi><mi>&#x394;</mi><msub><mi>t</mi><mi>k</mi></msub></mrow></msup></math>:
+          Because real human conversations happen over irregular spans (5 seconds or 3 days), standard fixed-step RL breaks. Omi grades each transition's net gain <math><mi>&#x394;</mi><msub><mi>J</mi><mi>k</mi></msub><mo>=</mo><msub><mi>I</mi><mrow><mtext>space</mtext><mo>,</mo><mi>k</mi></mrow></msub><mo>+</mo><msub><mi>I</mi><mrow><mtext>time</mtext><mo>,</mo><mi>k</mi></mrow></msub><mo>&#x2212;</mo><mi>&#x3B2;</mi><msub><mi>c</mi><mi>k</mi></msub></math> against the running average rate <math><mover><mi>J</mi><mo>&#xAF;</mo></mover></math> with exact exponential discounting <math><msup><mi>e</mi><mrow><mo>&#x2212;</mo><mi>&#x3C1;</mi><mi>&#x394;</mi><msub><mi>t</mi><mi>k</mi></msub></mrow></msup></math>:
         </p>
         <div class="eq-box">
           <math display="block">
             <msub><mi>&#x3B4;</mi><mi>k</mi></msub>
             <mo>=</mo>
-            <msub><mi>r</mi><mi>k</mi></msub>
+            <mi>&#x394;</mi><msub><mi>J</mi><mi>k</mi></msub>
             <mo>&#x2212;</mo>
             <mover><mi>J</mi><mo>&#xAF;</mo></mover><mspace width="0.15em"/><mi>&#x394;</mi><msub><mi>t</mi><mi>k</mi></msub>
             <mo>+</mo>
@@ -754,7 +883,7 @@
             <button class="filter-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)]" data-filter="core">core/</button>
             <button class="filter-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)]" data-filter="substrates">substrates/</button>
             <button class="filter-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)]" data-filter="ui">ui/ &amp; cli</button>
-            <button class="filter-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)]" data-filter="eval">eval/ &amp; tests/</button>
+            <button class="filter-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)]" data-filter="eval">eval/ &amp; docs/</button>
           </div>
         </div>
         <div class="overflow-x-auto">
@@ -1011,7 +1140,7 @@
         file: "core/mind.py",
         tag: "Decision Head",
         summary: "Decides when to stay respectfully quiet vs. when to speak up. Starts completely neutral (50/50 at birth) and adapts purely from whether outward speech creates more mutual information than energy burned.",
-        equation: `<math display="block"><msub><mi>&#x3B4;</mi><mi>k</mi></msub><mo>=</mo><msub><mi>r</mi><mi>k</mi></msub><mo>&#x2212;</mo><mover><mi>J</mi><mo>&#xAF;</mo></mover><mspace width="0.15em"/><mi>&#x394;</mi><msub><mi>t</mi><mi>k</mi></msub><mo>+</mo><msup><mi>e</mi><mrow><mo>&#x2212;</mo><mi>&#x3C1;</mi><mi>&#x394;</mi><msub><mi>t</mi><mi>k</mi></msub></mrow></msup><mi>V</mi><mo>(</mo><msub><mi>s</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>)</mo><mo>&#x2212;</mo><mi>V</mi><mo>(</mo><msub><mi>s</mi><mi>k</mi></msub><mo>)</mo></math>`,
+        equation: `<math display="block"><msub><mi>&#x3B4;</mi><mi>k</mi></msub><mo>=</mo><mi>&#x394;</mi><msub><mi>J</mi><mi>k</mi></msub><mo>&#x2212;</mo><mover><mi>J</mi><mo>&#xAF;</mo></mover><mspace width="0.15em"/><mi>&#x394;</mi><msub><mi>t</mi><mi>k</mi></msub><mo>+</mo><msup><mi>e</mi><mrow><mo>&#x2212;</mo><mi>&#x3C1;</mi><mi>&#x394;</mi><msub><mi>t</mi><mi>k</mi></msub></mrow></msup><mi>V</mi><mo>(</mo><msub><mi>s</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>)</mo><mo>&#x2212;</mo><mi>V</mi><mo>(</mo><msub><mi>s</mi><mi>k</mi></msub><mo>)</mo></math>`,
         detail: "Separates reply_head (incoming Bernoulli decision) from init_head (continuous-time Poisson silence hazard), with unbiased birth avg_j_den = 0, soft RVI anchor 0.02·V(0)², and exact zero epoch-0 PPO KL."
       },
       portal: {
@@ -1035,7 +1164,7 @@
         file: "core/checkpoint.py",
         tag: "Persistence",
         summary: "Saves the entire network safely to a single file (e.g., Google Drive) with atomic rename so crashes never corrupt state, and handles model upgrades cleanly across hidden dimensions.",
-        equation: `<math display="block"><mtext>Checkpoint</mtext><mo>=</mo><mo>{</mo><munder><munder><mrow><msub><mi>&#x1D49F;</mi><mi>i</mi></msub><mo>,</mo><mspace width="0.15em"/><msub><mi>E</mi><mi>i</mi></msub><mo>,</mo><mspace width="0.15em"/><mtext>timing</mtext></mrow><mo>&#xFE38;</mo></munder><mtext>Layer 1 (Portable)</mtext></munder><mo>,</mo><mspace width="0.4em"/><munder><munder><mrow><msub><mi>&#x394;</mi><mi>&#x3C8;</mi></msub><mo>[</mo><mtext>model_id</mtext><mo>]</mo></mrow><mo>&#xFE38;</mo></munder><mtext>Layer 2 (Per-Model)</mtext></munder><mo>}</mo></math>`,
+        equation: `<math display="block"><mtext>Checkpoint</mtext><mo>=</mo><mo>{</mo><munder><mrow class="ub"><msub><mi>&#x1D49F;</mi><mi>i</mi></msub><mo>,</mo><mspace width="0.15em"/><msub><mi>E</mi><mi>i</mi></msub><mo>,</mo><mspace width="0.15em"/><mtext>timing</mtext></mrow><mtext>Layer 1 (Portable)</mtext></munder><mo>,</mo><mspace width="0.4em"/><munder><mrow class="ub"><msub><mi>&#x394;</mi><mi>&#x3C8;</mi></msub><mo>[</mo><mtext>model_id</mtext><mo>]</mo></mrow><mtext>Layer 2 (Per-Model)</mtext></munder><mo>}</mo></math>`,
         detail: "Assembles payload inside portal._lock, writes to .tmp.<pid>, and commits with atomic os.replace(). Supports v1 → v2 migration and automatic ctx_dim resizing."
       },
       ui: {
@@ -1069,71 +1198,71 @@
     });
     renderNodeInspector("channel");
 
-    // ---------- Tab 2: Balanced Lifecycle Stepper (Intuition + MathML + Code) ----------
+    // ---------- Tab 2: Complete 4-Path Execution Walkthrough ----------
     const PATHS = {
       incoming: [
         {
           title: "1. Honest Memory Lookup",
           file: "core/channel.py:_process_incoming",
-          prose: "Before grading the new message, Omi searches its notepad using ONLY the preceding conversation — never peeking at the arriving message itself to inflate its prediction score.",
+          prose: "Before grading your arriving message a_k, Omi searches its portable notepad using ONLY the preceding conversation (a_<k, b_<k) — never peeking at a_k itself to artificially boost its prediction score.",
           equation: `<math display="block"><msub><mi>&#x2133;</mi><mtext>score</mtext></msub><mo>=</mo><mtext>Retrieve</mtext><mo>(</mo><msub><mi>&#x1D49F;</mi><mi>i</mi></msub><mo>;</mo><mspace width="0.2em"/><msub><mi>a</mi><mrow><mo>&lt;</mo><mi>k</mi></mrow></msub><mo>,</mo><msub><mi>b</mi><mrow><mo>&lt;</mo><mi>k</mi></mrow></msub><mo>)</mo><mspace width="0.9em"/><mtext>(strictly prequential — zero peek at </mtext><msub><mi>a</mi><mi>k</mi></msub><mtext>)</mtext></math>`,
-          note: "Fixes hindsight leakage (B4): causal lookup using the arrived message happens later at Step 7 when composing Omi's reply."
+          note: "Fixes hindsight leakage (B4): causal lookup using your arrived message happens later at Step 7 when composing Omi's reply."
         },
         {
           title: "2. Three-Distribution Scoring",
           file: "substrates/hf_open.py:score_turn",
-          prose: "Omi measures how well its adapted model predicted your message compared to a frozen generic model with the same dialogue and a counterfactual generic model that never heard Omi speak.",
+          prose: "Omi splits total text understanding I_space cleanly into speech influence (driven by Omi's past replies b_<k) plus adaptation gain (driven by memory 𝒟_i and personal adapter Δ_ψ) — scoring ONLY your external message a_k.",
           equation: `<math display="block"><msub><mi>I</mi><mtext>speech</mtext></msub><mo>=</mo><mi>log</mi><mfrac><mrow><msub><mi>P</mi><mtext>world</mtext></msub><mo>(</mo><msub><mi>a</mi><mi>k</mi></msub><mo>&#x2223;</mo><msub><mi>a</mi><mrow><mo>&lt;</mo><mi>k</mi></mrow></msub><mo>,</mo><msub><mi>b</mi><mrow><mo>&lt;</mo><mi>k</mi></mrow></msub><mo>)</mo></mrow><mrow><msub><mi>P</mi><mtext>world</mtext></msub><mo>(</mo><msub><mi>a</mi><mi>k</mi></msub><mo>&#x2223;</mo><msub><mi>a</mi><mrow><mo>&lt;</mo><mi>k</mi></mrow></msub><mo>)</mo></mrow></mfrac><mo>,</mo><mspace width="1.0em"/><msub><mi>I</mi><mtext>adapt</mtext></msub><mo>=</mo><mi>log</mi><mfrac><mrow><msub><mi>Q</mi><mtext>omi</mtext></msub><mo>(</mo><msub><mi>a</mi><mi>k</mi></msub><mo>&#x2223;</mo><msub><mi>a</mi><mrow><mo>&lt;</mo><mi>k</mi></mrow></msub><mo>,</mo><msub><mi>b</mi><mrow><mo>&lt;</mo><mi>k</mi></mrow></msub><mo>,</mo><msub><mi>&#x2133;</mi><mtext>score</mtext></msub><mo>,</mo><msub><mi>&#x394;</mi><mi>&#x3C8;</mi></msub><mo>)</mo></mrow><mrow><msub><mi>P</mi><mtext>world</mtext></msub><mo>(</mo><msub><mi>a</mi><mi>k</mi></msub><mo>&#x2223;</mo><msub><mi>a</mi><mrow><mo>&lt;</mo><mi>k</mi></mrow></msub><mo>,</mo><msub><mi>b</mi><mrow><mo>&lt;</mo><mi>k</mi></mrow></msub><mo>)</mo></mrow></mfrac></math>`,
-          note: `Exact algebraic sum: <math><msub><mi>I</mi><mtext>space</mtext></msub><mo>=</mo><msub><mi>I</mi><mtext>speech</mtext></msub><mo>+</mo><msub><mi>I</mi><mtext>adapt</mtext></msub></math>. Also extracts normalized hidden state <math><msub><mi>h</mi><mtext>ctx</mtext></msub></math> for timing and policy.`
+          note: `Exact sum: <math><msub><mi>I</mi><mtext>space</mtext></msub><mo>=</mo><msub><mi>I</mi><mtext>speech</mtext></msub><mo>+</mo><msub><mi>I</mi><mtext>adapt</mtext></msub></math>. Also extracts normalized hidden state <math><msub><mi>h</mi><mtext>ctx</mtext></msub></math> for timing and policy.`
         },
         {
           title: "3. Arrival Timing &amp; Telescoping",
           file: "core/spacetime.py:evaluate_arrival",
-          prose: "Omi evaluates WHEN your message arrived against the timing forecast it froze after the previous turn, subtracting any silence increments already credited so nothing is counted twice.",
-          equation: `<math display="block"><msub><mi>I</mi><mtext>time,inc</mtext></msub><mo>=</mo><mi>log</mi><mfrac><mrow><msub><mi>q</mi><mi>j</mi></msub><mo>(</mo><mi>&#x394;</mi><mi>t</mi><mo>)</mo></mrow><mrow><msub><mi>p</mi><mrow><mtext>world</mtext><mo>,</mo><mi>j</mi></mrow></msub><mo>(</mo><mi>&#x394;</mi><mi>t</mi><mo>)</mo></mrow></mfrac><mo>&#x2212;</mo><msub><mi>R</mi><mtext>credited</mtext></msub><mo>,</mo><mspace width="1.1em"/><msub><mi>I</mi><mtext>rel</mtext></msub><mo>=</mo><msub><mi>I</mi><mtext>space</mtext></msub><mo>+</mo><msub><mi>I</mi><mtext>time,inc</mtext></msub></math>`,
-          note: "Each peer edge keeps its own isolated hidden state and empirical cadence baseline P_world(Δt)."
+          prose: "Omi evaluates WHEN your message arrived against the timing forecast frozen after the previous turn, subtracting silence increments already credited during Path B so total timing equals exact I_time.",
+          equation: `<math display="block"><mi>&#x394;</mi><msub><mi>I</mi><mtext>arr</mtext></msub><mo>=</mo><mi>log</mi><mfrac><mrow><msub><mi>q</mi><mi>j</mi></msub><mo>(</mo><mi>&#x394;</mi><mi>t</mi><mo>)</mo></mrow><mrow><msub><mi>p</mi><mrow><mtext>world</mtext><mo>,</mo><mi>j</mi></mrow></msub><mo>(</mo><mi>&#x394;</mi><mi>t</mi><mo>)</mo></mrow></mfrac><mo>&#x2212;</mo><msub><mi>R</mi><mtext>credited</mtext></msub><mo>,</mo><mspace width="1.1em"/><msub><mi>I</mi><mtext>rel</mtext></msub><mo>=</mo><msub><mi>I</mi><mtext>space</mtext></msub><mo>+</mo><mi>&#x394;</mi><msub><mi>I</mi><mtext>arr</mtext></msub></math>`,
+          note: "Each connected neighbor j maintains its own isolated timing state and empirical cadence baseline P_world(Δt)."
         },
         {
           title: "4. Causal Credit &amp; Speech Advantage",
           file: "core/channel.py · core/mind.py",
-          prose: "The realized mutual information I_rel is credited strictly backward to Omi's preceding decision (speaking or holding quiet), isolated per peer so one neighbor never hijacks another's credit.",
-          equation: `<math display="block"><msub><mi>&#x3B4;</mi><mtext>speech</mtext></msub><mo>=</mo><mo>(</mo><msub><mi>I</mi><mtext>rel</mtext></msub><mo>&#x2212;</mo><mi>&#x3B2;</mi><mspace width="0.1em"/><msub><mi>c</mi><mtext>speak</mtext></msub><mo>)</mo><mo>&#x2212;</mo><mover><mi>J</mi><mo>&#xAF;</mo></mover><mspace width="0.15em"/><mi>&#x394;</mi><msub><mi>t</mi><mtext>speech</mtext></msub><mo>+</mo><msup><mi>e</mi><mrow><mo>&#x2212;</mo><mi>&#x3C1;</mi><mi>&#x394;</mi><msub><mi>t</mi><mtext>speech</mtext></msub></mrow></msup><mi>V</mi><mo>(</mo><msub><mi>s</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>)</mo><mo>&#x2212;</mo><mi>V</mi><mo>(</mo><msub><mi>s</mi><mi>k</mi></msub><mo>)</mo></math>`,
-          note: "Matches the exact SMDP differential Bellman gauge; whether token-level Speech PG helps on 1.5B–3B is slated for Colab ablation (H8)."
+          prose: "The realized mutual information I_rel = I_space + I_time is credited strictly backward to Omi's preceding decision (speaking or holding quiet), isolated per peer so one neighbor never hijacks another's credit.",
+          equation: `<math display="block"><msub><mi>&#x3B4;</mi><mtext>speech</mtext></msub><mo>=</mo><munder><mrow class="ub"><mo>(</mo><msub><mi>I</mi><mtext>space</mtext></msub><mo>+</mo><msub><mi>I</mi><mtext>time</mtext></msub><mo>&#x2212;</mo><mi>&#x3B2;</mi><mspace width="0.1em"/><msub><mi>c</mi><mtext>speak</mtext></msub><mo>)</mo></mrow><mrow><mi>&#x394;</mi><msub><mi>J</mi><mtext>speech</mtext></msub></mrow></munder><mo>&#x2212;</mo><mover><mi>J</mi><mo>&#xAF;</mo></mover><mspace width="0.15em"/><mi>&#x394;</mi><msub><mi>t</mi><mtext>speech</mtext></msub><mo>+</mo><msup><mi>e</mi><mrow><mo>&#x2212;</mo><mi>&#x3C1;</mi><mi>&#x394;</mi><msub><mi>t</mi><mtext>speech</mtext></msub></mrow></msup><mi>V</mi><mo>(</mo><msub><mi>s</mi><mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>)</mo><mo>&#x2212;</mo><mi>V</mi><mo>(</mo><msub><mi>s</mi><mi>k</mi></msub><mo>)</mo></math>`,
+          note: "Matches the exact SMDP differential Bellman gauge; whether token-level Speech PG helps on 1.5B–3B is scheduled for Colab ablation (H8)."
         },
         {
           title: "5. Online Fast/Slow LoRA &amp; Memory Write",
           file: "substrates/hf_open.py:learn_read_step · core/memory.py",
-          prose: "Only AFTER scoring finishes does Omi gently update its personal adapter (anchored by KL so general language stays intact), save the turn to the portable Information Bank, and update its timing mixture.",
+          prose: "Only AFTER scoring finishes does Omi gently update its personal adapter (anchored by symmetric KL so general language stays intact), append the turn to the portable Information Bank 𝒟_i, and update its timing mixture.",
           equation: `<math display="block"><msub><mi>&#x394;</mi><mtext>slow</mtext></msub><mo>&#x2190;</mo><mo>(</mo><mn>1</mn><mo>&#x2212;</mo><mi>&#x3B1;</mi><mo>)</mo><mspace width="0.1em"/><msub><mi>&#x394;</mi><mtext>slow</mtext></msub><mo>+</mo><mi>&#x3B1;</mi><mspace width="0.1em"/><msub><mi>&#x394;</mi><mtext>fast</mtext></msub><mo>,</mo><mspace width="1.1em"/><mi>&#x3B1;</mi><mo>=</mo><mn>1</mn><mo>&#x2212;</mo><msup><mi>e</mi><mrow><mo>&#x2212;</mo><mi>&#x394;</mi><mi>t</mi><mo>/</mo><msub><mi>&#x3C4;</mi><mtext>slow</mtext></msub></mrow></msup></math>`,
           note: "Protected by _safe_adapter_step (256× CUDA fp16 loss scaling + strict isfinite check on loss and gradients)."
         },
         {
           title: "6. Symmetric Two-Mode Decision",
           file: "core/mind.py:act",
-          prose: "Reading the updated context and battery state, Omi chooses symmetrically between holding quiet or expressing outward — beginning at an exact 50/50 split at birth.",
+          prose: "Reading the updated context and battery state, Omi chooses symmetrically between holding quiet or expressing outward — beginning at an exact 50/50 split at birth with zero scripted persona.",
           equation: `<math display="block"><mi>P</mi><mo>(</mo><mtext>express</mtext><mo>&#x2223;</mo><msub><mi>s</mi><mi>k</mi></msub><mo>)</mo><mo>=</mo><mi>&#x3C3;</mi><mspace width="0.1em"/><mrow><mo>(</mo><mn>3.2</mn><mspace width="0.15em"/><mi>tanh</mi><mfrac><mrow><msub><mi>&#x2113;</mi><mtext>exp</mtext></msub><mo>&#x2212;</mo><msub><mi>&#x2113;</mi><mtext>sil</mtext></msub></mrow><mn>3.2</mn></mfrac><mo>)</mo></mrow></math>`,
           note: "Uses reply_head (decoupled from silence initiation's init_head) and records an immutable sampling window dt_beat for exact 0-KL PPO."
         },
         {
           title: "7. Causal Reply Generation (If Expressing)",
           file: "core/channel.py:_express_outward",
-          prose: "If Omi decides to reply, it NOW searches its notepad using your arrived message to pull relevant past facts, generates directly from Q_omi with zero persona prompt, and freezes the next timing forecast.",
+          prose: "If Omi chooses to speak, it NOW queries 𝒟_i using your arrived message a_k to pull relevant past facts, generates directly from Q_omi with zero persona prompt, and freezes the next timing forecast.",
           equation: `<math display="block"><msub><mi>&#x2133;</mi><mtext>reply</mtext></msub><mo>=</mo><mtext>Retrieve</mtext><mo>(</mo><msub><mi>&#x1D49F;</mi><mi>i</mi></msub><mo>;</mo><mspace width="0.2em"/><msub><mi>a</mi><mi>k</mi></msub><mo>)</mo><mo>&#x222A;</mo><msub><mi>&#x2133;</mi><mtext>score</mtext></msub><mo>,</mo><mspace width="1.0em"/><msub><mi>b</mi><mi>k</mi></msub><mo>&#x223C;</mo><msub><mi>Q</mi><mtext>omi</mtext></msub><mo>(</mo><mo>&#x22C5;</mo><mo>&#x2223;</mo><msub><mi>a</mi><mrow><mo>&#x2264;</mo><mi>k</mi></mrow></msub><mo>,</mo><msub><mi>b</mi><mrow><mo>&lt;</mo><mi>k</mi></mrow></msub><mo>,</mo><msub><mi>&#x2133;</mi><mtext>reply</mtext></msub><mo>,</mo><msub><mi>&#x394;</mi><mtext>slow</mtext></msub><mo>)</mo></math>`,
           note: "Stores _pending_speech[sender] so when that specific neighbor replies next, Omi receives causal feedback."
         },
         {
           title: "8. Energy Conservation &amp; Differential PPO",
           file: "core/channel.py:_commit_step · core/mind.py:update_ppo",
-          prose: "Exact battery burned (idle + compute + update) is deducted 1:1. Once enough completed transitions finish, Omi runs a clipped policy update anchored at V(0) ≈ 0 so rewarding choices strengthen smoothly.",
+          prose: "Exact battery burned (idle + compute + update) is deducted 1:1 from E(t). Once enough completed transitions finish, Omi runs a clipped PPO update anchored at V(0) ≈ 0 so rewarding choices strengthen smoothly.",
           equation: `<math display="block"><msub><mi>&#x2112;</mi><mtext>critic</mtext></msub><mo>=</mo><mtext>MSE</mtext><mo>(</mo><mi>V</mi><mo>(</mo><msub><mi>s</mi><mi>k</mi></msub><mo>)</mo><mo>,</mo><mspace width="0.15em"/><msub><mi>G</mi><mi>k</mi></msub><mo>)</mo><mo>+</mo><mn>0.02</mn><mspace width="0.15em"/><mi>V</mi><msup><mrow><mo>(</mo><mn>0</mn><mo>)</mo></mrow><mn>2</mn></msup></math>`,
-          note: "Epoch-0 approximate KL is identically 0.0; reaching E = 0 triggers clean 0 W auto-pause with full state preserved."
+          note: "Epoch-0 approximate KL is identically 0.0; reaching E = 0 triggers Path D's clean 0 W auto-pause with full state preserved."
         }
       ],
       silence: [
         {
           title: "1. Multi-Edge Silence Survival",
           file: "core/channel.py:tick_continuous",
-          prose: "While quiet seconds pass, Omi checks every active connected peer's silence timer using that peer's own frozen forecast — computing how expected or surprising the ongoing silence is.",
+          prose: "While quiet seconds pass, Omi streams the silence portion of I_time across every active connected edge — computing whether ongoing quiet matches each neighbor's frozen forecast (zero double-counting on arrival).",
           equation: `<math display="block"><mi>&#x394;</mi><msub><mi>I</mi><mtext>sil</mtext></msub><mo>=</mo><munder><mo>&#x2211;</mo><mrow><mi>j</mi><mo>&#x2208;</mo><mi>&#x1D4A9;</mi><mo>(</mo><mi>i</mi><mo>)</mo></mrow></munder><mrow><mo>[</mo><mi>log</mi><mfrac><mrow><msub><mi>S</mi><mrow><mi>Q</mi><mo>,</mo><mi>j</mi></mrow></msub><mo>(</mo><msub><mi>t</mi><mtext>now</mtext></msub><mo>)</mo></mrow><mrow><msub><mi>S</mi><mrow><mi>P</mi><mo>,</mo><mi>j</mi></mrow></msub><mo>(</mo><msub><mi>t</mi><mtext>now</mtext></msub><mo>)</mo></mrow></mfrac><mo>&#x2212;</mo><msub><mi>R</mi><mrow><mtext>credited</mtext><mo>,</mo><mi>j</mi></mrow></msub><mo>]</mo></mrow></math>`,
           note: "Disconnected peers are evicted immediately via drop_peer() (B3) so they never pollute ongoing survival credit."
         },
@@ -1142,7 +1271,7 @@
           file: "core/spacetime.py:update_on_silence",
           prose: "If silence stretches significantly beyond what Omi predicted, it gently updates its timing network so future expectations adapt — anchored by past arrival replay to prevent forgetting.",
           equation: `<math display="block"><msub><mi>&#x2112;</mi><mtext>censored</mtext></msub><mo>=</mo><mn>0.25</mn><mspace width="0.1em"/><mo>(</mo><mo>&#x2212;</mo><mi>log</mi><msub><mi>S</mi><mi>Q</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>)</mo><mo>+</mo><mn>0.50</mn><mspace width="0.1em"/><msub><mtext>NLL</mtext><mtext>replay</mtext></msub></math>`,
-          note: "Note (W1): P_world currently does not update on right-censored silence; symmetric censorship parity is tracked in H10."
+          note: "Honest note (W1): P_world currently does not update on right-censored silence; symmetric censorship parity is tracked in H10."
         },
         {
           title: "3. Continuous-Time Initiation Hazard",
@@ -1154,7 +1283,7 @@
         {
           title: "4. Spontaneous Speech OR Calm Consolidation",
           file: "core/channel.py:L1086-L1135",
-          prose: "When Omi stays quiet AND holds spare energy above its expected-wait reserve plus unprocessed memories, it quietly replays one past episode into its adapter — burning real energy with zero fake reward.",
+          prose: "When Omi stays quiet AND holds spare energy above its expected-wait reserve plus unprocessed episodes in 𝒟_i, it quietly replays one past episode into its adapter — burning real update energy with zero fake reward.",
           equation: `<math display="block"><mi>E</mi><mo>&gt;</mo><msub><mi>c</mi><mtext>basal</mtext></msub><mo>&#x22C5;</mo><mi>min</mi><mo>(</mo><mn>1</mn><mtext>d</mtext><mo>,</mo><mspace width="0.15em"/><mi>E</mi><mo>[</mo><mi>&#x394;</mi><mi>t</mi><mo>]</mo><mo>)</mo><mo>+</mo><msub><mi>c</mi><mtext>consolidate</mtext></msub><mspace width="0.8em"/><mo>&#x21D2;</mo><mspace width="0.8em"/><mtext>consolidate 1 episode from </mtext><msub><mi>&#x1D49F;</mi><mi>i</mi></msub></math>`,
           note: "Uses actual elapsed calm time as ema_dt_sec (B7) rather than the replayed record's historical timestamp."
         },
@@ -1166,11 +1295,85 @@
           note: "Fixes B1 & B2; full removal of wait thresholds via pure event-driven SMDP sojourns is tracked in H14."
         },
         {
-          title: "6. Basal Energy Drain &amp; 0 W Auto-Pause",
+          title: "6. Basal Drain Toward Energy Tank Boundary",
           file: "core/channel.py:_burn_fuel",
-          prose: "Even quiet rest draws tiny basal power proportional to elapsed seconds. When energy reaches 0.00, Omi cleanly enters auto-pause (0 W) with all memories and learned weights preserved until resupplied.",
-          equation: `<math display="block"><mi>E</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo><mn>0</mn><mspace width="0.5em"/><mo>&#x21D2;</mo><mspace width="0.5em"/><mi>c</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>&#x2261;</mo><mn>0</mn><mtext> W</mtext><mspace width="0.6em"/><mtext>until external grant </mtext><mi>r</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>&gt;</mo><mn>0</mn></math>`,
-          note: "Manual Pause freezes Omi's internal clock as well as its battery at exact 0.000 W burn."
+          prose: "Even quiet rest draws tiny basal power proportional to elapsed seconds (exact tick invariance: 60×60s ≡ 1×3600s). If no external energy r_supply(t) arrives before E hits 0, Omi transitions cleanly into Path D's 0 W auto-pause.",
+          equation: `<math display="block"><mi>E</mi><mo>(</mo><mi>t</mi><mo>+</mo><mi>&#x394;</mi><mi>t</mi><mo>)</mo><mo>=</mo><mi>max</mi><mo>(</mo><mn>0</mn><mo>,</mo><mspace width="0.15em"/><mi>E</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>&#x2212;</mo><msub><mi>r</mi><mtext>basal</mtext></msub><mspace width="0.1em"/><mi>&#x394;</mi><mi>t</mi><mo>)</mo></math>`,
+          note: "Manual Pause freezes both battery and Omi's internal clock at exact 0.000 W burn."
+        }
+      ],
+      network: [
+        {
+          title: "1. Explicit User-Approved Edges",
+          file: "core/portal.py:add_friend",
+          prose: "Your Omi only talks to neighbors in your explicitly approved peer set 𝒩(i). Every agent in OmiPortal shares ONE frozen base model P_world in RAM/VRAM while keeping its memory 𝒟_i, adapter Δ_ψ, and battery E_i strictly private.",
+          equation: `<math display="block"><msub><mi>Q</mi><mrow><mtext>omi</mtext><mo>,</mo><mi>i</mi></mrow></msub><mo>=</mo><msub><mi>P</mi><mtext>world</mtext></msub><mo>+</mo><msub><mi>&#x394;</mi><mi>&#x3C8;</mi></msub><mo>[</mo><mi>i</mi><mo>]</mo><mo>,</mo><mspace width="1.0em"/><mi>j</mi><mo>&#x2208;</mo><mi>&#x1D4A9;</mi><mo>(</mo><mi>i</mi><mo>)</mo><mo>&#x21D4;</mo><mi>i</mi><mo>&#x2208;</mo><mi>&#x1D4A9;</mi><mo>(</mo><mi>j</mi><mo>)</mo></math>`,
+          note: "Zero persona tags or central orchestrator prompts — each peer agent runs the exact same OmiChatRoom law."
+        },
+        {
+          title: "2. Local Anti-Wireheading = Global Symmetry",
+          file: "core/portal.py:exchange_portal_turn",
+          prose: "When Agent i sends a message to Agent j, ONLY the receiver j scores that incoming message across its local Markov blanket. Because both agents obey the identical local law, summing both directions yields exact symmetric mutual information.",
+          equation: `<math display="block"><mi>I</mi><mo>(</mo><msub><mi>B</mi><mi>i</mi></msub><mo>&#x2192;</mo><msub><mi>A</mi><mi>j</mi></msub><mo>&#x2223;</mo><mi>W</mi><mo>)</mo><mo>+</mo><mi>I</mi><mo>(</mo><msub><mi>A</mi><mi>j</mi></msub><mo>&#x2192;</mo><msub><mi>B</mi><mi>i</mi></msub><mo>&#x2223;</mo><mi>W</mi><mo>)</mo><mo>=</mo><mi>I</mi><mo>(</mo><msub><mi>A</mi><mi>j</mi></msub><mo>;</mo><mspace width="0.15em"/><msub><mi>B</mi><mi>i</mi></msub><mo>&#x2223;</mo><mi>W</mi><mo>)</mo></math>`,
+          note: "Each peer message also meters real network relay cost (net_cost_per_msg) out of the active agent's battery."
+        },
+        {
+          title: "3. Cross-Scope Memory Transfer (Unified 𝒟ᵢ)",
+          file: "core/channel.py:_process_incoming",
+          prose: "Approved peer exchanges are tagged with speaker provenance (sender = peer_id) and stored directly in your Omi's unified Information Bank 𝒟_i. When you later ask your Omi in your 1-on-1 chat what peers shared, it retrieves and answers naturally without artificial silos.",
+          equation: `<math display="block"><msub><mi>&#x1D49F;</mi><mi>i</mi></msub><mo>&#x2190;</mo><msub><mi>&#x1D49F;</mi><mi>i</mi></msub><mo>&#x222A;</mo><mo>{</mo><mo>(</mo><mi>t</mi><mo>,</mo><mspace width="0.15em"/><mtext>sender</mtext><mo>=</mo><mi>j</mi><mo>,</mo><mspace width="0.15em"/><mtext>text</mtext><mo>,</mo><mspace width="0.15em"/><msub><mi>I</mi><mtext>rel</mtext></msub><mo>)</mo><mo>}</mo></math>`,
+          note: "Your 1-on-1 private channel stays cleanly visible to you while letting Omi bring back useful peer knowledge on demand."
+        },
+        {
+          title: "4. Model-Agnostic Compatibility Score",
+          file: "core/portal.py:compute_compatibility",
+          prose: "Before peers ever talk, compatibility blends adapter alignment (when on the same model), Information Bank lexical overlap, and timing cadence. As real exchanges occur, realized pairwise mutual information steadily takes over.",
+          equation: `<math display="block"><mtext>match</mtext><mo>(</mo><mi>a</mi><mo>,</mo><mi>b</mi><mo>)</mo><mo>=</mo><mo>(</mo><mn>1</mn><mo>&#x2212;</mo><mi>w</mi><mo>)</mo><mspace width="0.1em"/><msub><mtext>prior</mtext><mrow><mtext>adapter,mem,cadence</mtext></mrow></msub><mo>+</mo><mi>w</mi><mspace width="0.1em"/><mi>&#x3C3;</mi><mo>(</mo><mn>1.5</mn><mspace width="0.1em"/><msub><mover><mi>I</mi><mo>&#xAF;</mo></mover><mrow><mi>a</mi><mi>b</mi></mrow></msub><mo>)</mo></math>`,
+          note: "Model-agnostic by design: if two nodes run different base models, compatibility falls back cleanly to memory overlap, cadence, and realized MI."
+        },
+        {
+          title: "5. Immediate Disconnect &amp; Open Symmetry Note",
+          file: "core/portal.py:remove_friend → core/channel.py:drop_peer",
+          prose: "Disconnecting a peer immediately drops its edge from both agents, purging its timing clock, frozen interval forecast, hidden context, and pending speech credit (B3) so zero stale silence leaks persist.",
+          equation: `<math display="block"><mi>j</mi><mo>&#x2209;</mo><mi>&#x1D4A9;</mi><mo>(</mo><mi>i</mi><mo>)</mo><mspace width="0.5em"/><mo>&#x21D2;</mo><mspace width="0.5em"/><mtext>evict </mtext><mo>{</mo><msub><mi>t</mi><mi>j</mi></msub><mo>,</mo><mspace width="0.15em"/><msub><mi>h</mi><mi>j</mi></msub><mo>,</mo><mspace width="0.15em"/><msub><mi>S</mi><mrow><mi>Q</mi><mo>,</mo><mi>j</mi></mrow></msub><mo>,</mo><mspace width="0.15em"/><msub><mtext>pending</mtext><mi>j</mi></msub><mo>}</mo></math>`,
+          note: "Honest Phase C note (W2): silence survival already runs per edge, while spontaneous initiation targeting and 1-on-many group rooms are not yet standardized."
+        }
+      ],
+      lifecycle: [
+        {
+          title: "1. Physical Energy Tank &amp; Standardized Cost",
+          file: "config.py · core/channel.py:_burn_fuel",
+          prose: "Every operation draws from one transparent battery E(t) governed by exact conservation. Token costs are standardized across model sizes (135M → 8B+) so upgrading brains doesn't suddenly make Omi starve 10× faster.",
+          equation: `<math display="block"><mfrac><mrow><mi>d</mi><mi>E</mi></mrow><mrow><mi>d</mi><mi>t</mi></mrow></mfrac><mo>=</mo><msub><mi>r</mi><mtext>supply</mtext></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>&#x2212;</mo><mo>(</mo><msub><mi>c</mi><mtext>idle</mtext></msub><mo>+</mo><msub><mi>c</mi><mtext>compute</mtext></msub><mo>+</mo><msub><mi>c</mi><mtext>update</mtext></msub><mo>)</mo></math>`,
+          note: "External supply r_supply(t) comes strictly from user/host grants — Omi cannot print energy or inflate its own battery."
+        },
+        {
+          title: "2. 0 W Auto-Pause, Manual Pause &amp; Resupply",
+          file: "core/channel.py:set_paused · grant_energy",
+          prose: "When E(t) reaches 0.00, Omi automatically enters 0 W auto-pause — chat input disables and zero compute runs, while 100% of memories and learned weights stay intact until you click Grant Energy (+1.0 E). Manual Pause freezes both battery and clock at 0.000 W.",
+          equation: `<math display="block"><mi>E</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo><mn>0</mn><mspace width="0.5em"/><mo>&#x21D2;</mo><mspace width="0.5em"/><mi>c</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>&#x2261;</mo><mn>0</mn><mtext> W</mtext><mo>,</mo><mspace width="1.0em"/><msub><mi>&#x1D49F;</mi><mi>i</mi></msub><mo>,</mo><msub><mi>&#x394;</mi><mi>&#x3C8;</mi></msub><mtext> preserved</mtext></math>`,
+          note: "Verified by unit tests and Playwright E2E: +1d drains to auto-pause, +1.0 E restores active state, Pause +1h burns 0.000 E."
+        },
+        {
+          title: "3. Crash-Safe Atomic Checkpoint Save",
+          file: "core/checkpoint.py:save_portal_checkpoint",
+          prose: "Saving locks the network briefly, packs portable Layer 1 identity (Information Bank 𝒟_i, messages, energy, timing, peer edges) separately from model-specific Layer 2 adapters (Δ_ψ[model_id]), writes to a temp file, and atomically renames it.",
+          equation: `<math display="block"><mtext>Disk</mtext><mo>&#x2190;</mo><mtext>atomic\_replace</mtext><mo>(</mo><mo>{</mo><mtext>Layer 1: </mtext><msub><mi>&#x1D49F;</mi><mi>i</mi></msub><mo>,</mo><msub><mi>E</mi><mi>i</mi></msub><mo>,</mo><mtext>timing</mtext><mo>}</mo><mo>,</mo><mspace width="0.35em"/><mo>{</mo><mtext>Layer 2: </mtext><msub><mi>&#x394;</mi><mi>&#x3C8;</mi></msub><mo>[</mo><mtext>model</mtext><mo>]</mo><mo>}</mo><mo>)</mo></math>`,
+          note: "Prevents corrupted saves on sudden Colab disconnects or Ctrl-C; supports seamless v1 → v2 checkpoint upgrades."
+        },
+        {
+          title: "4. Zero-Crash Model Upgrade (1.5B → 3B / 7B)",
+          file: "core/checkpoint.py:load_portal_checkpoint",
+          prose: "When you reload the exact same Drive checkpoint on a larger open-weight model (e.g., hidden dim 1536 → 2048), Layer 1 restores completely intact, context projections resize cleanly, and the new model starts neutral at ‖Δ_ψ‖ = 0.000.",
+          equation: `<math display="block"><msub><mi>P</mi><mtext>world</mtext></msub><mo>:</mo><mspace width="0.2em"/><mn>1.5</mn><mtext>B</mtext><mo>&#x2192;</mo><mn>3</mn><mtext>B</mtext><mspace width="0.6em"/><mo>&#x21D2;</mo><mspace width="0.6em"/><msub><mi>&#x1D49F;</mi><mi>i</mi></msub><mtext> unchanged</mtext><mo>,</mo><mspace width="0.4em"/><msub><mi>&#x394;</mi><mi>&#x3C8;</mi></msub><mo>[</mo><mn>3</mn><mtext>B</mtext><mo>]</mo><mo>=</mo><mn>0</mn></math>`,
+          note: "Old model's adapter weights remain safely archived under its own model_id key in case you ever switch back."
+        },
+        {
+          title: "5. Re-Adapt: Distilling Lived History Into the New Brain",
+          file: "core/channel.py:readapt_from_memory",
+          prose: "Clicking Re-adapt (or letting calm idle consolidation run) replays your lived episodes from 𝒟_i through the new model's KL-anchored fast/slow LoRA loop — burning real update energy with zero fake external MI until your upgraded Omi knows your world.",
+          equation: `<math display="block"><msub><mi>&#x394;</mi><mi>&#x3C8;</mi></msub><mo>[</mo><mtext>new</mtext><mo>]</mo><mo>&#x2190;</mo><msub><mtext>KL\_ReadStep</mtext><msub><mi>&#x1D49F;</mi><mi>i</mi></msub></msub><mo>(</mo><mn>0</mn><mo>)</mo><mo>,</mo><mspace width="1.0em"/><mi>&#x394;</mi><mi>E</mi><mo>=</mo><mo>&#x2212;</mo><msub><mi>c</mi><mtext>update</mtext></msub><mo>,</mo><mspace width="0.6em"/><msub><mi>I</mi><mtext>ext</mtext></msub><mo>=</mo><mn>0</mn></math>`,
+          note: "Completes lifelong portability: models come and go, while your Omi's lived memory and relationships carry forward."
         }
       ]
     };
@@ -1204,19 +1407,18 @@
       document.getElementById("stepCounter").textContent = `Step ${activeStepIdx + 1} / ${steps.length}`;
     }
 
-    document.getElementById("pathIncoming").addEventListener("click", () => {
-      activePath = "incoming";
-      activeStepIdx = 0;
-      document.getElementById("pathIncoming").className = "px-3 py-1 text-xs rounded-md font-medium bg-[var(--primary)] text-[var(--primary-foreground)]";
-      document.getElementById("pathSilence").className = "px-3 py-1 text-xs rounded-md font-medium text-[var(--muted-foreground)]";
-      renderLifecycle();
-    });
-    document.getElementById("pathSilence").addEventListener("click", () => {
-      activePath = "silence";
-      activeStepIdx = 0;
-      document.getElementById("pathSilence").className = "px-3 py-1 text-xs rounded-md font-medium bg-[var(--primary)] text-[var(--primary-foreground)]";
-      document.getElementById("pathIncoming").className = "px-3 py-1 text-xs rounded-md font-medium text-[var(--muted-foreground)]";
-      renderLifecycle();
+    document.querySelectorAll(".path-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activePath = btn.dataset.path;
+        activeStepIdx = 0;
+        document.querySelectorAll(".path-btn").forEach((b) => {
+          const isSel = b.dataset.path === activePath;
+          b.className = isSel
+            ? "path-btn px-3 py-1 text-xs rounded-md font-medium bg-[var(--primary)] text-[var(--primary-foreground)]"
+            : "path-btn px-3 py-1 text-xs rounded-md font-medium text-[var(--muted-foreground)]";
+        });
+        renderLifecycle();
+      });
     });
     document.getElementById("prevStep").addEventListener("click", () => {
       const n = PATHS[activePath].length;
@@ -1429,7 +1631,7 @@
       { cat: "eval", file: "eval/e2e_qa.py", plain: "Standardized Playwright browser E2E check for both CPU micro (~12s) and Colab GPU.", tech: "--spawn-micro (Tier 1) · --url http://127.0.0.1:8011 (Tier 2)", status: "E2E QA" },
       { cat: "eval", file: "tests/test_*.py", plain: "27 deterministic unit, math-invariant, and B1–B8 regression tests.", tech: "test_basis_invariants · test_marl_channel · test_spacetime_mind · test_substrates · test_ui_api", status: "CI Gate" },
       { cat: "eval", file: "notebooks/omi_colab.ipynb", plain: "One-click Google Colab Pro GPU launcher & standardized Tier 2 test workflow.", tech: "Cells 1–5: Setup, Drive, GPU Eval/Ablate Gate, Live Server, Optional GPU Playwright", status: "GPU Launcher" },
-      { cat: "eval", file: "docs/architecture_presentation.html", plain: "Standalone interactive architecture deck (100% offline HTML + MathML).", tech: "Single-lens presentation · SVG map · survival & Pareto visualizers · honesty audit", status: "Docs" },
+      { cat: "eval", file: "docs/architecture_presentation.html", plain: "Standalone interactive architecture deck (100% offline HTML + MathML).", tech: "Master Law derivation · 4-path walkthrough · visualizers · honesty audit", status: "Docs" },
       { cat: "eval", file: "docs/colab_research_playbook.md", plain: "Research roadmap, prioritized TODO, hypotheses, and live GPU test script.", tech: "H1–H14 ablations · B1–B8 & W1–W7 tracker · Colab Checks 1–8", status: "Docs" }
     ];
 
