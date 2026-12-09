@@ -185,6 +185,10 @@ class OmiPortal:
         with self._lock:
             self.friends.get(node_id, set()).discard(peer_node_id)
             self.friends.get(peer_node_id, set()).discard(node_id)
+            if node_id in self.nodes:
+                self.nodes[node_id].drop_peer(peer_node_id)
+            if peer_node_id in self.nodes:
+                self.nodes[peer_node_id].drop_peer(node_id)
             self._maybe_autosave()
             return self.snapshot()
 

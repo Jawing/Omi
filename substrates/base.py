@@ -82,6 +82,7 @@ class WorldNormSubstrate(ABC):
         dt_omi_sec: float = 20.0,
         node_id: str = "default",
         retrieved_memories: list[str] | None = None,
+        sender: str = "You",
     ) -> TurnScore:
         """Strictly prequential out-of-sample evaluation of `text` BEFORE updating Delta_psi."""
 
@@ -95,6 +96,8 @@ class WorldNormSubstrate(ABC):
         dt_omi_sec: float = 20.0,
         node_id: str = "default",
         steps: int = 1,
+        ema_dt_sec: float | None = None,
+        sender: str = "You",
     ) -> dict[str, float]:
         """Online KL-anchored adaptation of Delta_psi[node_id] (token NLL + same-context KL + weight decay)."""
 

@@ -399,4 +399,185 @@ def test_information_bank_eviction_and_model_override() -> None:
     assert cfg_inst.hf_instruct_model == "Qwen/Qwen2.5-3B-Instruct"
 
 
+def test_live_pause_pending_credit_and_capped_advance_clock_on_policy() -> None:
+    """Verify B1 (no 42s premature PPO punishment), B2 (no off-policy forced silence in advance_clock), and B6 (J_bar persists across 15m pause)."""
+    room = OmiChatRoom(
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=5.0, allow_auto_pause=False),
+        substrate_cfg=SubstrateConfig(active_substrate="micro"),
+        rl_cfg=RLConfig(seed=42, online_update_every=2),
+    )
+    for _ in range(3):
+        room.send_message("You", "Checking ridge barometer pressure slowly.", dt_override=90.0, force_mode=MODE_SILENCE)
+    updates_before = room.mind.update_count
+    room.send_message("You", "Should we inspect the north mast seal?", dt_override=90.0, force_mode=MODE_EXPRESS)
+    updates_after_speak = room.mind.update_count
+    for _ in range(15):
+        room.tick_continuous(dt_beat_override=3.5, allow_spontaneous_express=True, allow_idle_consolidate=False)
+    assert room.mind.update_count == updates_after_speak >= updates_before
+    assert any(not s.is_silence_beat for s in room.mind.buffer)
+
+    room_adv = OmiChatRoom(
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=5.0, allow_auto_pause=False),
+        substrate_cfg=SubstrateConfig(active_substrate="micro"),
+        rl_cfg=RLConfig(seed=7, online_update_every=2),
+    )
+    room_adv.advance_clock(7200.0, simulate=True, max_express=1)
+    assert room_adv.mind.last_ppo_stats["approx_kl_epoch0"] < 1e-5
+    room_nosim = OmiChatRoom(
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=5.0, allow_auto_pause=False),
+        substrate_cfg=SubstrateConfig(active_substrate="micro"),
+        rl_cfg=RLConfig(seed=7),
+    )
+    room_nosim.advance_clock(3600.0, simulate=False)
+    assert len(room_nosim.mind.buffer) == 0
+    assert room_nosim.mind.update_count == 0
+
+    mind = OmiChatMind(ChatPhysicsConfig(), RLConfig(seed=11), ctx_dim=16, seed=11)
+    mind.avg_j_num = 10.0
+    mind.avg_j_den = 100.0
+    mind.avg_j_rate = 0.10
+    from core.mind import build_policy_scalars
+
+    h0 = np.ones(16, dtype=np.float32) / 4.0
+    mind.act(h0, build_policy_scalars(900.0, is_peer_msg=False), is_silence_beat=True, dt_beat=3.5, dt_elapsed_sec=900.0, force_mode=MODE_SILENCE)
+    mind.assign_last_reward(-0.001)
+    mind.act(h0, build_policy_scalars(10.0, is_peer_msg=True), is_silence_beat=False, dt_elapsed_sec=10.0, force_mode=MODE_EXPRESS)
+    mind.assign_last_reward(0.1)
+    mind.update_ppo(epochs=1)
+    assert mind.avg_j_den > 50.0
+
+
+def test_disconnected_peer_eviction_and_strict_prequential_retrieval() -> None:
+    """Verify B3 (removing friend evicts peer_last_t) and B4 (zero hindsight retrieval peek in score_turn)."""
+    from core.portal import OmiPortal
+
+    portal = OmiPortal(
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=5.0, allow_auto_pause=False, max_context_turns=3),
+        substrate_cfg=SubstrateConfig(active_substrate="micro"),
+        rl_cfg=RLConfig(seed=42),
+        peer_nodes=(("peer-1", "Peer 1", True),),
+    )
+    portal.exchange_portal_turn(
+        "peer-1",
+        "local",
+        "Spare barometer BMP390 sits on north mast.",
+        force_reply_mode=MODE_SILENCE,
+        allow_reply_bounce=False,
+    )
+    assert "peer-1" in portal.primary.peer_last_t
+
+    portal.remove_friend("peer-1")
+    assert "peer-1" not in portal.primary.peer_last_t
+    assert "peer-1" not in portal.primary.peer_last_h_ctx
+    assert "peer-1" not in portal.primary.peer_last_mode_oh
+    assert "peer-1" not in portal.primary._pending_speech
+    portal.primary.tick_continuous(dt_beat_override=30.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False)
+    assert portal.primary.spacetime._get_peer("peer-1").interval_forecast is None
+
+    for i in range(5):
+        portal.send_user_message(f"Routine tea kettle note number {i}.", node_id="local", dt_override=15.0, force_mode=MODE_SILENCE)
+
+    seen_score_mems: list[list[str]] = []
+    sub = portal.primary.router.get()
+    orig_score = sub.score_turn
+
+    def spy_score(text, context, **kwargs):
+        seen_score_mems.append(list(kwargs.get("retrieved_memories") or []))
+        return orig_score(text, context, **kwargs)
+
+    sub.score_turn = spy_score  # type: ignore[method-assign]
+    snap_switch = portal.send_user_message(
+        "Tell me about the BMP390 barometer on the north mast.",
+        node_id="local",
+        dt_override=15.0,
+        force_mode=MODE_EXPRESS,
+    )
+    assert not any("BMP390" in m for m in seen_score_mems[-1])
+    assert snap_switch["metrics"]["retrieved_count"] >= 1
+
+    portal.send_user_message(
+        "Let us check the BMP390 north mast calibration log.",
+        node_id="local",
+        dt_override=15.0,
+        force_mode=MODE_SILENCE,
+    )
+    assert any("BMP390" in m for m in seen_score_mems[-1])
+
+
+def test_hf_right_preserving_tokenization_fp16_guard_and_idle_ema_dt() -> None:
+    """Verify B5 (long-context right-preserving LCP tokenization + NaN grad guard) and B7 (idle consolidation EMA dt)."""
+    import torch
+    from substrates.hf_open import HFOpenSubstrate, OmiLoRAAdapter
+
+    class _FakeBpeTokenizer:
+        chat_template = None
+
+        def __call__(self, text: str, add_special_tokens: bool = True, **kwargs):
+            toks = [1] if add_special_tokens else []
+            for w in text.split():
+                toks.append(10 + (abs(hash(w)) % 50000))
+            if text.endswith("TARGET_A TARGET_B TARGET_C TARGET_D TARGET_E"):
+                toks[-6] = 99999
+            return {"input_ids": toks}
+
+    sub = HFOpenSubstrate(model_id="mock-hf", is_base_model=True)
+    sub.tokenizer = _FakeBpeTokenizer()
+    sub.device = torch.device("cpu")
+    long_ctx = [{"sender": "You", "text": " ".join(f"ctx{i}" for i in range(440))}]
+    f_ids, start = sub._tokenize_turn("TARGET_A TARGET_B TARGET_C TARGET_D TARGET_E", long_ctx, sender="You")
+    assert int(f_ids.shape[1]) == 384
+    target_ids = f_ids[0, start:].tolist()
+    assert len(target_ids) == 6
+    assert target_ids[0] == 99999
+
+    specs = [(0, "q_proj", 8, 8)]
+    ad = OmiLoRAAdapter(specs, d_model=8, model_id="mock-hf", rank=2, seed=5)
+    before_b = ad.lora_b["l0_q_proj"].detach().clone()
+    nan_loss = ad.lora_b["l0_q_proj"].sum() * float("nan")
+    assert sub._safe_adapter_step(ad, nan_loss, 0.8) is False
+    assert torch.equal(ad.lora_b["l0_q_proj"], before_b)
+
+    room = OmiChatRoom(
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=5.0, allow_auto_pause=False, idle_consolidate_interval_sec=5.0),
+        substrate_cfg=SubstrateConfig(active_substrate="micro"),
+        rl_cfg=RLConfig(seed=42),
+    )
+    room.memory.add(t_rel=10.0, peer_id="You", sender="You", text="Returned after three days.", dt_peer=259200.0, mark_unconsolidated=True)
+    seen_ema_dts: list[float] = []
+    msub = room.router.get()
+    orig_learn = msub.learn_read_step
+
+    def spy_learn(text, context, **kwargs):
+        seen_ema_dts.append(float(kwargs.get("ema_dt_sec", -1.0)))
+        return orig_learn(text, context, **kwargs)
+
+    msub.learn_read_step = spy_learn  # type: ignore[method-assign]
+    room._last_consolidate_t = 0.0
+    room._run_consolidate(25.0)
+    assert len(seen_ema_dts) == 1
+    assert abs(seen_ema_dts[0] - 25.0) < 1e-6
+
+
+def test_server_rejects_nan_and_malformed_numeric_payloads() -> None:
+    """Verify B8: Flask API rejects NaN, Inf, and non-numeric payloads with 400 and never corrupts state."""
+    from ui.server import create_app
+
+    app = create_app(default_substrate="micro", log_dir=None, enable_heartbeat=False)
+    client = app.test_client()
+    room = app.config["OMI_ROOM"]
+    e0 = room.energy
+
+    for ep, payload in (
+        ("/api/grant_energy", {"amount": "NaN"}),
+        ("/api/grant_energy", {"amount": "Infinity"}),
+        ("/api/advance_clock", {"seconds": "NaN"}),
+        ("/api/physics", {"metabolic_beta": "NaN"}),
+        ("/api/readapt", {"steps": "not_an_int"}),
+    ):
+        resp = client.post(ep, json=payload)
+        assert resp.status_code == 400, (ep, payload, resp.status_code)
+    assert client.get("/api/logs?limit=bad").status_code == 400
+    assert math.isfinite(room.energy) and abs(room.energy - e0) < 1e-9
+
+
 

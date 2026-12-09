@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 from typing import Any
 
@@ -11,6 +12,25 @@ from config import ChatPhysicsConfig, RLConfig, SubstrateConfig
 from core.portal import OmiPortal
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+
+
+def _parse_finite_float(val: Any, default: float) -> float | None:
+    if val is None:
+        return default
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return None
+    return num if math.isfinite(num) else None
+
+
+def _parse_int(val: Any, default: int) -> int | None:
+    if val is None:
+        return default
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return None
 
 
 def create_app(
@@ -68,10 +88,10 @@ def create_app(
     @app.post("/api/grant_energy")
     def post_grant_energy() -> Any:
         body = request.get_json(silent=True) or {}
-        amount = float(body.get("amount", 1.0))
+        amount = _parse_finite_float(body.get("amount"), 1.0)
         node_id = str(body.get("node_id", active_portal.primary.node_id))
-        if amount <= 0.0 or amount > 20.0:
-            return jsonify({"error": "amount must be in (0, 20]"}), 400
+        if amount is None or amount <= 0.0 or amount > 20.0:
+            return jsonify({"error": "amount must be a finite number in (0, 20]"}), 400
         return jsonify(active_portal.grant_energy(amount, node_id=node_id))
 
     @app.post("/api/pause")
@@ -95,9 +115,9 @@ def create_app(
     @app.post("/api/advance_clock")
     def post_advance_clock() -> Any:
         body = request.get_json(silent=True) or {}
-        seconds = float(body.get("seconds", 60.0))
-        if seconds <= 0.0 or seconds > 30 * 86400.0:
-            return jsonify({"error": "seconds must be in (0, 2592000]"}), 400
+        seconds = _parse_finite_float(body.get("seconds"), 60.0)
+        if seconds is None or seconds <= 0.0 or seconds > 30 * 86400.0:
+            return jsonify({"error": "seconds must be a finite number in (0, 2592000]"}), 400
         return jsonify(active_portal.advance_clock(seconds))
 
     @app.post("/api/save")
@@ -113,13 +133,19 @@ def create_app(
     def post_substrate() -> Any:
         body = request.get_json(silent=True) or {}
         name = str(body.get("substrate", "hf_instruct"))
-        readapt_steps = max(0, min(16, int(body.get("readapt_steps", 0))))
+        raw_steps = _parse_int(body.get("readapt_steps"), 0)
+        if raw_steps is None:
+            return jsonify({"error": "readapt_steps must be an integer"}), 400
+        readapt_steps = max(0, min(16, raw_steps))
         return jsonify(active_portal.set_substrate(name, readapt_steps=readapt_steps))
 
     @app.post("/api/readapt")
     def post_readapt() -> Any:
         body = request.get_json(silent=True) or {}
-        steps = max(1, min(16, int(body.get("steps", 4))))
+        raw_steps = _parse_int(body.get("steps"), 4)
+        if raw_steps is None:
+            return jsonify({"error": "steps must be an integer"}), 400
+        steps = max(1, min(16, raw_steps))
         return jsonify(active_portal.readapt_all(steps=steps))
 
     @app.post("/api/api_config")
@@ -143,12 +169,16 @@ def create_app(
     @app.post("/api/physics")
     def post_physics() -> Any:
         body = request.get_json(silent=True) or {}
-        beta = body.get("metabolic_beta")
-        cadence = body.get("world_cadence_rate")
+        beta_raw = body.get("metabolic_beta")
+        cadence_raw = body.get("world_cadence_rate")
+        beta = _parse_finite_float(beta_raw, 0.0) if beta_raw is not None else None
+        cadence = _parse_finite_float(cadence_raw, 0.0) if cadence_raw is not None else None
+        if (beta_raw is not None and beta is None) or (cadence_raw is not None and cadence is None):
+            return jsonify({"error": "Physics parameters must be finite numbers"}), 400
         return jsonify(
             active_portal.update_physics(
-                metabolic_beta=float(beta) if beta is not None else None,
-                world_cadence_rate=float(cadence) if cadence is not None else None,
+                metabolic_beta=beta,
+                world_cadence_rate=cadence,
             )
         )
 
@@ -158,7 +188,9 @@ def create_app(
 
     @app.get("/api/logs")
     def get_logs() -> Any:
-        limit = int(request.args.get("limit", 40))
+        limit = _parse_int(request.args.get("limit"), 40)
+        if limit is None:
+            return jsonify({"error": "limit must be an integer"}), 400
         return jsonify({"logs": active_portal.primary.logger.tail(limit)})
 
     return app

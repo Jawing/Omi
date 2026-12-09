@@ -448,14 +448,24 @@ def exp_friend_circle_per_peer_and_unified_memory(
             force_mode=MODE_SILENCE,
         )
 
-    # Now user asks about the BMP390 summit barometer -> InformationBank retrieves peer-1's record!
+    # Turn A (topic return cue): strictly prequential scoring has ZERO hindsight peek, while reply causally retrieves D_i!
+    snap_cue = portal.send_user_message(
+        "Which spare summit barometer sits on our north mast?",
+        node_id="local",
+        dt_override=20.0,
+        force_mode=MODE_EXPRESS,
+    )
+    # Turn B (strictly prequential follow-up): recent_ctx now carries the barometer cue, so score_turn retrieves BMP390 BEFORE seeing Turn B!
     snap_recall = portal.send_user_message(
-        "Remind me which summit barometer model BMP390 sits on the north mast?",
+        "Let us check the BMP390 barometer calibration on the north mast.",
         node_id="local",
         dt_override=20.0,
         force_mode=MODE_SILENCE,
     )
-    retrieved_from_bank = int(snap_recall["metrics"].get("retrieved_count", 0)) >= 1
+    retrieved_from_bank = (
+        int(snap_cue["metrics"].get("retrieved_count", 0)) >= 1
+        and int(snap_recall["metrics"].get("retrieved_count", 0)) >= 1
+    )
     recall_i_space_positive = float(snap_recall["metrics"].get("i_space", 0.0)) > 0.0
 
     # User explicitly connects peer-2 -> now permitted

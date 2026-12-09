@@ -1,0 +1,181 @@
+"""Standardized Playwright E2E UI/API verification harness for Omi Chat.
+
+Runs in two modes:
+  1. Fast CPU prototyping gate (~10s): `python3 eval/e2e_qa.py --spawn-micro`
+     Spawns a local `micro` server on a free port and verifies every UI/DOM/API flow with zero console/page errors.
+  2. Live GPU server check (~20s on Colab L4/A100): `python3 eval/e2e_qa.py --url http://127.0.0.1:8011`
+     Audits a running `hf_instruct` / `hf_base` server end-to-end without blocking CPU prototyping.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from typing import Any
+
+
+def _find_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def _wait_health(base_url: str, timeout_sec: float = 45.0) -> dict[str, Any]:
+    deadline = time.time() + timeout_sec
+    last_err: Exception | None = None
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(f"{base_url}/api/health", timeout=2) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except Exception as exc:
+            last_err = exc
+            time.sleep(0.3)
+    raise RuntimeError(f"Server at {base_url} did not become healthy within {timeout_sec}s: {last_err}")
+
+
+def run_e2e(base_url: str, *, expect_model_substr: str | None = None, turn_timeout_ms: int = 60000) -> dict[str, Any]:
+    from playwright.sync_api import sync_playwright
+
+    health = _wait_health(base_url)
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page(viewport={"width": 1320, "height": 840})
+        errors: list[str] = []
+        page.on("console", lambda m: errors.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
+        page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+
+        page.goto(f"{base_url}/", wait_until="domcontentloaded")
+        page.wait_for_selector("#msgInput")
+        page.wait_for_timeout(300)
+
+        # 1. Clean reset & verify default collapsed inspector
+        page.click("#btnReset")
+        page.wait_for_function("() => document.getElementById('badgeStep').textContent === 'step 0'", timeout=15000)
+        default_collapsed = "collapsed" in (page.get_attribute("#inspector", "class") or "")
+        model_badge = (page.text_content("#activeModelBadge") or "").strip()
+
+        # 2. Send 3 structured turns
+        turns = [
+            "We tuned the alpine weather station telemetry for steady winter gusts.",
+            "Winter barometric pressure intervals shape how our alpine weather station conserves power.",
+            "Overnight telemetry logs show our alpine weather station holding calibration steadily.",
+        ]
+        for txt in turns:
+            page.fill("#msgInput", txt)
+            page.click("#btnSend")
+            page.wait_for_function(
+                "() => !document.getElementById('btnSend').disabled && document.getElementById('btnSend').textContent === 'Send'",
+                timeout=turn_timeout_ms,
+            )
+            page.wait_for_timeout(150)
+
+        # 3. Open Inspector, run Re-adapt, Save checkpoint
+        page.click("#btnInspector")
+        page.wait_for_timeout(200)
+        with page.expect_response(lambda r: "/api/readapt" in r.url and r.status == 200, timeout=turn_timeout_ms):
+            page.click("#btnReadapt")
+        page.wait_for_function("() => !document.getElementById('btnSend').disabled", timeout=30000)
+
+        page.click("#btnSave")
+        page.wait_for_function("() => document.getElementById('saveStatus').textContent.includes('KB')", timeout=15000)
+
+        i_space = float(page.text_content("#valISpace") or "0")
+        model_meta = (page.text_content("#modelMetaLine") or "").strip()
+        prob_reply = (page.text_content("#probReply") or "").strip()
+        cost_grid = " ".join((page.text_content("#costGrid") or "").split())
+
+        # 4. Connect peer-2, then remove peer-2, then reconnect peer-2 (verifies B3 UI peer toggle)
+        page.locator("button.friend-btn[data-node='peer-2'][data-action='add']").click()
+        page.wait_for_function("() => document.getElementById('badgePortal').textContent.startsWith('2 peers')", timeout=10000)
+        page.locator("button.friend-btn[data-node='peer-2'][data-action='remove']").click()
+        page.wait_for_function("() => document.getElementById('badgePortal').textContent.startsWith('1 peer')", timeout=10000)
+        page.locator("button.friend-btn[data-node='peer-2'][data-action='add']").click()
+        page.wait_for_function("() => document.getElementById('badgePortal').textContent.startsWith('2 peers')", timeout=10000)
+
+        # 5. Fast-forward +15m and +1d (auto-pause -> Grant +1.0 E -> Manual Pause 0W -> Reset)
+        with page.expect_response(lambda r: "/api/advance_clock" in r.url and r.status == 200, timeout=max(90000, turn_timeout_ms)):
+            page.locator("button.clock-step[data-sec='900']").click()
+        page.wait_for_function("() => !document.getElementById('btnSend').disabled", timeout=30000)
+
+        page.locator("button.clock-step[data-sec='86400']").click()
+        page.wait_for_function("() => document.getElementById('valStatus').textContent === 'auto-paused'", timeout=max(90000, turn_timeout_ms))
+
+        page.click("#btnGrantEnergy")
+        page.wait_for_function("() => document.getElementById('valStatus').textContent === 'active'", timeout=10000)
+
+        page.click("#btnPause")
+        page.wait_for_function("() => document.getElementById('valStatus').textContent === 'paused'", timeout=10000)
+        e_p0 = page.text_content("#badgeEnergy")
+        page.locator("button.clock-step[data-sec='3600']").click()
+        page.wait_for_timeout(200)
+        e_p1 = page.text_content("#badgeEnergy")
+        page.click("#btnPause")
+        page.wait_for_function("() => document.getElementById('valStatus').textContent === 'active'", timeout=10000)
+
+        page.click("#btnReset")
+        page.wait_for_function("() => document.getElementById('badgeStep').textContent === 'step 0'", timeout=10000)
+        page.close()
+        browser.close()
+
+    report = {
+        "health": health,
+        "errors": errors,
+        "default_collapsed": default_collapsed,
+        "model_badge": model_badge,
+        "model_meta": model_meta,
+        "prob_reply": prob_reply,
+        "i_space": i_space,
+        "cost_grid": cost_grid,
+        "manual_pause_zero_burn": e_p0 == e_p1,
+        "passed": (
+            errors == []
+            and default_collapsed
+            and ("idle" in cost_grid and "compute" in cost_grid and "update" in cost_grid)
+            and (e_p0 == e_p1)
+            and (expect_model_substr is None or expect_model_substr in model_meta or expect_model_substr in model_badge)
+        ),
+    }
+    return report
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Playwright E2E UI/API verification for Omi Chat")
+    parser.add_argument("--url", default=None, help="Base URL of an already-running Omi Chat server")
+    parser.add_argument("--spawn-micro", action="store_true", help="Spawn a fast temporary micro server (~10s total)")
+    parser.add_argument("--expect-model", default=None, help="Optional substring expected in model badge/meta")
+    args = parser.parse_args(argv)
+
+    proc: subprocess.Popen[bytes] | None = None
+    try:
+        if args.spawn_micro or not args.url:
+            port = _find_free_port()
+            base_url = f"http://127.0.0.1:{port}"
+            env = {**os.environ, "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
+            proc = subprocess.Popen(
+                [sys.executable, "main.py", "serve", "--host", "127.0.0.1", "--port", str(port), "--substrate", "micro", "--no-log"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                env=env,
+            )
+            report = run_e2e(base_url, expect_model_substr=args.expect_model, turn_timeout_ms=20000)
+        else:
+            report = run_e2e(args.url.rstrip("/"), expect_model_substr=args.expect_model, turn_timeout_ms=120000)
+        print(json.dumps(report, indent=2))
+        return 0 if report["passed"] else 1
+    finally:
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -95,7 +95,7 @@ class RLConfig:
     lr_policy: float = 6.0e-3
     lr_predictor: float = 5.0e-3
     td_rho_per_sec: float = 1.0 / 86400.0  # Continuous-time discount rate rho (1/day -> exact tick invariance)
-    avg_j_tau_sec: float = 60.0            # Time constant for differential average net-rate baseline J_bar
+    avg_j_tau_sec: float = 1800.0          # Session-scale time constant (30m) for differential average net-rate J_bar
     clip_eps: float = 0.2
     value_coef: float = 0.5
     max_grad_norm: float = 0.5

@@ -393,7 +393,7 @@ class HFOpenSubstrate(WorldNormSubstrate):
                     attn = self._get_attn_module(layers[li])
                     if attn is None:
                         continue
-                    for pname in ("q_proj", "v_proj", "o_proj", "c_attn", "c_proj"):
+                    for pname in ("q_proj", "v_proj", "o_proj", "qkv_proj", "c_attn", "c_proj"):
                         mod = getattr(attn, pname, None)
                         if isinstance(mod, nn.Linear):
                             specs.append((li, pname, int(mod.in_features), int(mod.out_features)))
@@ -592,12 +592,42 @@ class HFOpenSubstrate(WorldNormSubstrate):
             prefix = prefix_base + sep
             full = prefix + clean_txt
 
-        p_ids = self.tokenizer(prefix, return_tensors="pt", truncation=True, max_length=320)["input_ids"]
-        f_ids = self.tokenizer(full, return_tensors="pt", truncation=True, max_length=384)["input_ids"]
-        n_pref = int(p_ids.shape[1])
-        n_full = int(f_ids.shape[1])
-        start = max(1, min(n_pref, n_full - 1))
-        return f_ids.to(self.device), start
+        max_total = 384
+        p_toks = list(self.tokenizer(prefix, add_special_tokens=True)["input_ids"])
+        f_toks = list(self.tokenizer(full, add_special_tokens=True)["input_ids"])
+        lim = min(len(p_toks), len(f_toks))
+        lcp = 0
+        while lcp < lim and p_toks[lcp] == f_toks[lcp]:
+            lcp += 1
+        if len(f_toks) > max_total:
+            shift = len(f_toks) - max_total
+            f_toks = f_toks[shift:]
+            lcp -= shift
+        n_full = len(f_toks)
+        start = max(1, min(lcp, max(1, n_full - 1)))
+        f_ids = torch.tensor([f_toks], dtype=torch.long, device=self.device)
+        return f_ids, start
+
+    def _safe_adapter_step(self, ad: OmiLoRAAdapter, loss: torch.Tensor, max_grad_norm: float) -> bool:
+        """NaN/Inf-safe backward + optimizer step with fp16 gradient scaling on CUDA float16 (e.g. Colab T4)."""
+        if not bool(torch.isfinite(loss).all().item()):
+            ad.optimizer.zero_grad(set_to_none=True)
+            return False
+        use_fp16_scale = (self.device.type == "cuda") and (self.model_dtype == torch.float16)
+        grad_scale = 256.0 if use_fp16_scale else 1.0
+        (loss * grad_scale).backward()
+        params = [p for p in ad.parameters() if p.grad is not None]
+        if use_fp16_scale:
+            inv_scale = 1.0 / grad_scale
+            for p in params:
+                p.grad.mul_(inv_scale)
+        for p in params:
+            if not bool(torch.isfinite(p.grad).all().item()):
+                ad.optimizer.zero_grad(set_to_none=True)
+                return False
+        nn.utils.clip_grad_norm_(ad.parameters(), max_grad_norm)
+        ad.optimizer.step()
+        return True
 
     @torch.no_grad()
     def score_turn(
@@ -609,6 +639,7 @@ class HFOpenSubstrate(WorldNormSubstrate):
         dt_omi_sec: float = 20.0,
         node_id: str = "default",
         retrieved_memories: list[str] | None = None,
+        sender: str = "You",
     ) -> TurnScore:
         """Strictly prequential 3-distribution scoring BEFORE updating Delta_psi.
 
@@ -625,7 +656,7 @@ class HFOpenSubstrate(WorldNormSubstrate):
             clean_mems = [m.strip() for m in (retrieved_memories or []) if m and m.strip()]
 
             # (3) Counterfactual P_world(a_k | a_<k) — never sees Omi's turns or private memory bank
-            f_ids_w, start_w = self._tokenize_turn(text, peer_only_ctx, retrieved_memories=None, sender="You")
+            f_ids_w, start_w = self._tokenize_turn(text, peer_only_ctx, retrieved_memories=None, sender=sender)
             n_full_w = int(f_ids_w.shape[1])
             target_w = f_ids_w[0, start_w:]
             out_w = self.model(input_ids=f_ids_w, use_cache=False, output_hidden_states=False)
@@ -637,7 +668,7 @@ class HFOpenSubstrate(WorldNormSubstrate):
             # (2) Same-context KL anchor P_world(a_k | a_<k, b_<k) — identical to (3) when Omi hasn't spoken!
             tokens_in_total = n_full_w
             if has_omi_ctx:
-                f_ids_same, start_same = self._tokenize_turn(text, context, retrieved_memories=None, sender="You")
+                f_ids_same, start_same = self._tokenize_turn(text, context, retrieved_memories=None, sender=sender)
                 n_full_same = int(f_ids_same.shape[1])
                 target_same = f_ids_same[0, start_same:]
                 out_same = self.model(input_ids=f_ids_same, use_cache=False, output_hidden_states=False)
@@ -650,12 +681,12 @@ class HFOpenSubstrate(WorldNormSubstrate):
                 f_ids_same, start_same, log_p_same, same_lp = f_ids_w, start_w, log_p_world, world_lp
 
             # Cache same-context distribution (2) strictly for learn_read_step's KL trust region
-            cache_key = self._make_cache_key(text, context)
+            cache_key = self._make_cache_key(text, context, sender=sender)
             self._last_world_cache = (cache_key, f_ids_same.detach(), int(start_same), log_p_same.detach())
 
             # (1) Adapted Q_omi(a_k | a_<k, b_<k, D_i, Delta_psi, dt)
             if clean_mems:
-                f_ids_q, start_q = self._tokenize_turn(text, context, retrieved_memories=clean_mems, sender="You")
+                f_ids_q, start_q = self._tokenize_turn(text, context, retrieved_memories=clean_mems, sender=sender)
             else:
                 f_ids_q, start_q = f_ids_same, start_same
             n_full_q = int(f_ids_q.shape[1])
@@ -704,9 +735,9 @@ class HFOpenSubstrate(WorldNormSubstrate):
         )
 
     @staticmethod
-    def _make_cache_key(text: str, context: list[dict[str, Any]]) -> str:
+    def _make_cache_key(text: str, context: list[dict[str, Any]], *, sender: str = "You") -> str:
         ctx_sig = "\x1e".join(f"{t.get('sender', '')}:{t.get('text', '')}" for t in context)
-        return f"{ctx_sig}\x1f{text.strip()}"
+        return f"{sender}\x1d{ctx_sig}\x1f{text.strip()}"
 
     def learn_read_step(
         self,
@@ -717,15 +748,17 @@ class HFOpenSubstrate(WorldNormSubstrate):
         dt_omi_sec: float = 20.0,
         node_id: str = "default",
         steps: int = 1,
+        ema_dt_sec: float | None = None,
+        sender: str = "You",
     ) -> dict[str, float]:
         """Online KL-anchored adaptation of Delta_psi[node_id]: token NLL + same-context KL + weight decay."""
         self._ensure_loaded()
         with self._infer_lock:
-            cache_key = self._make_cache_key(text, context)
+            cache_key = self._make_cache_key(text, context, sender=sender)
             if self._last_world_cache is not None and self._last_world_cache[0] == cache_key:
                 _, f_ids, start, log_p_dist = self._last_world_cache
             else:
-                f_ids, start = self._tokenize_turn(text, context, retrieved_memories=None, sender="You")
+                f_ids, start = self._tokenize_turn(text, context, retrieved_memories=None, sender=sender)
                 with torch.no_grad():
                     out_p = self.model(input_ids=f_ids, use_cache=False, output_hidden_states=False)
                     pred_p = out_p.logits[0, start - 1 : f_ids.shape[1] - 1].float()
@@ -742,6 +775,7 @@ class HFOpenSubstrate(WorldNormSubstrate):
             kl_val = 0.0
             n_steps = max(1, int(steps))
             ad = self._get_adapter(node_id)
+            any_stepped = False
 
             for _ in range(n_steps):
                 ad.optimizer.zero_grad(set_to_none=True)
@@ -760,21 +794,24 @@ class HFOpenSubstrate(WorldNormSubstrate):
                     kl_sym = 0.5 * (kl_qp + kl_pq)
 
                     loss = nll + float(ad.kl_gamma) * kl_sym
-                    loss.backward()
-                    nn.utils.clip_grad_norm_(ad.parameters(), 0.8)
-                    ad.optimizer.step()
+                    stepped = self._safe_adapter_step(ad, loss, 0.8)
 
-                ad.consolidate_ema(dt_peer_sec)
-                loss_val = float(loss.item())
-                kl_val = float(max(0.0, kl_sym.item()))
-                ad.kl_last = kl_val
-                ad.updates += 1
+                if stepped:
+                    any_stepped = True
+                    loss_val = float(loss.item())
+                    kl_val = float(max(0.0, kl_sym.item()))
+                    ad.kl_last = kl_val
+                    ad.updates += 1
 
-                if self.kl_init_gamma > 0.0:
-                    if kl_val > 1.5 * self.kl_target:
-                        ad.kl_gamma = min(3.0, ad.kl_gamma * 1.25)
-                    elif kl_val < 0.5 * self.kl_target:
-                        ad.kl_gamma = max(0.02, ad.kl_gamma * 0.92)
+                    if self.kl_init_gamma > 0.0:
+                        if kl_val > 1.5 * self.kl_target:
+                            ad.kl_gamma = min(3.0, ad.kl_gamma * 1.25)
+                        elif kl_val < 0.5 * self.kl_target:
+                            ad.kl_gamma = max(0.02, ad.kl_gamma * 0.92)
+
+            if any_stepped:
+                eff_ema_dt = float(ema_dt_sec) if ema_dt_sec is not None else float(dt_peer_sec)
+                ad.consolidate_ema(eff_ema_dt)
 
             top_k_frac = float(max(1, self.lora_top_k_layers)) / float(max(1, len(self._get_transformer_layers() or [1])))
             mflops = float(n_steps) * (6.0 * self.n_params * top_k_frac * n_full) / 1e6
@@ -833,18 +870,17 @@ class HFOpenSubstrate(WorldNormSubstrate):
                     + (p_p * (log_p_dist - log_q_dist)).sum(dim=-1).mean()
                 )
                 loss = -0.20 * w_adv * tok_lp_q + max(0.25, float(ad.kl_gamma)) * kl_sym
-                loss.backward()
-                nn.utils.clip_grad_norm_(ad.parameters(), 0.4)
-                ad.optimizer.step()
+                stepped = self._safe_adapter_step(ad, loss, 0.4)
 
-            ad.consolidate_ema(dt_peer_sec)
-            kl_pg = float(max(0.0, kl_sym.item()))
-            ad.kl_last = kl_pg
-            ad.updates += 1
+            kl_pg = float(max(0.0, kl_sym.item())) if stepped else ad.kl_last
+            if stepped:
+                ad.consolidate_ema(dt_peer_sec)
+                ad.kl_last = kl_pg
+                ad.updates += 1
             top_k_frac = float(max(1, self.lora_top_k_layers)) / float(max(1, len(self._get_transformer_layers() or [1])))
             mflops = (6.0 * self.n_params * top_k_frac * n_full) / 1e6
             update_cost = (3.0 * top_k_frac) * (0.00012 * float(n_full))
-            return {"loss": float(loss.item()), "kl": kl_pg, "mflops": mflops, "update_cost": update_cost}
+            return {"loss": float(loss.item()) if stepped else 0.0, "kl": kl_pg, "mflops": mflops, "update_cost": update_cost}
 
     @torch.no_grad()
     def encode_context(

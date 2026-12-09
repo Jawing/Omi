@@ -168,6 +168,7 @@ class HTTPSubstrate(WorldNormSubstrate):
         dt_omi_sec: float = 20.0,
         node_id: str = "default",
         retrieved_memories: list[str] | None = None,
+        sender: str = "You",
     ) -> TurnScore:
         ts = self._proxy_scorer.score_turn(
             text,
@@ -176,6 +177,7 @@ class HTTPSubstrate(WorldNormSubstrate):
             dt_omi_sec=dt_omi_sec,
             node_id=node_id,
             retrieved_memories=retrieved_memories,
+            sender=sender,
         )
         ts.cost.substrate = self.name
         return ts
@@ -189,9 +191,18 @@ class HTTPSubstrate(WorldNormSubstrate):
         dt_omi_sec: float = 20.0,
         node_id: str = "default",
         steps: int = 1,
+        ema_dt_sec: float | None = None,
+        sender: str = "You",
     ) -> dict[str, float]:
         return self._proxy_scorer.learn_read_step(
-            text, context, dt_peer_sec=dt_peer_sec, dt_omi_sec=dt_omi_sec, node_id=node_id, steps=steps
+            text,
+            context,
+            dt_peer_sec=dt_peer_sec,
+            dt_omi_sec=dt_omi_sec,
+            node_id=node_id,
+            steps=steps,
+            ema_dt_sec=ema_dt_sec,
+            sender=sender,
         )
 
     def encode_context(

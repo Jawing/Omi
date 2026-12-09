@@ -167,8 +167,9 @@ class MicroStatisticalSubstrate(WorldNormSubstrate):
         dt_omi_sec: float = 20.0,
         node_id: str = "default",
         retrieved_memories: list[str] | None = None,
+        sender: str = "You",
     ) -> TurnScore:
-        _ = (dt_peer_sec, dt_omi_sec)
+        _ = (dt_peer_sec, dt_omi_sec, sender)
         t0 = time.perf_counter()
         ad = self._get_adapter(node_id)
 
@@ -255,8 +256,10 @@ class MicroStatisticalSubstrate(WorldNormSubstrate):
         dt_omi_sec: float = 20.0,
         node_id: str = "default",
         steps: int = 1,
+        ema_dt_sec: float | None = None,
+        sender: str = "You",
     ) -> dict[str, float]:
-        _ = (dt_peer_sec, dt_omi_sec)
+        _ = (dt_peer_sec, dt_omi_sec, ema_dt_sec, sender)
         ad = self._get_adapter(node_id)
         # Anchor KL on the SAME full context (distribution (2))
         toks, tok_lps_same = empirical_world_token_lps(text, context)

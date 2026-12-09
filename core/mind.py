@@ -380,14 +380,23 @@ class OmiChatMind(nn.Module):
             if dt_sec is not None:
                 self.buffer[-1].dt_sec = max(0.05, float(dt_sec))
 
-    def credit_last_step(self, delta_reward: float, *, done: bool = False, dt_sec: float | None = None) -> None:
-        """Strictly causal credit: attribute newly realized arrival MI back to the preceding action a_{k-1}."""
+    def credit_last_step(
+        self,
+        delta_reward: float,
+        *,
+        done: bool = False,
+        dt_sec: float | None = None,
+        add_dt_sec: float | None = None,
+    ) -> None:
+        """Strictly causal credit: attribute newly realized arrival MI or accumulated silence cost back to a_{k-1}."""
         if self.buffer:
             self.buffer[-1].reward += float(delta_reward)
             if done:
                 self.buffer[-1].done = True
             if dt_sec is not None:
                 self.buffer[-1].dt_sec = max(0.05, float(dt_sec))
+            elif add_dt_sec is not None and float(add_dt_sec) > 0.0:
+                self.buffer[-1].dt_sec = max(0.05, float(self.buffer[-1].dt_sec) + float(add_dt_sec))
 
     def _eval_buffer(self, steps: list[_RolloutStep]) -> tuple[torch.Tensor, torch.Tensor]:
         logps: list[torch.Tensor] = []

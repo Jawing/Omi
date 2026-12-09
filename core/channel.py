@@ -290,6 +290,21 @@ class OmiChatRoom:
         last_t = self.peer_last_t.get(pid, 0.0)
         return max(0.0, self.now() - last_t)
 
+    def drop_peer(self, peer_id: str) -> None:
+        """Evict a disconnected peer edge from active silence tracking and pending speech credit."""
+        pid = str(peer_id or "").strip()
+        if not pid or pid == self.owner_name:
+            return
+        with self._lock:
+            self.peer_last_t.pop(pid, None)
+            self.peer_last_h_ctx.pop(pid, None)
+            self.peer_last_mode_oh.pop(pid, None)
+            self._pending_speech.pop(pid, None)
+            ps = self.spacetime.peer_states.get(pid)
+            if ps is not None:
+                ps.interval_forecast = None
+                ps.interval_credited_ratio = 0.0
+
     def _burn_fuel(self, breakdown: dict[str, float], now_t: float, *, merge_last: bool = False) -> tuple[float, bool]:
         """Exact 1:1 physical energy conservation: dE = -(idle + compute + update)."""
         raw: dict[str, float] = {
@@ -456,11 +471,17 @@ class OmiChatRoom:
         if len(self.telemetry) > 120:
             self.telemetry = self.telemetry[-120:]
 
-    def _run_consolidate(self, now_t: float) -> float:
+    def _run_consolidate(self, now_t: float, *, ema_dt_override: float | None = None) -> float:
         """Quiet idle consolidation inside hold_silence: replay an episode from D_i into Delta_psi."""
         rec = self.memory.sample_for_consolidation(self._sim_rng)
         if rec is None:
             return 0.0
+        prev_con_t = self._last_consolidate_t
+        idle_dt = (
+            float(ema_dt_override)
+            if ema_dt_override is not None
+            else max(1.0, min(300.0, float(now_t - prev_con_t)))
+        )
         self.consolidate_steps += 1
         self._last_consolidate_t = now_t
         sub = self.router.get()
@@ -471,6 +492,8 @@ class OmiChatRoom:
             dt_omi_sec=rec.dt_omi,
             node_id=self.node_id,
             steps=1,
+            ema_dt_sec=idle_dt,
+            sender=rec.sender,
         )
         self._sync_ctx_dim(sub.hidden_size)
         owner = self.owner_name
@@ -490,7 +513,7 @@ class OmiChatRoom:
             if not self.is_active or len(self.memory) == 0:
                 return self.snapshot()
             now_t = self.now()
-            c_upd = self._run_consolidate(now_t)
+            c_upd = self._run_consolidate(now_t, ema_dt_override=float(self.substrate_cfg.ema_tau_sec))
             if c_upd > 0.0:
                 self._burn_fuel({"update": c_upd}, now_t, merge_last=False)
                 self.cum_cost += c_upd
@@ -549,21 +572,35 @@ class OmiChatRoom:
         pub_sig_display: float,
         last_scalars: np.ndarray,
         retrieved_count: int = 0,
+        recorded_step: bool = True,
+        dt_step: float = 0.0,
     ) -> dict[str, Any]:
         """Unified step finalizer: exact energy burn + Semi-Markov differential PPO + telemetry."""
         total_c, newly_paused = self._burn_fuel(breakdown, now_t, merge_last=False)
         beta_now = float(self.physics.metabolic_beta)
 
-        self.mind.assign_last_reward(-beta_now * total_c, done=newly_paused)
+        if recorded_step:
+            self.mind.assign_last_reward(-beta_now * total_c, done=newly_paused)
+        else:
+            self.mind.credit_last_step(-beta_now * total_c, done=newly_paused, add_dt_sec=dt_step)
+
         n_completed = len(self.mind.buffer) if newly_paused else max(0, len(self.mind.buffer) - 1)
         has_pending_event = any(not s.is_silence_beat for s in self.mind.buffer[:-1])
-        silence_flush_cap = max(12, 4 * self.rl_cfg.online_update_every)
-        will_ppo = (
-            newly_paused
-            or (is_incoming and n_completed >= self.rl_cfg.online_update_every)
-            or ((not is_incoming) and (not has_pending_event) and n_completed >= self.rl_cfg.online_update_every)
-            or n_completed >= silence_flush_cap
+        elapsed_since_event = max(0.0, float(now_t - self.last_event_t))
+        past_reply_horizon = (
+            est.sq_survival < 0.10
+            and elapsed_since_event >= max(60.0, 2.0 * min(86400.0, float(est.expected_wait_sec)))
         )
+        if recorded_step:
+            will_ppo = (
+                newly_paused
+                or (is_incoming and n_completed >= self.rl_cfg.online_update_every)
+                or ((not is_incoming) and (not has_pending_event) and n_completed >= self.rl_cfg.online_update_every)
+                or (has_pending_event and (past_reply_horizon or n_completed >= 256))
+            )
+        else:
+            will_ppo = bool(newly_paused)
+
         if will_ppo and n_completed >= 2:
             ppo_epochs = 3
             self.mind.update_ppo(
@@ -689,7 +726,9 @@ class OmiChatRoom:
             dt_omi = max(0.5, now_t - self.last_omi_speak_t)
 
             recent_ctx = list(self.context[-self.physics.max_context_turns :])
-            retrieved_mems = self._retrieve_memories(clean_text, recent_ctx)
+            # Strictly prequential memory retrieval for scoring a_k (queries past recent_ctx ONLY, never clean_text!)
+            pre_query = " ".join(str(t.get("text", "")) for t in recent_ctx[-3:]).strip()
+            score_mems = self._retrieve_memories(pre_query, recent_ctx) if pre_query else []
 
             if is_portal_omi:
                 self.portal_turns += 1
@@ -720,7 +759,8 @@ class OmiChatRoom:
                 dt_peer_sec=dt_sec,
                 dt_omi_sec=dt_omi,
                 node_id=self.node_id,
-                retrieved_memories=retrieved_mems,
+                retrieved_memories=score_mems,
+                sender=clean_sender,
             )
             self._sync_ctx_dim(sub_eval.hidden_size)
             self.router.record_cost(ts.cost)
@@ -791,6 +831,7 @@ class OmiChatRoom:
                 dt_omi_sec=dt_omi,
                 node_id=self.node_id,
                 steps=1,
+                sender=clean_sender,
             )
             read_update_cost = float(read_learn.get("update_cost", 0.0004 * (float(read_learn.get("mflops", 0.0)) / 1000.0)))
 
@@ -846,13 +887,21 @@ class OmiChatRoom:
             reply_text: str | None = None
             omi_sub_name = "idle"
             omi_cost_obj = MetabolicCost(substrate="idle")
+            reply_mems: list[str] = []
 
             if action.mode == MODE_EXPRESS:
+                # Causal retrieval for generating Omi's reply AFTER a_k has arrived
+                reply_mems = self._retrieve_memories(clean_text, recent_ctx)
+                for m in score_mems:
+                    if len(reply_mems) >= int(self.physics.memory_top_k):
+                        break
+                    if m not in reply_mems:
+                        reply_mems.append(m)
                 ctx_before_reply = list(self.context[-self.physics.max_context_turns :])
                 omi_text, _h_reply, omi_meta, gen_cost = self._express_outward(
                     dt_peer_sec=dt_sec,
                     dt_omi_sec=dt_omi,
-                    retrieved_memories=retrieved_mems,
+                    retrieved_memories=reply_mems,
                 )
                 c_speak = float(gen_cost.c_scalar)
                 c_compute += c_speak
@@ -923,7 +972,7 @@ class OmiChatRoom:
                 pub_mu_display=owner_ps.pub_mu_t,
                 pub_sig_display=owner_ps.pub_sigma_t,
                 last_scalars=scalars,
-                retrieved_count=len(retrieved_mems),
+                retrieved_count=len(reply_mems) if action.mode == MODE_EXPRESS else len(score_mems),
             )
 
             self.logger.log(
@@ -972,6 +1021,7 @@ class OmiChatRoom:
         force_mode: int | None = None,
         allow_spontaneous_express: bool = True,
         allow_idle_consolidate: bool = True,
+        record_rl: bool | None = None,
     ) -> dict[str, Any]:
         """Autonomous continuous-time heartbeat using cached h_ctx (<0.5ms on passive rest)."""
         with self._lock:
@@ -1011,8 +1061,16 @@ class OmiChatRoom:
                 est.i_time = float(np.clip(total_sil_i_time, -2.5, 2.5))
                 est.i_rel = est.i_time
 
+            record_step = (
+                bool(record_rl)
+                if record_rl is not None
+                else (force_mode is None and allow_spontaneous_express)
+            )
             if self.mind.buffer:
-                self.mind.credit_last_step(est.i_rel, dt_sec=dt_beat)
+                if record_step:
+                    self.mind.credit_last_step(est.i_rel, dt_sec=dt_beat)
+                else:
+                    self.mind.credit_last_step(est.i_rel)
 
             c_basal = self.physics.basal_cost_per_sec * dt_beat
             base_rate = self.spacetime.peer_cadence_rate(owner)
@@ -1039,6 +1097,7 @@ class OmiChatRoom:
                 dt_elapsed_sec=dt_beat,
                 base_rate_hz=base_rate,
                 force_mode=effective_force_mode,
+                record_step=record_step,
             )
 
             c_compute = 0.0
@@ -1114,6 +1173,8 @@ class OmiChatRoom:
                 pub_sig_display=est.pub_sigma_tau,
                 last_scalars=scalars,
                 retrieved_count=len(ret_mems),
+                recorded_step=record_step,
+                dt_step=dt_beat,
             )
             return self.snapshot()
 
@@ -1158,6 +1219,7 @@ class OmiChatRoom:
                     force_mode=MODE_SILENCE,
                     allow_spontaneous_express=False,
                     allow_idle_consolidate=False,
+                    record_rl=False,
                 )
 
             sub_tier = self.router.get().tier
@@ -1175,7 +1237,8 @@ class OmiChatRoom:
 
                 elapsed_owner = max(0.0, self.now() - self.peer_last_t.get(self.owner_name, 0.0))
                 lam_exp = self._current_silence_hazard()
-                le = lam_exp if n_exp < express_cap else 0.0
+                on_policy = (n_exp < express_cap)
+                le = lam_exp if on_policy else 0.0
 
                 if le > 1e-9:
                     u = max(1e-12, float(self._sim_rng.random()))
@@ -1205,6 +1268,7 @@ class OmiChatRoom:
                         force_mode=MODE_EXPRESS,
                         allow_spontaneous_express=True,
                         allow_idle_consolidate=False,
+                        record_rl=True,
                     )
                 else:
                     self.tick_continuous(
@@ -1212,6 +1276,7 @@ class OmiChatRoom:
                         force_mode=MODE_SILENCE,
                         allow_spontaneous_express=False,
                         allow_idle_consolidate=True,
+                        record_rl=on_policy,
                     )
                 remaining -= dt_step
 
@@ -1222,6 +1287,7 @@ class OmiChatRoom:
                         force_mode=MODE_SILENCE,
                         allow_spontaneous_express=False,
                         allow_idle_consolidate=False,
+                        record_rl=False,
                     )
                 elif self.auto_paused:
                     self.time_offset_sec += remaining
@@ -1248,7 +1314,7 @@ class OmiChatRoom:
             for _ in range(n_run):
                 if not self.is_active:
                     break
-                c_u = self._run_consolidate(now_t)
+                c_u = self._run_consolidate(now_t, ema_dt_override=float(self.substrate_cfg.ema_tau_sec))
                 if c_u > 0.0:
                     burned, _ = self._burn_fuel({"update": c_u}, now_t, merge_last=(total_upd > 0.0))
                     total_upd += burned
@@ -1507,13 +1573,15 @@ class OmiChatRoom:
             owner = self.owner_name
             elapsed_owner = self.peer_silence_elapsed(owner)
             owner_ps = self.spacetime._get_peer(owner)
-            curve = self.spacetime.survival_curve(self.cached_h_ctx, self.mind.last_mode_onehot, peer_id=owner)
+            owner_h = self.peer_last_h_ctx.get(owner, self.cached_h_ctx)
+            owner_m = self.peer_last_mode_oh.get(owner, self.mind.last_mode_onehot)
+            curve = self.spacetime.survival_curve(owner_h, owner_m, peer_id=owner)
             if owner_ps.interval_forecast is not None:
                 pis_q, mus_q, sigs_q, mu_p, sig_p = owner_ps.interval_forecast
             else:
                 with torch.no_grad():
                     pis_t, mus_t, sigs_t = self.spacetime.predict_mixture(
-                        self.cached_h_ctx, self.mind.last_mode_onehot, peer_id=owner
+                        owner_h, owner_m, peer_id=owner
                     )
                     pis_q = tuple(float(x) for x in pis_t.tolist())
                     mus_q = tuple(float(x) for x in mus_t.tolist())
