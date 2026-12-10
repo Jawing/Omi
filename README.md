@@ -62,8 +62,8 @@ pytest -v
 python3 eval/e2e_qa.py --spawn-micro
 ```
 
-### Docs, Presentation & Google Colab (GPU)
+### Docs & Colab
 
-- **Interactive Architecture Presentation:** [`docs/architecture_presentation.html`](docs/architecture_presentation.html) — standalone offline-ready progressive-disclosure presentation with clickable term Reference Drawer, native MathML derivations, 2-path runtime walkthrough, interactive SVG map, live survival & Pareto $\beta$ visualizers, honesty audit, and progressive Phases `0–4` roadmap (clone or download and open directly in any browser).
-- **Research Roadmap & Testing Playbook:** [`docs/colab_research_playbook.md`](docs/colab_research_playbook.md) — unified 1-on-1-first roadmap (`Phases 0–4`: `User ↔ Omi` grounding before peers/groups), engineering hypotheses (`H1–H21`), fundamental thesis & adversarial blind-spot hypotheses (`F1–F7`), complete hardcoding & constraints governance (keep vs. conditional readaptation), fixed regressions (`B1–B8`), open warnings (`W1–W8`), and live Colab GPU 1-on-1 Checks `1–8` (+ optional Check `9` peer preview).
-- **Google Colab GPU Launcher:** Open [`notebooks/omi_colab.ipynb`](notebooks/omi_colab.ipynb) directly in [Google Colab](https://colab.research.google.com/github/Jawing/Omi/blob/main/notebooks/omi_colab.ipynb) (**Runtime → Change runtime type → L4 / A100 / T4 GPU**) to run `Qwen/Qwen2.5-1.5B-Instruct`, `3B-Instruct`, or `7B-Instruct` live with optional Google Drive checkpoint persistence.
+- **Architecture Presentation:** [`docs/architecture_presentation.html`](docs/architecture_presentation.html) — interactive architecture, math, and physics walkthrough (open directly in any browser).
+- **Research Roadmap & Playbook:** [`docs/colab_research_playbook.md`](docs/colab_research_playbook.md) — progressive research phases, hypotheses, and live GPU testing protocol.
+- **Google Colab GPU Launcher:** [`notebooks/omi_colab.ipynb`](notebooks/omi_colab.ipynb) ([Open in Colab](https://colab.research.google.com/github/Jawing/Omi/blob/main/notebooks/omi_colab.ipynb)) — run open-weight models on GPU with optional Google Drive checkpoint persistence.

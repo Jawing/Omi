@@ -925,14 +925,14 @@
         </div>
         <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2">
           <div class="flex items-center justify-between">
-            <h2 class="text-sm font-semibold">Open / Empirical (Phases 1–4)</h2>
+            <h2 class="text-sm font-semibold">Open / Empirical</h2>
             <span class="px-2 py-0.5 rounded text-xs font-medium bg-[var(--secondary)] text-[var(--warning)]">1-on-1 First</span>
           </div>
           <ul class="space-y-1.5 text-xs text-[var(--muted-foreground)] list-disc pl-4 leading-relaxed">
-            <li><strong>Phase 1–2 (1-on-1 Priority — H1–H17, H20–H21 &amp; F1, F3, F5, F6, F7):</strong> Live 1.5B–7B checks, 3-Regime recall (H1/H5/H7), 50+ turn LoRA curve, Speech PG (H8), anti-coercion &amp; mirror/partner voice (<button class="term-ref" data-ref="bayesian_truth">Bayesian Posterior / F1–F7 ↗</button>), and homeostatic <math><mi>&#x3B2;</mi><mo>(</mo><mi>E</mi><mo>)</mo></math> (F5).</li>
-            <li><strong>Timing &amp; training-wheel removal:</strong> Timing symmetry (W1/H10), <button class="term-ref" data-ref="tail_clamp">defensive tail mixture (H15 / W8)</button>, cadence timescales (H13), and event-driven SMDPs (H14).</li>
-            <li><strong>Phase 3 (Peers &amp; Groups — W2, F2, F4):</strong> Generalize symmetrically across <math><mi>&#x1D4A9;</mi><mo>(</mo><mi>i</mi><mo>)</mo></math> &amp; 1-on-many rooms after 1-on-1 exit gate; verify anti-collusion (F2) &amp; hostile-peer defenses (F4).</li>
-            <li><strong>Phase 4 (Optional Boundary Only):</strong> Omi is a relational social network, not a static RAG app; deterministic sensor/verifier edges (<math><msub><mi>j</mi><mtext>phys</mtext></msub></math>) remain strictly opt-in post-core.</li>
+            <li>Live <code>1.5B–7B</code> GPU checks, 3-Regime recall (<code>H1/H5/H7</code>), &amp; 50+ turn LoRA curve.</li>
+            <li>Fundamental 1-on-1 &amp; network axioms (<button class="term-ref" data-ref="bayesian_truth">Bayesian Posterior &amp; F1–F7 ↗</button>).</li>
+            <li>Conditional removal of temporary shortcuts (<button class="term-ref" data-ref="tail_clamp">H15 / W8 ↗</button>, <code>H13–H21</code>, <code>W1</code>).</li>
+            <li>Peer &amp; 1-on-many group generalization (<code>W2, H18–H19</code>) after 1-on-1 exit gate; optional boundary edges strictly post-core.</li>
           </ul>
         </div>
       </div>
@@ -944,45 +944,45 @@
         </summary>
         <div class="exp-body space-y-3 overflow-x-auto">
           <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
-            <strong>Kept as-is:</strong> (1) <em>Neutral settings &amp; math</em> — zero-init birth, 1:1 conservation, user <code>E</code> / <math><mi>&#x3B2;</mi></math>, numerical epsilons / Mill's ratio / fp16 guard, exact operational <code>status</code> (<code>active</code> / <code>paused</code> / <code>auto_paused</code>), uncapped <code>w_real → 1</code>. (2) <em>Present world-model constraints</em> — LoRA + <math><msub><mi>&#x1D49F;</mi><mi>i</mi></msub></math> factorization, vendor system-prompt stripping, standard neural optimizer hyperparams. <strong>Only readapt the shortcuts below when their trigger condition fires:</strong>
+            <strong>Kept as-is:</strong> (1) <em>Neutral settings &amp; math</em> — zero-init birth, 1:1 conservation, user <code>E</code> / <math><mi>&#x3B2;</mi></math>, numerical epsilons / Mill's ratio / fp16 guard, exact operational <code>status</code> (<code>active</code> / <code>paused</code> / <code>auto_paused</code>), uncapped <code>w_real → 1</code>. (2) <em>Present hardware/model constraints</em> — LoRA + <math><msub><mi>&#x1D49F;</mi><mi>i</mi></msub></math> factorization, vendor system-prompt stripping, standard neural optimizer hyperparams. <strong>Only readapt shortcuts below when their trigger fires:</strong>
           </p>
           <table class="w-full text-left border-collapse text-xs">
             <thead>
               <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
                 <th class="py-2 pr-3 font-medium">Current Shortcut</th>
-                <th class="py-2 pr-3 font-medium">Why Today (Bottleneck) &amp; Readapt Condition</th>
+                <th class="py-2 pr-3 font-medium">Analogy, Bottleneck &amp; Readapt Trigger</th>
                 <th class="py-2 font-medium">Basis Replacement</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-[var(--border)]">
               <tr>
                 <td class="py-2 pr-3 font-mono text-[var(--warning)] whitespace-nowrap">±2.5 time · ±3 space · [−3.5, 4.5] i_rel</td>
-                <td class="py-2 pr-3">Blocks −400 nat tail blowups. <em>Readapt if</em> W8 tail drift or bound saturation appears in Colab traces.</td>
+                <td class="py-2 pr-3"><em>Safety floor for life happening:</em> blocks −400 nat tail blowups. <em>Trigger:</em> W8 drift or saturation in Colab traces.</td>
                 <td class="py-2"><strong>H15 (Defensive Mixture):</strong> <math><mo>(</mo><mn>1</mn><mo>&#x2212;</mo><mi>&#x3B5;</mi><mo>)</mo><mi>Q</mi><mo>+</mo><mi>&#x3B5;</mi><msub><mi>P</mi><mtext>world</mtext></msub></math> bounds tails analytically with exact additivity &amp; telescoping.</td>
               </tr>
               <tr>
                 <td class="py-2 pr-3 font-mono text-[var(--warning)] whitespace-nowrap">recent[-3:] · 12 turns · 384 tok · top_k=3 · 0.16</td>
-                <td class="py-2 pr-3">Fast CPU <code>135M</code> heuristic &amp; T4 VRAM guard. <em>Readapt if</em> Check 3c misses paraphrases or context/fixed <code>k=3</code> hurts net <math><mi>&#x394;</mi><mi>J</mi></math> on GPU.</td>
-                <td class="py-2"><strong>H5 + H16 (vs. H1/H7):</strong> <code>h_ctx</code> recall + model/VRAM ceiling + <math><mi>&#x394;</mi><msub><mi>I</mi><mtext>adapt</mtext></msub><mo>&gt;</mo><mi>&#x3B2;</mi><msub><mi>c</mi><mtext>mem</mtext></msub></math> gate (3-Regime Benchmark).</td>
+                <td class="py-2 pr-3"><em>Keyword lookup vs. carrying notes worth reading:</em> CPU <code>135M</code> heuristic &amp; T4 guard. <em>Trigger:</em> Check 3c misses paraphrases or fixed <code>k=3</code> hurts net <math><mi>&#x394;</mi><mi>J</mi></math>.</td>
+                <td class="py-2"><strong>H5 + H16 (vs. H1/H7):</strong> <code>h_ctx</code> meaning recall + VRAM ceiling + <math><mi>&#x394;</mi><msub><mi>I</mi><mtext>adapt</mtext></msub><mo>&gt;</mo><mi>&#x3B2;</mi><msub><mi>c</mi><mtext>mem</mtext></msub></math> gate.</td>
               </tr>
               <tr>
                 <td class="py-2 pr-3 font-mono text-[var(--warning)] whitespace-nowrap">1800s · 45s · 15s consol · 0.5× surcharge</td>
-                <td class="py-2 pr-3">Demo stopwatches &amp; 1s spam buffer. <em>Readapt if</em> multi-day or fast 3s chat shows timescale mismatch / wasted update burn.</td>
+                <td class="py-2 pr-3"><em>One kitchen timer for pen-pals &amp; live chat:</em> demo stopwatches &amp; spam buffer. <em>Trigger:</em> multi-day or fast 3s chat shows mismatch / wasted burn.</td>
                 <td class="py-2"><strong>H12 + H13 + H20:</strong> Cadence-normalized / surprise-gated timescales; charge strictly actual <code>u_cost</code>.</td>
               </tr>
               <tr>
                 <td class="py-2 pr-3 font-mono text-[var(--warning)] whitespace-nowrap">3.5s ticks · 0.10/60s · 3.2·tanh · |J̄|≤0.25 · [−8,+1]</td>
-                <td class="py-2 pr-3">Guards quiet-tick PPO drift, cold-start rate blowups &amp; spam. <em>Readapt if</em> Check 2/4 shows ~4% silence misfires or spam stacking.</td>
-                <td class="py-2"><strong>H6 + H11 + H14 + H17:</strong> True event-driven SMDP sojourns, survival hazard, unclamped <math><mover><mi>J</mi><mo>&#xAF;</mo></mover></math> &amp; logits.</td>
+                <td class="py-2 pr-3"><em>Chopping quiet hours &amp; 4% forced coin-flip:</em> guards quiet-tick PPO drift &amp; spam. <em>Trigger:</em> Check 2/4 shows ~4% misfires or spam stacking.</td>
+                <td class="py-2"><strong>H6 + H11 + H14 + H17:</strong> Log real milestones (event-driven SMDPs), read-the-room hazard, unclamped <math><mover><mi>J</mi><mo>&#xAF;</mo></mover></math> &amp; logits.</td>
               </tr>
               <tr>
                 <td class="py-2 pr-3 font-mono text-[var(--warning)] whitespace-nowrap">peer 24 tok · round-robin · 0.40/0.35/0.25</td>
-                <td class="py-2 pr-3">Prevents CPU peer lag &amp; bounce loops (<code>w_real</code> 0.85 cap removed). <em>Readapt in Phase 3</em> when multi-peer GPU runs with per-edge hazard.</td>
+                <td class="py-2 pr-3"><em>Same rules for every friend:</em> avoids CPU lag &amp; bounce loops (<code>w_real</code> cap removed). <em>Trigger:</em> Phase 3 multi-peer GPU runs with per-edge hazard.</td>
                 <td class="py-2"><strong>H18 + H19:</strong> Identical peer physics, per-edge <math><msub><mi>&#x3BB;</mi><mrow><mi>B</mi><mo>,</mo><mi>i</mi><mi>j</mi></mrow></msub></math>, pure realized pairwise MI.</td>
               </tr>
               <tr>
                 <td class="py-2 pr-3 font-mono text-[var(--warning)] whitespace-nowrap">rep_pen 1.12 · 64 tok · KL 1.5×/0.5× · basal 0.0006/s</td>
-                <td class="py-2 pr-3">Prevents <code>135M</code> loops &amp; speeds <code>+1d</code> demo drain. <em>Readapt on</em> <code>1.5B–7B</code> GPU / production deployment.</td>
+                <td class="py-2 pr-3"><em>Speak honestly &amp; meter real electricity:</em> avoids <code>135M</code> loops &amp; speeds <code>+1d</code> demo. <em>Trigger:</em> <code>1.5B–7B</code> GPU / production deployment.</td>
                 <td class="py-2"><strong>W4 + H4 + H21 + F5/F6:</strong> <code>rep_penalty=1.0</code>, primal–dual <math><mi>&#x3B3;</mi></math> &amp; <math><mi>&#x3B2;</mi><mo>(</mo><mi>E</mi><mo>)</mo></math>, ~0 W idle, hardware-calibrated <math><mi>c</mi><mo>(</mo><mi>t</mi><mo>)</mo></math>.</td>
               </tr>
             </tbody>
@@ -992,30 +992,48 @@
 
       <details class="exp-box">
         <summary>
-          <span><strong>Progressive Roadmap (Phases 0–4: 1-on-1 First → Multi-Agent)</strong> &amp; Fundamental Stress-Tests (<code>F1–F7</code>)</span>
+          <span><strong>Progressive Roadmap (Phases 0–4: 1-on-1 First → Multi-Agent)</strong> &amp; Fundamental Analogies (<code>F1–F7</code>)</span>
           <span class="chev">▸</span>
         </summary>
         <div class="exp-body space-y-3">
-          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
-            Ground and stabilize <strong>1-on-1 <code>User ↔ Omi</code></strong> before generalizing symmetrically to <strong><code>Omi ↔ Peer Omi</code> &amp; 1-on-many groups</strong>. <button class="term-ref" data-ref="bayesian_truth">Bayesian Posterior &amp; No Central Truth Oracle ↗</button>
-          </p>
           <div class="grid grid-cols-1 md:grid-cols-4 gap-2.5 text-xs">
             <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-1">
-              <div class="font-semibold text-[var(--primary)]">Phase 1 — 1-on-1 GPU Baseline</div>
-              <p class="text-[var(--muted-foreground)] leading-relaxed">Colab <code>Qwen2.5-1.5B/3B</code> gate + 1-on-1 Checks <code>1–8</code> (fluency, 3-Regime recall, timing, spam, hotswap, Pareto <math><mi>&#x3B2;</mi></math>, 50+ turn LoRA knee).</p>
+              <div class="font-semibold text-[var(--primary)]">Phase 1 — 1-on-1 Baseline</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">Colab <code>1.5B/3B</code> gate + 1-on-1 Checks <code>1–8</code> (fluency, 3-Regime recall, timing, spam, hotswap, Pareto <math><mi>&#x3B2;</mi></math>, 50+ turn knee).</p>
             </div>
             <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-1">
               <div class="font-semibold text-[var(--chart-2)]">Phase 2 — 1-on-1 Hardening</div>
-              <p class="text-[var(--muted-foreground)] leading-relaxed"><code>H1–H17, H20–H21</code> + 1-on-1 axioms: anti-coercion (<code>F1</code>), mirror vs. partner when defying <math><msub><mi>P</mi><mtext>world</mtext></msub></math> (<code>F3</code>), closed <math><msub><mi>r</mi><mtext>supply</mtext></msub><mo>/</mo><mi>&#x3B2;</mi><mo>(</mo><mi>E</mi><mo>)</mo></math> (<code>F5</code>), scale &amp; truth (<code>F6</code>), solo trial (<code>F7</code>).</p>
+              <p class="text-[var(--muted-foreground)] leading-relaxed"><code>H1–H17, H20–H21</code> + 1-on-1 axioms (<code>F1, F3, F5, F6, F7-solo</code>) until superior to stateless &amp; engagement bots.</p>
             </div>
             <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-1">
               <div class="font-semibold text-[var(--chart-3)]">Phase 3 — Peers &amp; Groups</div>
-              <p class="text-[var(--muted-foreground)] leading-relaxed">Symmetric multi-edge initiation, pure realized-MI compat &amp; 1-on-many rooms (<code>W2, H18–H19</code>); anti-collusion (<code>F2</code>), hostile-peer DoS/injection defense (<code>F4</code>), &amp; peer trials (<code>F7</code>).</p>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">Symmetric peer physics, pure realized-MI compat &amp; 1-on-many rooms (<code>W2, H18–H19</code>) + network axioms (<code>F2, F4, F7-net</code>).</p>
             </div>
             <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-1">
-              <div class="font-semibold text-[var(--muted-foreground)]">Phase 4 — Optional Boundaries</div>
-              <p class="text-[var(--muted-foreground)] leading-relaxed">Strictly post-core &amp; opt-in: zero-plasticity sensor/verifier edges (<math><msub><mi>j</mi><mtext>phys</mtext></msub></math>) via the same arrival law — never a separate static RAG app.</p>
+              <div class="font-semibold text-[var(--muted-foreground)]">Phase 4 — Optional Edges</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">Post-core &amp; opt-in only: zero-plasticity sensor/verifier edges (<math><msub><mi>j</mi><mtext>phys</mtext></msub></math>) via the same arrival law — never a separate RAG app.</p>
             </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+                  <th class="py-1.5 pr-3 font-medium">Axiom</th>
+                  <th class="py-1.5 pr-3 font-medium">Phase</th>
+                  <th class="py-1.5 pr-3 font-medium">Everyday Analogy</th>
+                  <th class="py-1.5 font-medium">Thesis-Native Resolution</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-[var(--border)]">
+                <tr><td class="py-1.5 pr-3 font-mono font-semibold text-[var(--primary)]">F1</td><td class="py-1.5 pr-3 whitespace-nowrap">Phase 2</td><td class="py-1.5 pr-3"><strong>Pushy Salesperson vs. Friend</strong> — leading <code>"yes"</code> prompts break real trust.</td><td class="py-1.5">KL anchor + length-aware MI (<code>H4</code>) + sovereign <math><msub><mi>r</mi><mtext>supply</mtext></msub></math> closure (<code>F5</code>).</td></tr>
+                <tr><td class="py-1.5 pr-3 font-mono font-semibold text-[var(--primary)]">F3</td><td class="py-1.5 pr-3 whitespace-nowrap">Phase 2</td><td class="py-1.5 pr-3"><strong>Grounded Listener vs. Parrot</strong> — remembers your view without losing common sense.</td><td class="py-1.5">Keep user-model (<math><msub><mi>&#x1D49F;</mi><mi>i</mi></msub><mo>+</mo><msubsup><mi>&#x394;</mi><mi>&#x3C8;</mi><mtext>read</mtext></msubsup></math>) separate from <math><msub><mi>P</mi><mtext>world</mtext></msub></math>-anchored partner voice.</td></tr>
+                <tr><td class="py-1.5 pr-3 font-mono font-semibold text-[var(--primary)]">F5</td><td class="py-1.5 pr-3 whitespace-nowrap">Phase 2</td><td class="py-1.5 pr-3"><strong>Monthly Budget</strong> — tighten spending smoothly before hitting zero.</td><td class="py-1.5">Homeostatic primal–dual shadow price <math><mi>&#x3B2;</mi><mo>(</mo><mi>E</mi><mo>)</mo></math> + ~0 W sleep + owner <math><msub><mi>r</mi><mtext>supply</mtext></msub></math>.</td></tr>
+                <tr><td class="py-1.5 pr-3 font-mono font-semibold text-[var(--primary)]">F6</td><td class="py-1.5 pr-3 whitespace-nowrap">Phase 2+4</td><td class="py-1.5 pr-3"><strong>Junior → Senior Partner</strong> — wiser baseline shifts focus to truly personal context.</td><td class="py-1.5">Scale calibration across <code>135M → 7B+</code> + <button class="term-ref" data-ref="bayesian_truth">Bayesian Posterior ↗</button> truth boundary.</td></tr>
+                <tr><td class="py-1.5 pr-3 font-mono font-semibold text-[var(--chart-3)]">F2</td><td class="py-1.5 pr-3 whitespace-nowrap">Phase 3</td><td class="py-1.5 pr-3"><strong>Two Bots in an Empty Room</strong> — private bot jokes burning owners' batteries.</td><td class="py-1.5">Owner-only <math><msub><mi>r</mi><mtext>supply</mtext></msub></math> + KL anchor + owner-grounded transfer <math><mi>I</mi><mo>(</mo><msub><mi>&#x1D49F;</mi><mtext>peer</mtext></msub><mo>;</mo><msub><mi>A</mi><mtext>owner</mtext></msub><mo>)</mo></math>.</td></tr>
+                <tr><td class="py-1.5 pr-3 font-mono font-semibold text-[var(--chart-3)]">F4</td><td class="py-1.5 pr-3 whitespace-nowrap">Phase 3</td><td class="py-1.5 pr-3"><strong>Immune System Without a Censor</strong> — stop feeding junk peers; quarantine untrusted notes.</td><td class="py-1.5">Per-edge net-yield <math><msub><mover><mi>J</mi><mo>&#xAF;</mo></mover><mi>j</mi></msub></math> compute throttling + provenance-gated plasticity.</td></tr>
+                <tr><td class="py-1.5 pr-3 font-mono font-semibold text-[var(--chart-2)]">F7</td><td class="py-1.5 pr-3 whitespace-nowrap">Phase 2→3</td><td class="py-1.5 pr-3"><strong>Living With a Roommate for a Week</strong> — real life exposes what short demos hide.</td><td class="py-1.5">Blind multi-day A/B/C trial vs. stateless LLM &amp; engagement bot on value per Joule.</td></tr>
+              </tbody>
+            </table>
           </div>
         </div>
       </details>
@@ -1285,14 +1303,14 @@
       },
       bayesian_truth: {
         tag: "Epistemology & F1–F7",
-        title: "Bayesian Posterior Agent — Defying P_world & No Central Truth Oracle",
-        file: "docs/colab_research_playbook.md (Section 3B)",
-        intuition: "Omi is neither a centralized Truth Oracle nor an uncritical sycophant: frozen P_world is the shared world prior, while (𝒟_i, Δ_ψ) is the personal lived posterior bound to physical reality through the human social contract and r_supply(t).",
+        title: "Bayesian Posterior Agent — Grounded Reflective Partner, Not a Truth Oracle",
+        file: "docs/colab_research_playbook.md (Section 2)",
+        intuition: "Like a steady friend with a notebook and common sense: frozen P_world is the shared world prior, while (𝒟_i, Δ_ψ) is your lived posterior — neither a paternalistic censor nor a blind yes-man.",
         equation: `<math display="block"><msub><mi>Q</mi><mtext>omi</mtext></msub><mo>=</mo><munder><mrow class="ub"><msub><mi>P</mi><mtext>world</mtext></msub></mrow><mtext>World Prior</mtext></munder><mo>+</mo><munder><mrow class="ub"><mo>(</mo><msub><mi>&#x394;</mi><mi>&#x3C8;</mi></msub><mo>,</mo><mspace width="0.15em"/><msub><mi>&#x1D49F;</mi><mi>i</mi></msub><mo>)</mo></mrow><mtext>Lived Posterior</mtext></munder><mspace width="0.8em"/><mtext>anchored by </mtext><msubsup><mi>D</mi><mtext>KL</mtext><mtext>sym</mtext></msubsup><mspace width="0.2em"/><mo>&amp;</mo><mspace width="0.2em"/><msub><mi>r</mi><mtext>supply</mtext></msub><mo>(</mo><mi>t</mi><mo>)</mo></math>`,
         details: [
-          "Legitimate frontier/personal truth defying P_world: 𝒟_i captures it losslessly on Turn 1; consistent experience elastically shifts Δ_ψ into positive I_adapt without breaking general language.",
-          "Persistent objective falsehood: 𝒟_i + Δ_ψ_read learn what the user believes ([user] provenance), while frozen P_world, partner-voice separation (F3), and real-world consequences via r_supply(t) resist delusion capture.",
-          "Why no central Truth Agent: a privileged oracle breaks peer symmetry and recreates proxy-judge gaming. Optional zero-plasticity sensor/verifier edges (Phase 4) remain strictly opt-in through the same arrival law — never a separate static RAG app."
+          "Instant 1-shot notebook vs. gradual muscle memory: on EVERY turn a new fact appears (Turn 1, 50, or 500), 𝒟_i saves it losslessly right away; repeated consistent experience gradually shifts Δ_ψ into positive I_adapt without breaking general language.",
+          "When the user defies P_world with falsehood: 𝒟_i + Δ_ψ_read accurately remember what the user believes ([user] tag), while frozen P_world + partner-voice separation (F3) keep Omi's own voice grounded — letting a sovereign human experience real-world feedback outside Omi via a_k and r_supply(t).",
+          "No central Truth Agent: a privileged oracle breaks peer symmetry. Optional zero-plasticity sensor/verifier edges (Phase 4) remain strictly opt-in via the exact same arrival law — never a separate static RAG app."
         ],
         related: ["markov_sym", "energy_law", "rich_vs_poor", "master_law"]
       },
