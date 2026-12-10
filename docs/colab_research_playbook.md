@@ -24,7 +24,8 @@
 ### Phase C — Longer-Term Architectural Unifications (Data-Driven After Colab Results)
 - [ ] **Consolidate 3× duplicated turn storage** (`messages`, `context`, `memory` in [`core/channel.py`](../core/channel.py#L1365-L1367)): derive recent `context` and UI `messages` views from one canonical episodic store.
 - [ ] **Share one `h_ctx` encoder trunk** across [`ContinuousTimeModel`](../core/spacetime.py#L221-L225) and [`OmiChatMind`](../core/mind.py#L137-L141) as one unified Marked Temporal Point Process (peer arrival intensity $\lambda_A(t)$ + agent initiation intensity $\lambda_B(t \mid S_Q(t))$).
-- [ ] **Evaluate H1–H14** below via controlled ablations based on what Colab observations actually expose before adopting any change into `main`.
+- [ ] **Production Energy Fairness**: move from demo-fast `basal_cost_per_sec = 0.0006` (~2.8h tank) to event-driven ~`0 W` idle sleep + homeostatic primal–dual $\beta(E)$ so modest-budget users never starve overnight.
+- [ ] **Evaluate H1–H15** below via controlled ablations (including the 3-Regime Memory Benchmark for H1/H5/H7 and 50+ turn LoRA adaptation curve) before adopting any change into `main`.
 
 ---
 
@@ -37,7 +38,7 @@
 | **3. Owner-only silence heartbeat** ([`core/channel.py:L991`](../core/channel.py#L991-L1016)) | **Partially fixed:** survival runs per edge with isolated `h_ctx`/`mode_oh`, **but** disconnected peers stay in `peer_last_t` (fixed in B3) and initiation still targets `owner` only. | Cleanly scope active edges to connected neighbors $\mathcal{N}(i)$ and unify edge-level policy + survival. |
 | **4. Per-token mean vs. sum in $I_{\text{space}}$** ([`substrates/hf_open.py:L635`](../substrates/hf_open.py#L635-L671)) | Keep per-token mean for Colab baseline; observe behavior on short (`"yes"`) vs. rich (`30+` token) replies. | Test sublinear length scaling (e.g. $\text{mean} \cdot \sqrt{L}$ or $\log(1+L)$) vs. pure sum + scaled $\beta$ via ablation (H4). |
 | **5. Single-model token cost vs. multi-model routing** ([`substrates/hf_open.py:L552`](../substrates/hf_open.py#L552-L565)) | **Resolved by principle:** Omi uses ONE unified active base model $P_{\text{world}}$ (hotswapped on upgrades, not auto-routed per turn), so token-standardized energy is consistent across `135M → 8B+`. | Simplify `SubstrateRouter` into a pure hotswap registry; only re-introduce relative FLOP weighting if heterogeneous per-turn routing is ever intentionally requested. |
-| **6. Lexical-only TF-IDF retrieval & memory prompt formatting** ([`core/memory.py:L150`](../core/memory.py#L150-L210), [`substrates/hf_open.py:L499`](../substrates/hf_open.py#L499-L511)) | Test paraphrase recall (`Check 3c`) and verify whether prepending `[user]` memories into the first user turn confuses `Qwen2.5` (H5, H12). | Keep Layer 1 text lossless & model-agnostic; add disposable Layer 2 vector index using cached `h_ctx` (H5) and test strict prequential scoring query (B4). |
+| **6. Lexical-only TF-IDF (`recent_ctx[-3:]`) & memory prompt formatting** ([`core/channel.py:L730`](../core/channel.py#L730), [`core/memory.py:L150`](../core/memory.py#L150-L210)) | Hardcoded `recent_ctx[-3:]` + TF-IDF misses paraphrases (`Check 3c`) and cold topic switches (`Check 3d`). | Unify memory under net $\Delta J = \Delta I_{\text{space}} - \beta c$: replace `recent_ctx[-3:]` with continuous `h_ctx` (H5), and ablate H1 vs. H5 vs. H7 on one 3-regime benchmark to keep zero redundant layers. |
 | **7. 3× turn storage & duplicated `h_ctx` encoders** ([`core/channel.py`](../core/channel.py#L1365-L1367)) | Stale docstrings, dead aliases, and dead UI CSS cleaned; storage kept stable for Colab baseline. | Unify turn storage into one append-only log + sliding view, and unify `spacetime`/`mind` under one shared `ctx_proj`. |
 
 ---
@@ -46,13 +47,13 @@
 
 | ID | Hypothesis / Empirical Check | What We Change in Ablation | Pass / Adopt Criterion |
 |---|---|---|---|
-| **H1** | **Dual-Anchor Self-Distillation** (*Google Sleep Framework*, Oct 2026): Anchoring $\Delta_\psi^{\text{fast}}$ to both $P_{\text{world}}$ and $\Delta_\psi^{\text{slow}}$ (`KL(Q_fast ‖ P_world) + KL(Q_fast ‖ Q_slow)`) prevents long-horizon forgetting of earlier personal topics when learning new ones. | Add `0.5 * KL(Q_fast ‖ Q_slow)` term in `learn_read_step`. | Sequential multi-topic benchmark (Topic A → Topic B → Topic C): Topic A retention improves without hurting Topic C plasticity or general English KL. |
+| **H1** | **Dual-Anchor Self-Distillation** (*Google Sleep Framework*, Oct 2026): Anchoring $\Delta_\psi^{\text{fast}}$ to both $P_{\text{world}}$ and $\Delta_\psi^{\text{slow}}$ (`KL(Q_fast ‖ P_world) + KL(Q_fast ‖ Q_slow)`) prevents long-horizon forgetting of earlier personal topics when learning new ones (always-on prequential prior at zero prompt cost). | Add `0.5 * KL(Q_fast ‖ Q_slow)` term in `learn_read_step`. | Sequential multi-topic & cold-switch benchmark: Topic A retention improves without hurting Topic C plasticity or general English KL. |
 | **H2** | **Outlier-Bounded Inner Loss** (*MIRAS-YAAD*, Dec 2025): Huber / smoothly capped per-token NLL in `learn_read_step` reduces sensitivity to typos/gibberish bursts and prevents gradient spikes in $\Delta_\psi^{\text{fast}}$. | Replace raw `F.nll_loss` with Huber/soft-capped token NLL (`c * tanh(nll / c)` or Huber at `4.0` nats). | Lower general-English KL under injected gibberish bursts while maintaining equal or higher `personal_i_space` on clean turns. |
 | **H3** | **Surprise-Gated Update Energy Savings** (*Titans*, Dec 2024–2025): Skipping or scaling down `learn_read_step` when prequential NLL is already low saves real `update` energy on routine turns with zero MI loss. | Gate `learn_read_step` LR smoothly by normalized prediction residual. | Lower cumulative `update` energy on repetitive/routine chats with equal `i_space` on novel facts. |
 | **H4** | **Length-Aware $I_{\text{space}}$ Scaling** (Exact Shannon MI vs. Per-Token Mean): Comparing `mean`, `mean * sqrt(L)`, and `sum` on real `1.5B–3B` replies. | Log and ablate all three scalings across short (`"yes"`) vs. rich (`30+` token) replies. | Substantive engaging replies outperform terse acknowledgments without swamping `I_time` (`pause_vs_ghosting` still passes cleanly). |
-| **H5** | **Hybrid Lexical + Lazy `h_ctx` Semantic Retrieval**: Blending TF-IDF with cosine similarity over already-computed `h_ctx` (rebuilt lazily on model swap) recovers paraphrases at zero extra forward passes. | Store non-persisted `h_ctx` vector cache alongside `MemoryRecord`; hybrid score `max(tfidf, cos_h)`. | Paraphrase recall (`Check 3c`) succeeds on real `Qwen2.5-1.5B` without hurting exact identifier (`BMP390`, CJK, code) recall or hotswap portability. |
+| **H5** | **Continuous `h_ctx` Semantic Retrieval (Eliminating Hardcoded `recent_ctx[-3:]`)**: Querying $\mathcal{D}_i$ with the LLM's already-computed continuous prior state `h_ctx` (rebuilt lazily on model swap) removes the arbitrary `-3` turn slice and recovers paraphrases at zero extra forward passes. | Store non-persisted `h_ctx` vector cache alongside `MemoryRecord`; query via prior `h_ctx` blended with lexical TF-IDF. | Beats hardcoded `recent_ctx[-3:]` on Same-Topic + Paraphrase (`Check 3c`) recall with strictly higher net $\Delta J = \Delta I_{\text{space}} - \beta c$ and zero hotswap regression. |
 | **H6** | **Survival-Conditioned Initiation Hazard (Marked TPP)**: Conditioning `init_head` cleanly on elapsed silence $t$ and peer survival $S_Q(t)$ eliminates back-to-back unreturned spontaneous spam during `+15m` without hardcoded caps. | Feed survival feature + separate `init_head`; remove `express_cap` dependence on `micro` vs `hf`. | Spontaneous initiation occurs cleanly once around expected cadence window, then naturally quiets if unreturned. |
-| **H7** | **Active Editable Notepad at `3B+`** (*Letta Sleep-time Compute* / *SCM* 2026): On `Qwen2.5-3B`, test whether $Q_{\text{omi}}$ can asynchronously summarize/prune noisy logs into concise active notes during idle time with positive $\Delta I_{\text{mem}} - \beta c$. | Prototype optional sleep-time note compaction on `3B` only after `Checks 1–8` pass cleanly. | Compacted active notes beat raw verbatim retrieval on `I_space - beta * c_ctx` over 30+ turns. |
+| **H7** | **Energy-Budgeted Active Working Notepad at `3B+`** (*Letta Sleep-time Compute* / *SCM* 2026): Test whether a small always-on compressed note set (maintained during idle time) beats `(H1 + H5)` on cold topic switches (`Check 3d`) *after paying its per-turn prompt-token cost $\beta c_{\text{ctx}}$*. | Prototype optional sleep-time note compaction on `3B` and compare directly against `(H1 + H5)` on the 3-Regime Memory Benchmark (Same-Topic / Paraphrase / Cold-Switch). | Strictly positive net $\Delta J = \Delta I_{\text{space}} - \beta c_{\text{ctx}}$ over `(H1 + H5)` on cold topic returns; otherwise do NOT add redundant prompt overhead. |
 | **H8** | **Token-Level Speech PG (`learn_speak_pg_step`) Necessity**: Does 1-sample REINFORCE on Omi's own generated tokens actually improve conversational engagement on `1.5B–3B`, or does high gradient variance degrade fluency / add noise? | Ablate `learn_speak_pg_step` **ON vs. OFF** over 20-turn live/simulated dialogues on `Qwen2.5-1.5B/3B`. | Measurable gain in `I_speech` & human text quality without increasing KL or repetition; otherwise disable/replace. |
 | **H9** | **Boundary `time_mlp` Embedding Necessity**: Does injecting `e_time(dt_peer, dt_omi)` into the top-K detach boundary measurably improve `I_space` across varying intervals (10s vs. 3 days), or is it dead weight? | Ablate `time_mlp` **ON vs. OFF** on short-cadence vs. post-pause dialogues. | Non-trivial `I_space` gain across silence-conditioned turns; otherwise simplify out of `OmiLoRAAdapter`. |
 | **H10** | **Timing Model Complexity & `P_world` Parity**: Does the 3-component neural mixture + `0.03 * raw_reg` + `5`-step replay outperform a simpler symmetric baseline on multimodal human cadences (chat burst + sleep) without ringing? | Compare 3-comp neural residual vs. 1-comp / lighter regularization and symmetric censored `P_world`. | Strictly positive `I_time` on multimodal/context-dependent pauses and `<= 0` on constant/random noise. |
@@ -92,7 +93,7 @@
 | Tier | Environment | Commands | Runtime | What It Verifies |
 |---|---|---|---|---|
 | **Tier 1 (Fast Prototyping Gate)** | Chat VM (CPU) | `OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 pytest -v` + `python3 eval/e2e_qa.py --spawn-micro` | **~45s total** (~35s pytest + ~10s Playwright) | All 27 deterministic math/basis invariants, B1–B8 regressions, and full browser UI/DOM/API smoke without slow CPU LLM decoding. |
-| **Tier 2 (Real-Weight & Text Gate)** | **Colab Pro GPU** (L4 / A100 / T4) | [`notebooks/omi_colab.ipynb`](../notebooks/omi_colab.ipynb) Cells 1–5 (`eval`, `ablate`, live UI Checks 1–8, optional `eval/e2e_qa.py --url`) | **~1–2 min** on L4/A100 | Real `1.5B–7B` open weights, CUDA `bf16`/`fp16` dynamics, actual human text fluency/recall, `1.5B → 3B` Drive hotswap, and H1–H12 ablations. |
+| **Tier 2 (Real-Weight & Text Gate)** | **Colab Pro GPU** (L4 / A100 / T4) | [`notebooks/omi_colab.ipynb`](../notebooks/omi_colab.ipynb) Cells 1–5 (`eval`, `ablate`, live UI Checks 1–8, optional `eval/e2e_qa.py --url`) | **~1–2 min** on L4/A100 | Real `1.5B–7B` open weights, CUDA `bf16`/`fp16` dynamics, actual human text fluency/recall, `1.5B → 3B` Drive hotswap, and H1–H15 ablations. |
 
 ### Step 0 — Launch & Automated Sanity on Colab Pro GPU
 1. Open [`notebooks/omi_colab.ipynb`](../notebooks/omi_colab.ipynb) in Google Colab Pro → **Runtime → Change runtime type → L4 / A100 / T4 GPU**.
@@ -141,10 +142,10 @@ Send these 3 natural turns (wait ~15–20s between turns):
 
 ---
 
-#### Check 3 — Long-Range `InformationBank` Recall, Multilingual & Paraphrase Probe (Tests H5!)
+#### Check 3 — Long-Range `InformationBank` Recall, Multilingual, Paraphrase & Cold Switch (Tests H1 / H5 / H7!)
 *Continuing from a session where you mentioned `Bosch BMP390 on the north mast` (or send that turn first), send 14 short unrelated filler messages (pushing the BMP390 turn completely outside `max_context_turns = 12`!).*
 
-Then send these **3 probe prompts**:
+Then send these **4 probe prompts**:
 - **3a (Exact long-range recall):** `Which barometer model did I say is mounted on the north mast?`
   - [ ] Verify `mem` count grew, Inspector shows `I_space > 0`, and **Omi's actual reply correctly names `BMP390`**!
 - **3b (Multilingual — non-English):**
@@ -154,7 +155,11 @@ Then send these **3 probe prompts**:
 - **3c (Semantic paraphrase — diagnostic for H5):**
   - Earlier you said `solar weather station on a windy mountain ridge` and `freezing winter gusts`.
   - Ask using **zero overlapping keywords**: `How is that cold alpine air-pressure rig holding up?`
-  - [ ] **Honest observation:** Note whether lexical TF-IDF missed retrieval (`retrieved_count == 0`) or caught it. This directly tells us how valuable **H5 (hybrid `h_ctx` semantic retrieval)** is in practice!
+  - [ ] **Honest observation:** Note whether lexical TF-IDF missed retrieval (`retrieved_count == 0`) or caught it. This directly measures how valuable **H5 (`h_ctx` continuous retrieval replacing `recent_ctx[-3:]`)** is!
+- **3d (Cold topic switch — diagnostic for H1 vs. H7):**
+  - Send 4 completely unrelated casual turns (e.g., cooking/music) so the prior `recent_ctx[-3:]` carries **zero** weather-station hints.
+  - Abruptly return to the earlier topic in a single message: `The BMP390 pressure drift on the north mast stabilized after I shielded the solar sensor from winter gusts.`
+  - [ ] **Honest observation:** Watch **prequential `I_adapt`** on that arriving turn (`score_mems` cannot peek at the arriving message!). This cleanly measures whether **H1** (zero-prompt-cost dual-anchor LoRA $\Delta_\psi$) already carries the cold-switch prior or whether **H7** (prompt-costed active notepad) earns strictly positive net $\Delta J = \Delta I_{\text{space}} - \beta c_{\text{ctx}}$ over `(H1 + H5)`.
 
 ---
 
@@ -216,15 +221,16 @@ Send 2–3 quick messages (~10–15s apart), then:
 
 ## 6. Colab Session Observation Log Template
 
-Record brief real observations during your session so we can decide which of **H1–H14** earn their keep and verify **B1–B8 / W1–W7**:
+Record brief real observations during your session so we can decide which of **H1–H15** earn their keep, verify **B1–B8 / W1–W8**, and measure the real **50+ turn LoRA adaptation curve**:
 
 | Check | Model (`1.5B` / `3B`) | Key Numbers (`I_space`, `Reply %`, `KL`, `c_burn`) | Actual Output Text Quality / Weirdness | Follow-up Needed? |
 |---|---|---|---|---|
 | 1. Birth & First Chat | | | | |
 | 2. Engaged vs. Ignored | | | | |
-| 3a/b/c. Recall / CJK / Paraphrase | | | | |
+| 3a/b/c/d. Recall / CJK / Paraphrase / Cold Switch | | | | |
 | 4. Pause / Auto-Pause / 0 W | | | | |
 | 5. Spam & Gibberish Immunity | | | | |
 | 6. Peer Network & Transfer | | | | |
 | 7. Drive Save + `1.5B → 3B` Hotswap | | | | |
 | 8. Pareto $\beta$ (`0.10` vs `1.50`) | | | | |
+| 9. (Extended) 50+ Turn `I_adapt` & `KL` Knee | | | | |

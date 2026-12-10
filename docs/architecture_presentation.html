@@ -620,14 +620,14 @@
             </div>
             <div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]">
               <div class="font-mono font-semibold text-[var(--chart-4)]">~50–150 turns</div>
-              <div class="text-[var(--muted-foreground)]">KL-Bound Knee</div>
+              <div class="text-[var(--muted-foreground)]">KL Knee (est.)</div>
             </div>
           </div>
           <details class="exp-box">
             <summary><span>Rich vs. poor parity — where gaps vanish vs. remain</span><span class="chev">▸</span></summary>
             <div class="exp-body space-y-1.5 text-xs text-[var(--muted-foreground)] leading-relaxed">
               <p><strong>Why parity holds above basic chat energy:</strong> (1) Human entropy caps MI (<math><mi>I</mi><mo>&#x2264;</mo><mi>H</mi><mo>(</mo><mi>A</mi><mo>&#x2223;</mo><mi>W</mi><mo>)</mo></math>); (2) KL trust region (<math><mtext>KL</mtext><mo>&#x2264;</mo><mn>0.05</mn></math>) &amp; single-pass consolidation mean extra energy can't over-train; (3) Anti-wireheading prevents buying fake self-play MI.</p>
-              <p><strong>Honest caveats:</strong> Below the survival/keepalive floor (or if running a much weaker base model or many peers at once), low energy slows wall-clock progress via auto-pause or higher <math><mi>&#x3B2;</mi></math> — though 0 W pause preserves 100% of memory.</p>
+              <p><strong>Honest caveats &amp; production fix:</strong> The ~50–150 turn knee is a parameter-derived estimate (to confirm on 1.5B–3B in Colab). Below the keepalive floor (demo-fast 2.8h tank), low energy pauses more — solved cleanly in production by event-driven ~0 W idle sleep + homeostatic primal–dual <math><mi>&#x3B2;</mi><mo>(</mo><mi>E</mi><mo>)</mo></math>.</p>
             </div>
           </details>
         </div>
@@ -929,7 +929,7 @@
             <span class="px-2 py-0.5 rounded text-xs font-medium bg-[var(--secondary)] text-[var(--warning)]">Verify Live</span>
           </div>
           <ul class="space-y-1.5 text-xs text-[var(--muted-foreground)] list-disc pl-4 leading-relaxed">
-            <li>Real 1.5B–7B GPU evidence (H1–H12): fluency, paraphrase recall, 1-sample Speech PG (H8), boundary <code>time_mlp</code> (H9).</li>
+            <li>Real 1.5B–7B GPU evidence (H1–H12): fluency, 3-Regime memory recall (H1/H5/H7), 50+ turn LoRA curve, 1-sample Speech PG (H8), boundary <code>time_mlp</code> (H9).</li>
             <li>Full multi-edge symmetry (W2) &amp; 1-on-many group rooms.</li>
             <li>Timing symmetry (W1/H10) &amp; defensive tail mixture replacing <button class="term-ref" data-ref="tail_clamp">±2.5 clamp (H15 / W8)</button>.</li>
             <li>Replacing fixed "training wheel" stopwatches with self-adapting cadence / event-driven basis mechanisms (H13–H14).</li>
@@ -974,8 +974,8 @@
               </tr>
               <tr>
                 <td class="py-2 pr-3 font-mono text-[var(--warning)] whitespace-nowrap">TF-IDF top_k = 3 · recent[-3:]</td>
-                <td class="py-2 pr-3">Fast portable keyword lookup, but misses paraphrases &amp; cold topic returns.</td>
-                <td class="py-2"><strong>H5 + H7:</strong> Hybrid lazy <code>h_ctx</code> vector recall + energy-budgeted active note compaction.</td>
+                <td class="py-2 pr-3">Hardcoded lexical compromise (12 turns dilutes TF-IDF; <code>-1:</code> breaks on <code>"ok"</code>); misses paraphrases &amp; cold topic switches.</td>
+                <td class="py-2"><strong>H5 replaces <code>recent[-3:]</code></strong> with continuous <code>h_ctx</code> recall; test <strong>H1 vs. H5 vs. H7</strong> head-to-head on net <math><mi>&#x394;</mi><mi>J</mi><mo>=</mo><mi>&#x394;</mi><msub><mi>I</mi><mtext>space</mtext></msub><mo>&#x2212;</mo><mi>&#x3B2;</mi><mi>c</mi></math> (3-Regime Benchmark) to keep zero redundant layers.</td>
               </tr>
               <tr>
                 <td class="py-2 pr-3 font-mono text-[var(--warning)] whitespace-nowrap">mean I_space · basal = 0.0006/s</td>
@@ -1168,8 +1168,9 @@
         equation: `<math display="block"><msub><mi>M</mi><mi>i</mi></msub><mo>=</mo><mo>(</mo><munder><mrow class="ub"><msub><mi>&#x1D49F;</mi><mi>i</mi></msub></mrow><mtext>Portable Episodic Notes</mtext></munder><mo>,</mo><mspace width="0.5em"/><munder><mrow class="ub"><msub><mi>&#x394;</mi><mi>&#x3C8;</mi></msub><mo>[</mo><mtext>model</mtext><mo>]</mo></mrow><mtext>Parametric Fast/Slow LoRA</mtext></munder><mo>)</mo></math>`,
         details: [
           "Layer 1 (𝒟_i): Plain lossless lived turns with speaker tags — gives 1-turn exact recall ('BMP390') and survives 1.5B → 7B upgrades.",
-          "Layer 2 (Δ_ψ): Lightweight KL-anchored LoRA capturing style, domain, and smooth Fast → Slow consolidation (α = 1 − e^(−Δt/τ)).",
-          "Honest limit (B4 / H5): Because scoring is strictly prequential (cannot peek at a_k), lexical TF-IDF over recent_ctx[-3:] misses sudden cold topic returns — only Δ_ψ or continuous h_ctx semantic recall (H5) predicts them prequentially."
+          "Layer 2 (Δ_ψ): Lightweight KL-anchored LoRA capturing style, domain, and smooth Fast → Slow consolidation (α = 1 − e^(−Δt/τ)) at zero per-turn prompt cost.",
+          "Hardcoded limit (B4 → H5): Strictly prequential scoring currently queries TF-IDF over recent_ctx[-3:] — a literal heuristic compromise (12 turns dilutes TF-IDF; −1: fails on 'ok'). H5 replaces recent_ctx[-3:] directly using the LLM's already-computed continuous state h_ctx.",
+          "Zero-redundancy rule (H1 vs. H7): Cold topic switches (zero hints in recent turns) can be carried either by dual-anchor LoRA (H1, zero prompt tokens) or an always-on compact notepad (H7, pays β·c_ctx every turn). Both are tested head-to-head on net ΔJ = ΔI_space − β·c in the 3-Regime Benchmark."
         ],
         related: ["i_space", "rich_vs_poor", "checkpoint"]
       },
@@ -1231,8 +1232,8 @@
         details: [
           "1 turn: Exact episodic recall via 𝒟_i (equal for rich & poor).",
           "~10–25 active turns: Cadence timing S_Q(t), reply/silence policy, and Fast → Slow EMA (3·τ_slow ≈ 2.25m) adapt cleanly.",
-          "~50–150 substantive turns (~3–7 days casual chat): Parametric LoRA reaches the diminishing-return knee inside the KL ≤ 0.05 trust region (to confirm empirically on 1.5B–3B in Colab).",
-          "Honest exceptions: (a) Below survival keepalive (currently 0.0006/s demo speed = ~2.8h tank; should be near-0 W in production), poor nodes pause more; (b) Bigger base models give a stronger prior P_world; (c) Rich nodes can sustain wider multi-peer graphs simultaneously."
+          "~50–150 substantive turns (parameter-derived estimate, not yet measured on 1.5B–7B): Derived from LoRA lr = 1e−4, KL target = 0.05, and 1–2 gradient steps/turn; to be plotted directly in Colab Check 9.",
+          "Honest exceptions & production adaptation: (a) Demo keepalive (0.0006/s = ~2.8h tank) drains fast for testing — in production, event-driven ~0 W idle sleep + homeostatic primal–dual β(E) eliminates overnight starvation; (b) Bigger base models give a stronger prior P_world; (c) Rich nodes can sustain wider multi-peer graphs simultaneously."
         ],
         related: ["energy_law", "memory_split", "master_law"]
       },

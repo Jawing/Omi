@@ -12,13 +12,13 @@ An agent $i$ interacts with its user and approved peers $\mathcal{N}(i)$ in cont
 
 $$\mathcal{J}_i \;=\; \lim_{T \to \infty}\frac{1}{T}\,\mathbb{E}\!\left[\sum_{j \in \mathcal{N}(i)} I(B_i \to A_j \mid W)\Big|_{[0,T]} \;+\; I(\Delta_\psi, \mathcal{D}_i;\, A_j \mid B_i, W)\Big|_{[0,T]} \;-\; \beta \int_0^T c(t)\,dt\right]$$
 
-$$\frac{dE}{dt} \;=\; r(t) - c(t)$$
+$$\frac{dE}{dt} \;=\; r_{\text{supply}}(t) - c(t)$$
 
 - **Local Markov-Blanket Anti-Wireheading & Global Symmetry**: Each agent scores only *external* arrivals $a_k$ crossing into it (never its own self-generated outputs $b_k$, preventing self-echo wireheading). Because every peer $j$ obeys the identical local law, any connected pair $(i, j)$ sums to exact symmetric mutual information: $I(B_i \to A_j \mid W) + I(A_j \to B_i \mid W) = I(A_j;\, B_i \mid W)$.
 - **Space–Time Mutual Information ($I$)**: Measured prequentially against the counterfactual baseline $P_{\text{world}}(a_k \mid a_{<k})$ (which never sees Omi's turns $b_{<k}$, adapter $\Delta_\psi$, or private memory bank $\mathcal{D}_i$):
   - **Space** ($I_{\text{space}}$): $\log Q_{\text{omi}}(a_k \mid a_{<k}, b_{<k}, \mathcal{D}_i, \Delta_\psi, \Delta t) - \log P_{\text{world}}(a_k \mid a_{<k}) = I_{\text{speech}} + I_{\text{adapt}}$.
   - **Time** ($I_{\text{time}}$): continuous-time arrival and silence-survival log-likelihood ratio over each peer's inter-arrival intervals.
-- **Bounded Energy ($E(t)$ & $c(t)$)**: Idle keepalive, forward compute, retrieval, relay, and gradient updates all draw from one cost rate $c(t)$. Energy is supplied only externally ($r(t)$). At $E(t) = 0$, compute pauses at `0 W` while weights and memory remain intact until resupplied.
+- **Bounded Energy ($E(t)$ & $c(t)$)**: Idle keepalive, forward compute, retrieval, relay, and gradient updates all draw from one cost rate $c(t)$. Energy is supplied only externally ($r_{\text{supply}}(t)$). At $E(t) = 0$, compute pauses at `0 W` while weights and memory remain intact until resupplied.
 - **Exchange Rate ($\beta$)**: Trade-off slope between mutual information (nats) and energy expenditure. Lower $\beta$ favors active interaction; higher $\beta$ favors silence and lower compute.
 
 ---
@@ -64,6 +64,6 @@ python3 eval/e2e_qa.py --spawn-micro
 
 ### Docs, Presentation & Google Colab (GPU)
 
-- **Interactive Architecture Presentation:** [`docs/architecture_presentation.html`](docs/architecture_presentation.html) — standalone offline-ready presentation with native MathML equations, clickable module map, turn/silence walkthrough, live survival & Pareto $\beta$ visualizers, and epistemic honesty audit (clone or download and open directly in any browser).
-- **Research Roadmap & Testing Playbook:** [`docs/colab_research_playbook.md`](docs/colab_research_playbook.md) — prioritized TODO, empirical hypotheses (`H1–H14`), fixed regressions (`B1–B8`), open warnings (`W1–W7`), and step-by-step live GPU Checks `1–8`.
+- **Interactive Architecture Presentation:** [`docs/architecture_presentation.html`](docs/architecture_presentation.html) — standalone offline-ready progressive-disclosure presentation with clickable term Reference Drawer, native MathML derivations, 2-path runtime walkthrough, interactive SVG map, live survival & Pareto $\beta$ visualizers, and honesty audit (clone or download and open directly in any browser).
+- **Research Roadmap & Testing Playbook:** [`docs/colab_research_playbook.md`](docs/colab_research_playbook.md) — prioritized TODO, empirical hypotheses (`H1–H15`), fixed regressions (`B1–B8`), open warnings (`W1–W8`), and step-by-step live GPU Checks `1–8`.
 - **Google Colab GPU Launcher:** Open [`notebooks/omi_colab.ipynb`](notebooks/omi_colab.ipynb) directly in [Google Colab](https://colab.research.google.com/github/Jawing/Omi/blob/main/notebooks/omi_colab.ipynb) (**Runtime → Change runtime type → L4 / A100 / T4 GPU**) to run `Qwen/Qwen2.5-1.5B-Instruct`, `3B-Instruct`, or `7B-Instruct` live with optional Google Drive checkpoint persistence.
