@@ -531,7 +531,7 @@
     }
     .st-active { background: #E7F4F0; color: #2F6E5F; }
     .st-paused { background: #ECEEF8; color: #5C6488; }
-    .st-auto_paused { background: #FBF3E2; color: #9F6F1D; }
+    .st-inactive { background: #FBF3E2; color: #9F6F1D; }
 
     @media (max-width: 960px) {
       .inspector { position: absolute; right: 0; top: 0; bottom: 0; z-index: 30; box-shadow: -8px 0 24px rgba(44,49,73,0.08); }
@@ -599,7 +599,7 @@
           <span id="valStatus" class="status-tag st-active">active</span>
         </div>
         <div class="fuel-actions">
-          <button id="btnGrantEnergy" class="btn btn-sage" type="button" title="Add energy (resumes auto-paused agent with state intact)">+1.0 E</button>
+          <button id="btnGrantEnergy" class="btn btn-sage" type="button" title="Add energy (activates inactive agent with state intact)">+1.0 E</button>
           <button id="btnPause" class="btn" type="button" title="Pause compute at 0 W">Pause (0 W)</button>
         </div>
         <div id="costGrid" class="cost-grid" title="Cumulative energy spent by physical category">
@@ -955,7 +955,8 @@
       const pct = Math.max(0, Math.min(100, Number(n.energy_pct || 0)));
       const isAct = n.active !== false;
       const col = !isAct ? "#9BA3C2" : (pct > 30 ? "#6EA89A" : (pct > 12 ? "#D6A44A" : "#D67A8C"));
-      const stLabel = n.status === "auto_paused" ? "auto-paused" : n.status;
+      const stLabel = n.status === "auto_paused" ? "inactive" : n.status;
+      const stClass = n.status === "auto_paused" ? "inactive" : n.status;
       const matchPct = Math.round(Number(n.compatibility || 0) * 100);
 
       let btnHtml = "";
@@ -970,7 +971,7 @@
         <div class="portal-node-top">
           <span><strong>${escapeHtml(n.node_id)}</strong> <span style="color:#7981A4;font-size:11px;">(${escapeHtml(n.owner)})</span></span>
           <span style="display:flex;align-items:center;gap:5px;">
-            <span class="status-tag st-${escapeHtml(n.status)}">${escapeHtml(stLabel)}</span>
+            <span class="status-tag st-${escapeHtml(stClass)}">${escapeHtml(stLabel)}</span>
             ${btnHtml}
           </span>
         </div>
@@ -1066,7 +1067,7 @@
       if (autoPaused || !active) {
         orb.style.background = "#D6A44A";
         orb.style.animation = "none";
-        $("presenceSub").textContent = `auto-paused · E = 0 · state intact`;
+        $("presenceSub").textContent = `inactive · E = 0 · state intact`;
         return;
       }
 
@@ -1093,7 +1094,7 @@
       if (manualPaused) {
         $("msgInput").placeholder = "Paused (0 W) — open ≡ to resume";
       } else if (autoPaused) {
-        $("msgInput").placeholder = "Auto-paused (E = 0) — open ≡ to grant energy";
+        $("msgInput").placeholder = "Inactive (E = 0) — open ≡ to grant energy";
       } else {
         $("msgInput").placeholder = "Message Omi…";
       }
@@ -1152,8 +1153,8 @@
         stEl.textContent = "paused";
         stEl.className = "status-tag st-paused";
       } else if (autoPaused) {
-        stEl.textContent = "auto-paused";
-        stEl.className = "status-tag st-auto_paused";
+        stEl.textContent = "inactive";
+        stEl.className = "status-tag st-inactive";
       } else {
         stEl.textContent = "active";
         stEl.className = "status-tag st-active";

@@ -104,7 +104,7 @@ def run_e2e(base_url: str, *, expect_model_substr: str | None = None, turn_timeo
         page.wait_for_function("() => !document.getElementById('btnSend').disabled", timeout=30000)
 
         page.locator("button.clock-step[data-sec='86400']").click()
-        page.wait_for_function("() => document.getElementById('valStatus').textContent === 'auto-paused'", timeout=max(90000, turn_timeout_ms))
+        page.wait_for_function("() => document.getElementById('valStatus').textContent === 'inactive'", timeout=max(90000, turn_timeout_ms))
 
         page.click("#btnGrantEnergy")
         page.wait_for_function("() => document.getElementById('valStatus').textContent === 'active'", timeout=10000)

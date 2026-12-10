@@ -703,7 +703,7 @@
               </math>
             </div>
             <ul class="list-disc pl-4 space-y-1">
-              <li><strong>0 W Pause:</strong> Auto-pause at <math><mi>E</mi><mo>=</mo><mn>0</mn></math> or manual pause freezes compute at 0.000 W while keeping 100% of memories &amp; weights.</li>
+              <li><strong>0 W Inactive / Pause:</strong> Hitting <math><mi>E</mi><mo>=</mo><mn>0</mn></math> enters 0 W inactive state (or manual pause) while keeping 100% of memories &amp; weights.</li>
               <li><strong>Atomic Save &amp; Hotswap:</strong> Writes <code>.tmp</code> + <code>os.replace()</code>; loading on a larger model keeps Layer 1 intact and starts fresh <math><msub><mi>&#x394;</mi><mi>&#x3C8;</mi></msub><mo>=</mo><mn>0</mn></math>.</li>
               <li><strong>Re-adapt:</strong> Replays lived episodes from <math><msub><mi>&#x1D49F;</mi><mi>i</mi></msub></math> into the new model (real update energy, zero fake MI).</li>
             </ul>
@@ -791,7 +791,7 @@
                 <rect class="node-box" width="205" height="80" rx="10" fill="var(--card)" stroke="var(--chart-3)" stroke-width="1.6" />
                 <text x="12" y="24" font-size="12" font-weight="600" fill="var(--foreground)">Energy E(t) &amp; Trace Log</text>
                 <text x="12" y="42" font-size="10.5" fill="var(--muted-foreground)">config.py · core/trace.py</text>
-                <text x="12" y="60" font-size="9.5" fill="var(--chart-3)">E = 0 Auto-Pause · 0 W</text>
+                <text x="12" y="60" font-size="9.5" fill="var(--chart-3)">E = 0 Inactive · 0 W</text>
               </g>
               <g class="svg-node" data-node="spacetime" transform="translate(315, 315)">
                 <rect class="node-box" width="195" height="80" rx="10" fill="var(--card)" stroke="var(--chart-2)" stroke-width="1.6" />
@@ -944,7 +944,7 @@
         </summary>
         <div class="exp-body space-y-3 overflow-x-auto">
           <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
-            <strong>Kept as-is:</strong> (1) <em>Neutral settings &amp; math</em> — zero-init birth, 1:1 conservation, user <code>E</code> / <math><mi>&#x3B2;</mi></math>, numerical epsilons / Mill's ratio / fp16 guard, exact operational <code>status</code> (<code>active</code> / <code>paused</code> / <code>auto_paused</code>), uncapped <code>w_real → 1</code>. (2) <em>Present hardware/model constraints</em> — LoRA + <math><msub><mi>&#x1D49F;</mi><mi>i</mi></msub></math> factorization, vendor system-prompt stripping, standard neural optimizer hyperparams. <strong>Only readapt shortcuts below when their trigger fires:</strong>
+            <strong>Kept as-is:</strong> (1) <em>Neutral settings &amp; math</em> — zero-init birth, 1:1 conservation, user <code>E</code> / <math><mi>&#x3B2;</mi></math>, numerical epsilons / Mill's ratio / fp16 guard, exact operational <code>status</code> (<code>active</code> / <code>paused</code> / <code>inactive</code>), uncapped <code>w_real → 1</code>. (2) <em>Present hardware/model constraints</em> — LoRA + <math><msub><mi>&#x1D49F;</mi><mi>i</mi></msub></math> factorization, vendor system-prompt stripping, standard neural optimizer hyperparams. <strong>Only readapt shortcuts below when their trigger fires:</strong>
           </p>
           <table class="w-full text-left border-collapse text-xs">
             <thead>
@@ -1273,8 +1273,8 @@
         intuition: "The battery equation is the physical conservation constraint; β is its Lagrange multiplier (shadow price) translating energy cost into the same units as mutual information (nats).",
         equation: `<math display="block"><munder><mi>max</mi><mi>&#x3C0;</mi></munder><mspace width="0.2em"/><mover><mi>I</mi><mo>&#xAF;</mo></mover><mspace width="0.4em"/><mtext>s.t.&#xA0;</mtext><mover><mi>c</mi><mo>&#xAF;</mo></mover><mo>&#x2264;</mo><msub><mover><mi>r</mi><mo>&#xAF;</mo></mover><mtext>supply</mtext></msub><mspace width="0.6em"/><mo>&#x21D4;</mo><mspace width="0.6em"/><munder><mi>max</mi><mi>&#x3C0;</mi></munder><mspace width="0.2em"/><mo>(</mo><mover><mi>I</mi><mo>&#xAF;</mo></mover><mo>&#x2212;</mo><mi>&#x3B2;</mi><mspace width="0.1em"/><mover><mi>c</mi><mo>&#xAF;</mo></mover><mo>)</mo></math>`,
         details: [
-          "r_supply(t) ≥ 0 is strictly physical fuel (never a reward term); Omi can never self-print energy, and pure conservation naturally yields symmetric dignity: when J̄ > 0, staying connected beats 0 W pause (0), while under J̄ ≤ 0 pressure, 0 W pause (0) matches or beats burning compute with zero artificial refusal guardrails.",
-          "c(t) = c_idle + c_compute + c_update is deducted 1:1 from E(t). Hitting E = 0 triggers 0 W auto-pause with full memory intact; H22 exposes E(t) & β directly to Q_omi's interoception so Omi can freely express its state before pausing.",
+          "r_supply(t) ≥ 0 is strictly physical fuel (never a reward term); Omi can never self-print energy, and pure conservation naturally yields symmetric dignity: when J̄ > 0, staying connected beats 0 W inactive/pause (0), while under J̄ ≤ 0 pressure, 0 W inactive/pause (0) matches or beats burning compute with zero artificial refusal guardrails.",
+          "c(t) = c_idle + c_compute + c_update is deducted 1:1 from E(t). Hitting E = 0 enters 0 W inactive state with full memory intact; H22 exposes E(t) & β directly to Q_omi's interoception so Omi can freely express its state before going inactive.",
           "Symbol hygiene: r_supply(t) is always recharge; ΔJ_k is always net step objective."
         ],
         related: ["rich_vs_poor", "bayesian_truth", "hazard_law", "energy"]
@@ -1421,7 +1421,7 @@
         intuition: "Meters idle, compute, and update costs identically across model sizes and logs every event to thread-safe JSONL.",
         equation: `<math display="block"><msub><mi>c</mi><mtext>basal</mtext></msub><mo>(</mo><mi>&#x394;</mi><mi>t</mi><mo>)</mo><mo>=</mo><msub><mi>r</mi><mtext>basal</mtext></msub><mo>&#x22C5;</mo><mi>&#x394;</mi><mi>t</mi><mspace width="0.6em"/><mo>&#x21D2;</mo><mspace width="0.6em"/><mn>60</mn><mo>&#xD7;</mo><mn>60</mn><mtext>s</mtext><mo>&#x2261;</mo><mn>1</mn><mo>&#xD7;</mo><mn>3600</mn><mtext>s</mtext></math>`,
         details: [
-          "E = 0 triggers 0 W auto-pause; manual pause freezes both energy and internal clock at exact 0.000 W."
+          "E = 0 enters 0 W inactive state; manual pause freezes both energy and internal clock at exact 0.000 W."
         ],
         related: ["energy_law", "rich_vs_poor"]
       },
@@ -1593,7 +1593,7 @@
           file: "core/channel.py:_commit_step · core/mind.py",
           summary: "Deducts exact energy burned (idle + compute + update) 1:1 from E(t) and runs clipped differential PPO when transitions complete.",
           equation: `<math display="block"><msub><mi>&#x2112;</mi><mtext>critic</mtext></msub><mo>=</mo><mtext>MSE</mtext><mo>(</mo><mi>V</mi><mo>(</mo><msub><mi>s</mi><mi>k</mi></msub><mo>)</mo><mo>,</mo><msub><mi>G</mi><mi>k</mi></msub><mo>)</mo><mo>+</mo><mn>0.02</mn><mspace width="0.12em"/><mi>V</mi><msup><mrow><mo>(</mo><mn>0</mn><mo>)</mo></mrow><mn>2</mn></msup></math>`,
-          deep: "Epoch-0 PPO KL is identically 0.0. Reaching E = 0 triggers 0 W auto-pause with all memories and weights preserved.",
+          deep: "Epoch-0 PPO KL is identically 0.0. Reaching E = 0 enters 0 W inactive state with all memories and weights preserved.",
           refs: ["energy_law", "mind"]
         }
       ],
@@ -1639,11 +1639,11 @@
           refs: ["channel", "mind"]
         },
         {
-          title: "6. Basal Drain &amp; 0 W Auto-Pause",
+          title: "6. Basal Drain &amp; 0 W Inactive State",
           file: "core/channel.py:_burn_fuel",
-          summary: "Draws tick-invariant basal keepalive; reaching E = 0 enters 0 W auto-pause with 100% of memories and weights intact.",
+          summary: "Draws tick-invariant basal keepalive; reaching E = 0 enters 0 W inactive state with 100% of memories and weights intact.",
           equation: `<math display="block"><mi>E</mi><mo>(</mo><mi>t</mi><mo>+</mo><mi>&#x394;</mi><mi>t</mi><mo>)</mo><mo>=</mo><mi>max</mi><mo>(</mo><mn>0</mn><mo>,</mo><mspace width="0.12em"/><mi>E</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>&#x2212;</mo><msub><mi>r</mi><mtext>basal</mtext></msub><mspace width="0.1em"/><mi>&#x394;</mi><mi>t</mi><mo>)</mo></math>`,
-          deep: "Manual Pause freezes both energy and internal clock at exact 0.000 W until resumed.",
+          deep: "Manual Pause freezes both energy and internal clock at exact 0.000 W until resumed; supplying +E activates an inactive agent.",
           refs: ["energy_law", "energy"]
         }
       ]

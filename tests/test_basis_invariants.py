@@ -574,7 +574,7 @@ def test_server_rejects_nan_and_malformed_numeric_payloads() -> None:
 
 
 def test_operational_status_and_uncapped_realized_mi_compatibility() -> None:
-    """Status reflects only physical state (active/paused/auto_paused) and compatibility prior decays to 0."""
+    """Status reflects only physical state (active/paused/inactive), compat prior decays to 0, and B9 PG dt_peer."""
     portal = OmiPortal(
         physics=ChatPhysicsConfig(log_dir=None, energy_init=2.0, allow_auto_pause=True),
         substrate_cfg=SubstrateConfig(active_substrate="micro"),
@@ -597,12 +597,32 @@ def test_operational_status_and_uncapped_realized_mi_compatibility() -> None:
     room.set_paused(False)
     assert room.status == "active"
 
+    # B9 regression: learn_speak_pg_step must receive speaking-time dt_peer (ps_info['dt_peer']), not next-turn dt_sec
+    captured_dt: list[float] = []
+    sub = room.router.get()
+    orig_pg = sub.learn_speak_pg_step
+
+    def _spy_pg(*args, **kwargs):
+        captured_dt.append(float(kwargs.get("dt_peer_sec", -1.0)))
+        return orig_pg(*args, **kwargs)
+
+    sub.learn_speak_pg_step = _spy_pg  # type: ignore[method-assign]
+    try:
+        room.send_message("You", "First message on solar mountain barometer", dt_override=12.0, force_mode=MODE_EXPRESS)
+        room.send_message("You", "Second reply after a long three hour gap", dt_override=10800.0, force_mode=MODE_SILENCE)
+    finally:
+        sub.learn_speak_pg_step = orig_pg  # type: ignore[method-assign]
+    assert captured_dt and abs(captured_dt[0] - 12.0) < 1e-6, f"B9: expected speaking-time dt_peer=12.0, got {captured_dt}"
+
+    # E = 0 enters 'inactive' state and wakes back to 'active' upon external energy resupply
+    snap_empty = room.advance_clock(86400.0, simulate=False)
+    assert snap_empty["status"] == "inactive" and snap_empty["metrics"]["mode"] == "inactive"
+    snap_woke = room.grant_energy(1.0)
+    assert snap_woke["status"] == "active" and snap_woke["metrics"]["mode"] != "inactive"
+
     # Compatibility prior vanishes cleanly as realized turns grow (no 0.85 ceiling)
     pk = portal._pair_key("local", "peer-1")
     portal.pair_turns[pk] = 200
     portal.pair_mi[pk] = 4.0  # mi_score = sigmoid(6.0) ~= 0.9975
     compat = portal.compute_compatibility("local", "peer-1")
     assert compat > 0.98, f"Expected realized MI to dominate without 0.85 cap, got {compat}"
-
-
-

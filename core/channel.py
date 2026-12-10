@@ -327,7 +327,7 @@ class OmiChatRoom:
             self.energy = 0.0
             self.auto_paused = True
             self.pause_reason = "energy_depleted"
-            self.status = "auto_paused"
+            self.status = "inactive"
             newly_auto_paused = True
         else:
             c_burned = c_raw
@@ -354,7 +354,7 @@ class OmiChatRoom:
         return c_burned, newly_auto_paused
 
     def grant_energy(self, amount: float) -> dict[str, Any]:
-        """External supporter supplies energy r(t) > 0, waking an auto-paused agent with memory intact."""
+        """External supporter supplies energy r(t) > 0, activating an inactive agent with memory intact."""
         with self._lock:
             add = max(0.0, float(amount))
             if add > 0.0:
@@ -370,7 +370,7 @@ class OmiChatRoom:
                 self.last_metrics["energy"] = round(self.energy, 4)
                 self.last_metrics["active"] = bool(self.is_active)
                 self.last_metrics["auto_paused"] = bool(self.auto_paused)
-                if self.is_active and self.last_metrics.get("mode") == "auto_paused":
+                if self.is_active and self.last_metrics.get("mode") in ("inactive", "auto_paused"):
                     self.last_metrics["mode"] = "hold_silence"
                 self.logger.log(
                     "grant_energy",
@@ -409,7 +409,7 @@ class OmiChatRoom:
         if self.manual_paused:
             self.status = "paused"
         elif self.auto_paused:
-            self.status = "auto_paused"
+            self.status = "inactive"
         else:
             self.status = "active"
 
@@ -626,7 +626,7 @@ class OmiChatRoom:
         else:
             self.ema_cost = 0.80 * self.ema_cost + 0.20 * total_c
 
-        self.last_mode = "auto_paused" if self.auto_paused else action.mode_name
+        self.last_mode = "inactive" if self.auto_paused else action.mode_name
         self.last_ci_rev = action.ci_peer_to_omi
         self.last_sq = est.sq_survival
         self.last_retrieved_count = int(retrieved_count)
@@ -812,7 +812,7 @@ class OmiChatRoom:
                     ps_info["text"],
                     ps_info["context"],
                     adv_speech,
-                    dt_peer_sec=dt_sec,
+                    dt_peer_sec=float(ps_info.get("dt_peer", dt_sec)),
                     dt_omi_sec=float(ps_info["dt_omi"]),
                     node_id=self.node_id,
                 )
@@ -1599,6 +1599,7 @@ class OmiChatRoom:
                 "manual_paused": bool(self.manual_paused),
                 "auto_paused": bool(self.auto_paused),
                 "pause_reason": self.pause_reason,
+                "status": self.status,
                 "energy": round(self.energy, 4),
                 "energy_max": round(float(self.physics.energy_max), 4),
                 "energy_pct": round(100.0 * self.energy / max(1e-6, float(self.physics.energy_max)), 1),
