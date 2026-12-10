@@ -680,7 +680,7 @@
             <ul class="list-disc pl-4 space-y-1">
               <li><strong>User-approved edges:</strong> Only explicitly added peers exchange turns; removing a peer immediately calls <code>drop_peer()</code> (B3).</li>
               <li><strong>Unified memory:</strong> Peer turns enter <button class="term-ref" data-ref="memory_split">𝒟ᵢ</button> with speaker tags so Omi can reference peer knowledge in your 1-on-1 chat.</li>
-              <li><strong>Open work (W2):</strong> Peer-targeted spontaneous initiation and 1-on-many group channels are slated for Phase C.</li>
+              <li><strong>Open work (W2 / F2 / F4):</strong> Symmetric multi-edge initiation, 1-on-many group channels, anti-collusion, and hostile-peer defenses follow in Phase 3 (after the Phase 2 1-on-1 exit gate).</li>
             </ul>
           </div>
         </details>
@@ -925,14 +925,14 @@
         </div>
         <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2">
           <div class="flex items-center justify-between">
-            <h2 class="text-sm font-semibold">Open / Empirical (Colab &amp; Phase C)</h2>
-            <span class="px-2 py-0.5 rounded text-xs font-medium bg-[var(--secondary)] text-[var(--warning)]">Verify Live</span>
+            <h2 class="text-sm font-semibold">Open / Empirical (Phases 1–4)</h2>
+            <span class="px-2 py-0.5 rounded text-xs font-medium bg-[var(--secondary)] text-[var(--warning)]">1-on-1 First</span>
           </div>
           <ul class="space-y-1.5 text-xs text-[var(--muted-foreground)] list-disc pl-4 leading-relaxed">
-            <li>Real 1.5B–7B GPU evidence (H1–H12): fluency, 3-Regime memory recall (H1/H5/H7), 50+ turn LoRA curve, 1-sample Speech PG (H8), boundary <code>time_mlp</code> (H9).</li>
-            <li>Full multi-edge symmetry (W2) &amp; 1-on-many group rooms.</li>
-            <li>Timing symmetry (W1/H10) &amp; defensive tail mixture replacing <button class="term-ref" data-ref="tail_clamp">±2.5 clamp (H15 / W8)</button>.</li>
-            <li>Replacing fixed "training wheel" stopwatches with self-adapting cadence / event-driven basis mechanisms (H13–H14).</li>
+            <li><strong>Phase 1–2 (1-on-1 Priority — H1–H15 &amp; F1, F3, F5, F6, F7):</strong> Live 1.5B–7B checks, 3-Regime recall (H1/H5/H7), 50+ turn LoRA curve, Speech PG (H8), anti-coercion &amp; mirror/partner voice (<button class="term-ref" data-ref="bayesian_truth">Bayesian Posterior / F1–F7 ↗</button>), and homeostatic <math><mi>&#x3B2;</mi><mo>(</mo><mi>E</mi><mo>)</mo></math> (F5).</li>
+            <li><strong>Timing &amp; training-wheel removal:</strong> Timing symmetry (W1/H10), <button class="term-ref" data-ref="tail_clamp">defensive tail mixture (H15 / W8)</button>, cadence timescales (H13), and event-driven SMDPs (H14).</li>
+            <li><strong>Phase 3 (Peers &amp; Groups — W2, F2, F4):</strong> Generalize symmetrically across <math><mi>&#x1D4A9;</mi><mo>(</mo><mi>i</mi><mo>)</mo></math> &amp; 1-on-many rooms after 1-on-1 exit gate; verify anti-collusion (F2) &amp; hostile-peer defenses (F4).</li>
+            <li><strong>Phase 4 (Optional Boundary Only):</strong> Omi is a relational social network, not a static RAG app; deterministic sensor/verifier edges (<math><msub><mi>j</mi><mtext>phys</mtext></msub></math>) remain strictly opt-in post-core.</li>
           </ul>
         </div>
       </div>
@@ -980,10 +980,40 @@
               <tr>
                 <td class="py-2 pr-3 font-mono text-[var(--warning)] whitespace-nowrap">mean I_space · basal = 0.0006/s</td>
                 <td class="py-2 pr-3">Per-token scale &amp; fast demo battery drain (~2.8h idle tank for easy +1d testing).</td>
-                <td class="py-2"><strong>H4 + Production Calibration:</strong> Ablate length scaling; set deployment keepalive near 0 W.</td>
+                <td class="py-2"><strong>H4 + F5/F6:</strong> Ablate length scaling; production ~0 W idle sleep + homeostatic primal–dual <math><mi>&#x3B2;</mi><mo>(</mo><mi>E</mi><mo>)</mo></math> across <code>135M → 7B+</code>.</td>
               </tr>
             </tbody>
           </table>
+        </div>
+      </details>
+
+      <details class="exp-box">
+        <summary>
+          <span><strong>Progressive Roadmap (Phases 0–4: 1-on-1 First → Multi-Agent)</strong> &amp; Fundamental Stress-Tests (<code>F1–F7</code>)</span>
+          <span class="chev">▸</span>
+        </summary>
+        <div class="exp-body space-y-3">
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            Ground and stabilize <strong>1-on-1 <code>User ↔ Omi</code></strong> before generalizing symmetrically to <strong><code>Omi ↔ Peer Omi</code> &amp; 1-on-many groups</strong>. <button class="term-ref" data-ref="bayesian_truth">Bayesian Posterior &amp; No Central Truth Oracle ↗</button>
+          </p>
+          <div class="grid grid-cols-1 md:grid-cols-4 gap-2.5 text-xs">
+            <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-1">
+              <div class="font-semibold text-[var(--primary)]">Phase 1 — 1-on-1 GPU Baseline</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">Colab <code>Qwen2.5-1.5B/3B</code> gate + 1-on-1 Checks <code>1–8</code> (fluency, 3-Regime recall, timing, spam, hotswap, Pareto <math><mi>&#x3B2;</mi></math>, 50+ turn LoRA knee).</p>
+            </div>
+            <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-1">
+              <div class="font-semibold text-[var(--chart-2)]">Phase 2 — 1-on-1 Hardening</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed"><code>H1–H15</code> + 1-on-1 axioms: anti-coercion (<code>F1</code>), mirror vs. partner when defying <math><msub><mi>P</mi><mtext>world</mtext></msub></math> (<code>F3</code>), closed <math><msub><mi>r</mi><mtext>supply</mtext></msub><mo>/</mo><mi>&#x3B2;</mi><mo>(</mo><mi>E</mi><mo>)</mo></math> (<code>F5</code>), scale &amp; truth (<code>F6</code>), solo trial (<code>F7</code>).</p>
+            </div>
+            <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-1">
+              <div class="font-semibold text-[var(--chart-3)]">Phase 3 — Peers &amp; Groups</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">Symmetric multi-edge initiation &amp; 1-on-many rooms (<code>W2</code>); anti-collusion (<code>F2</code>), hostile-peer DoS/injection defense (<code>F4</code>), &amp; peer trials (<code>F7</code>).</p>
+            </div>
+            <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-1">
+              <div class="font-semibold text-[var(--muted-foreground)]">Phase 4 — Optional Boundaries</div>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">Strictly post-core &amp; opt-in: zero-plasticity sensor/verifier edges (<math><msub><mi>j</mi><mtext>phys</mtext></msub></math>) via the same arrival law — never a separate static RAG app.</p>
+            </div>
+          </div>
         </div>
       </details>
 
@@ -1045,14 +1075,14 @@
             <h2 class="text-sm font-semibold">Tier 2 — Real-Weight Gate (Colab Pro GPU)</h2>
             <span class="px-2 py-0.5 rounded text-xs font-mono font-semibold bg-[var(--secondary)] text-[var(--primary)]">~1–2m</span>
           </div>
-          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">Runs in <code>notebooks/omi_colab.ipynb</code> for real <code>Qwen2.5-1.5B / 3B / 7B</code> weights, generated text quality, and H1–H15 ablations.</p>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">Runs in <code>notebooks/omi_colab.ipynb</code> for real <code>Qwen2.5-1.5B / 3B / 7B</code> weights, generated text quality, and <code>H1–H15</code> / <code>F1–F7</code> tests.</p>
           <div class="space-y-2 text-xs">
             <div class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)]">
               <div class="font-semibold">Cell 3 — Automated GPU Gate (100% Free VRAM)</div>
               <code class="text-[var(--code-foreground)]">pytest -q &amp;&amp; main.py eval &amp;&amp; main.py ablate</code>
             </div>
             <div class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)]">
-              <div class="font-semibold">Cells 4–5 — Live Checks 1–8 + GPU Playwright</div>
+              <div class="font-semibold">Cells 4–5 — 1-on-1 Checks 1–8 (+ Opt. Check 9) &amp; GPU Playwright</div>
               <code class="text-[var(--code-foreground)]">python3 eval/e2e_qa.py --url http://127.0.0.1:8011</code>
             </div>
           </div>
@@ -1232,10 +1262,10 @@
         details: [
           "1 turn: Exact episodic recall via 𝒟_i (equal for rich & poor).",
           "~10–25 active turns: Cadence timing S_Q(t), reply/silence policy, and Fast → Slow EMA (3·τ_slow ≈ 2.25m) adapt cleanly.",
-          "~50–150 substantive turns (parameter-derived estimate, not yet measured on 1.5B–7B): Derived from LoRA lr = 1e−4, KL target = 0.05, and 1–2 gradient steps/turn; to be plotted directly in Colab Check 9.",
-          "Honest exceptions & production adaptation: (a) Demo keepalive (0.0006/s = ~2.8h tank) drains fast for testing — in production, event-driven ~0 W idle sleep + homeostatic primal–dual β(E) eliminates overnight starvation; (b) Bigger base models give a stronger prior P_world; (c) Rich nodes can sustain wider multi-peer graphs simultaneously."
+          "~50–150 substantive turns (parameter-derived estimate, not yet measured on 1.5B–7B): Derived from LoRA rank = 4, alpha = 8, lr = 2e−3, KL target = 0.05, and 1–2 gradient steps/turn; to be plotted directly in Colab Check 8.",
+          "Honest exceptions & production adaptation: (a) Demo keepalive (0.0006/s = ~2.8h tank) drains fast for testing — in production, event-driven ~0 W idle sleep + homeostatic primal–dual β(E) (F5) eliminates overnight starvation; (b) Bigger base models give a stronger prior P_world; (c) Rich nodes can sustain wider multi-peer graphs simultaneously."
         ],
-        related: ["energy_law", "memory_split", "master_law"]
+        related: ["energy_law", "memory_split", "bayesian_truth", "master_law"]
       },
       markov_sym: {
         tag: "Network Symmetry",
@@ -1245,9 +1275,23 @@
         equation: `<math display="block"><mi>I</mi><mo>(</mo><msub><mi>B</mi><mi>i</mi></msub><mo>&#x2192;</mo><msub><mi>A</mi><mi>j</mi></msub><mo>&#x2223;</mo><mi>W</mi><mo>)</mo><mo>+</mo><mi>I</mi><mo>(</mo><msub><mi>A</mi><mi>j</mi></msub><mo>&#x2192;</mo><msub><mi>B</mi><mi>i</mi></msub><mo>&#x2223;</mo><mi>W</mi><mo>)</mo><mo>=</mo><mi>I</mi><mo>(</mo><msub><mi>A</mi><mi>j</mi></msub><mo>;</mo><mspace width="0.15em"/><msub><mi>B</mi><mi>i</mi></msub><mo>&#x2223;</mo><mi>W</mi><mo>)</mo></math>`,
         details: [
           "Prevents self-echo loops (talking to yourself yields 0 external MI while burning real battery).",
-          "Gives decentralized network fairness: no central judge or hardcoded social score is needed."
+          "Gives decentralized network fairness: no central judge or hardcoded social score is needed.",
+          "Phase 3 stress-tests (F2 & F4): verifies dyadic bot-to-bot anti-collusion and asymmetric hostile-peer defenses after 1-on-1 grounding."
         ],
-        related: ["i_space", "portal", "master_law"]
+        related: ["i_space", "bayesian_truth", "portal", "master_law"]
+      },
+      bayesian_truth: {
+        tag: "Epistemology & F1–F7",
+        title: "Bayesian Posterior Agent — Defying P_world & No Central Truth Oracle",
+        file: "docs/colab_research_playbook.md (Section 3B)",
+        intuition: "Omi is neither a centralized Truth Oracle nor an uncritical sycophant: frozen P_world is the shared world prior, while (𝒟_i, Δ_ψ) is the personal lived posterior bound to physical reality through the human social contract and r_supply(t).",
+        equation: `<math display="block"><msub><mi>Q</mi><mtext>omi</mtext></msub><mo>=</mo><munder><munder><msub><mi>P</mi><mtext>world</mtext></msub><mo>&#x23DF;</mo></munder><mtext>World Prior</mtext></munder><mo>+</mo><munder><munder><mrow><mo>(</mo><msub><mi>&#x394;</mi><mi>&#x3C8;</mi></msub><mo>,</mo><mspace width="0.15em"/><msub><mi>&#x1D49F;</mi><mi>i</mi></msub><mo>)</mo></mrow><mo>&#x23DF;</mo></munder><mtext>Lived Posterior</mtext></munder><mspace width="0.8em"/><mtext>anchored by </mtext><msubsup><mi>D</mi><mtext>KL</mtext><mtext>sym</mtext></msubsup><mspace width="0.2em"/><mo>&amp;</mo><mspace width="0.2em"/><msub><mi>r</mi><mtext>supply</mtext></msub><mo>(</mo><mi>t</mi><mo>)</mo></math>`,
+        details: [
+          "Legitimate frontier/personal truth defying P_world: 𝒟_i captures it losslessly on Turn 1; consistent experience elastically shifts Δ_ψ into positive I_adapt without breaking general language.",
+          "Persistent objective falsehood: 𝒟_i + Δ_ψ_read learn what the user believes ([user] provenance), while frozen P_world, partner-voice separation (F3), and real-world consequences via r_supply(t) resist delusion capture.",
+          "Why no central Truth Agent: a privileged oracle breaks peer symmetry and recreates proxy-judge gaming. Optional zero-plasticity sensor/verifier edges (Phase 4) remain strictly opt-in through the same arrival law — never a separate static RAG app."
+        ],
+        related: ["markov_sym", "energy_law", "rich_vs_poor", "master_law"]
       },
       hazard_law: {
         tag: "Continuous-Time Policy",
@@ -1832,7 +1876,7 @@
       { cat: "eval", file: "tests/test_*.py", plain: "27 deterministic unit, math, and B1–B8 regression tests.", tech: "pytest -v", status: "CI Gate" },
       { cat: "eval", file: "notebooks/omi_colab.ipynb", plain: "Colab Pro GPU launcher & standardized Tier 2 workflow.", tech: "Cells 1–5", status: "Colab" },
       { cat: "eval", file: "docs/architecture_presentation.html", plain: "Offline interactive architecture deck with Reference Drawer.", tech: "Single-lens · progressive disclosure · MathML", status: "Docs" },
-      { cat: "eval", file: "docs/colab_research_playbook.md", plain: "Research roadmap, H1–H15 ablations & live Checks 1–8.", tech: "TODO · B1–B8 · W1–W8 · H1–H15", status: "Docs" }
+      { cat: "eval", file: "docs/colab_research_playbook.md", plain: "Unified 1-on-1-first roadmap (Phases 0–4), H1–H15 & F1–F7 tests, live Checks 1–8 (+ opt. 9).", tech: "Phases 0–4 · B1–B8 · W1–W8 · H1–H15 · F1–F7", status: "Docs" }
     ];
 
     function renderModules(filter) {
