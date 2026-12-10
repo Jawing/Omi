@@ -176,7 +176,7 @@ class OmiChatRoom:
         self.last_mode: str = "hold_silence"
         self.last_ci_rev: float = 0.0
         self.last_sq: float = 1.0
-        self.status: str = "neutral"
+        self.status: str = "active"
 
         self.cost_breakdown_cum: dict[str, float] = {
             "idle": 0.0,
@@ -410,14 +410,8 @@ class OmiChatRoom:
             self.status = "paused"
         elif self.auto_paused:
             self.status = "auto_paused"
-        elif self.step_count < 2:
-            self.status = "neutral"
-        elif self.ema_external_mi > 0.05:
-            self.status = "coherent"
-        elif self.ema_external_mi < -0.15:
-            self.status = "drifting"
         else:
-            self.status = "neutral"
+            self.status = "active"
 
     def reset(self) -> dict[str, Any]:
         """Explicit user reset / fresh neutral birth."""
@@ -1509,7 +1503,7 @@ class OmiChatRoom:
                 self.last_mode = "hold_silence"
             self.last_ci_rev = float(st.get("last_ci_rev", 0.0))
             self.last_sq = float(st.get("last_sq", 1.0))
-            self.status = str(st.get("status", "neutral"))
+            self.status = str(st.get("status", "active"))
             self.cost_breakdown_cum = {
                 k: float((st.get("cost_breakdown_cum") or {}).get(k, 0.0)) for k in ("idle", "compute", "update")
             }

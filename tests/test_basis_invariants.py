@@ -580,4 +580,36 @@ def test_server_rejects_nan_and_malformed_numeric_payloads() -> None:
     assert math.isfinite(room.energy) and abs(room.energy - e0) < 1e-9
 
 
+def test_operational_status_and_uncapped_realized_mi_compatibility() -> None:
+    """Status reflects only physical state (active/paused/auto_paused) and compatibility prior decays to 0."""
+    portal = OmiPortal(
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=2.0, allow_auto_pause=True),
+        substrate_cfg=SubstrateConfig(active_substrate="micro"),
+        rl_cfg=RLConfig(seed=42),
+    )
+    room = portal.primary
+    assert room.status == "active"
+
+    # Even with strongly positive or negative ema_external_mi, status stays strictly operational
+    room.step_count = 10
+    room.ema_external_mi = 1.5
+    room._update_status()
+    assert room.status == "active"
+    room.ema_external_mi = -1.5
+    room._update_status()
+    assert room.status == "active"
+
+    room.set_paused(True)
+    assert room.status == "paused"
+    room.set_paused(False)
+    assert room.status == "active"
+
+    # Compatibility prior vanishes cleanly as realized turns grow (no 0.85 ceiling)
+    pk = portal._pair_key("local", "peer-1")
+    portal.pair_turns[pk] = 200
+    portal.pair_mi[pk] = 4.0  # mi_score = sigmoid(6.0) ~= 0.9975
+    compat = portal.compute_compatibility("local", "peer-1")
+    assert compat > 0.98, f"Expected realized MI to dominate without 0.85 cap, got {compat}"
+
+
 

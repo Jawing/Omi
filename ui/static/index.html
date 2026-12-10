@@ -529,9 +529,7 @@
       border-radius: 999px;
       white-space: nowrap;
     }
-    .st-coherent { background: #E7F4F0; color: #2F6E5F; }
-    .st-neutral { background: #ECEFFD; color: #4A56A6; }
-    .st-drifting { background: #FCEBF0; color: #A63B51; }
+    .st-active { background: #E7F4F0; color: #2F6E5F; }
     .st-paused { background: #ECEEF8; color: #5C6488; }
     .st-auto_paused { background: #FBF3E2; color: #9F6F1D; }
 
@@ -635,7 +633,7 @@
         <div class="meter-row" style="margin-bottom:6px;">
           <span style="width:52px;">Energy</span>
           <div class="meter-track"><div id="barEnergy" class="meter-fill" style="width:33%;background:#6EA89A;"></div></div>
-          <span id="valStatus" class="status-tag st-neutral">active</span>
+          <span id="valStatus" class="status-tag st-active">active</span>
         </div>
         <div class="fuel-actions">
           <button id="btnGrantEnergy" class="btn btn-sage" type="button" title="Add energy (resumes auto-paused agent with state intact)">+1.0 E</button>
@@ -1227,7 +1225,7 @@
         stEl.className = "status-tag st-auto_paused";
       } else {
         stEl.textContent = "active";
-        stEl.className = "status-tag st-coherent";
+        stEl.className = "status-tag st-active";
       }
 
       $("btnPause").textContent = manualPaused ? "Resume" : "Pause (0 W)";

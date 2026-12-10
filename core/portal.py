@@ -222,7 +222,7 @@ class OmiPortal:
         if turns <= 0:
             return prior
         mi_score = 1.0 / (1.0 + math.exp(-max(-20.0, min(20.0, 1.5 * real_mi))))
-        w_real = min(0.85, float(turns) / float(turns + 2.0))
+        w_real = float(turns) / float(turns + 2.0)
         return float(np.clip((1.0 - w_real) * prior + w_real * mi_score, 0.0, 1.0))
 
     def start_heartbeat(self) -> None:

@@ -929,7 +929,7 @@
             <span class="px-2 py-0.5 rounded text-xs font-medium bg-[var(--secondary)] text-[var(--warning)]">1-on-1 First</span>
           </div>
           <ul class="space-y-1.5 text-xs text-[var(--muted-foreground)] list-disc pl-4 leading-relaxed">
-            <li><strong>Phase 1–2 (1-on-1 Priority — H1–H15 &amp; F1, F3, F5, F6, F7):</strong> Live 1.5B–7B checks, 3-Regime recall (H1/H5/H7), 50+ turn LoRA curve, Speech PG (H8), anti-coercion &amp; mirror/partner voice (<button class="term-ref" data-ref="bayesian_truth">Bayesian Posterior / F1–F7 ↗</button>), and homeostatic <math><mi>&#x3B2;</mi><mo>(</mo><mi>E</mi><mo>)</mo></math> (F5).</li>
+            <li><strong>Phase 1–2 (1-on-1 Priority — H1–H17, H20–H21 &amp; F1, F3, F5, F6, F7):</strong> Live 1.5B–7B checks, 3-Regime recall (H1/H5/H7), 50+ turn LoRA curve, Speech PG (H8), anti-coercion &amp; mirror/partner voice (<button class="term-ref" data-ref="bayesian_truth">Bayesian Posterior / F1–F7 ↗</button>), and homeostatic <math><mi>&#x3B2;</mi><mo>(</mo><mi>E</mi><mo>)</mo></math> (F5).</li>
             <li><strong>Timing &amp; training-wheel removal:</strong> Timing symmetry (W1/H10), <button class="term-ref" data-ref="tail_clamp">defensive tail mixture (H15 / W8)</button>, cadence timescales (H13), and event-driven SMDPs (H14).</li>
             <li><strong>Phase 3 (Peers &amp; Groups — W2, F2, F4):</strong> Generalize symmetrically across <math><mi>&#x1D4A9;</mi><mo>(</mo><mi>i</mi><mo>)</mo></math> &amp; 1-on-many rooms after 1-on-1 exit gate; verify anti-collusion (F2) &amp; hostile-peer defenses (F4).</li>
             <li><strong>Phase 4 (Optional Boundary Only):</strong> Omi is a relational social network, not a static RAG app; deterministic sensor/verifier edges (<math><msub><mi>j</mi><mtext>phys</mtext></msub></math>) remain strictly opt-in post-core.</li>
@@ -939,48 +939,51 @@
 
       <details class="exp-box" open>
         <summary>
-          <span><strong>Anti-Handcrafting Audit</strong> — Remaining Fixed Constants &amp; Basis Unifications (H4–H15)</span>
+          <span><strong>Hardcoding &amp; Constraints Governance</strong> — Kept Permanently vs. Conditional Readaptations (<code>H4–H21</code>)</span>
           <span class="chev">▸</span>
         </summary>
-        <div class="exp-body overflow-x-auto">
+        <div class="exp-body space-y-3 overflow-x-auto">
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+            <strong>Kept as-is:</strong> (1) <em>Neutral settings &amp; math</em> — zero-init birth, 1:1 conservation, user <code>E</code> / <math><mi>&#x3B2;</mi></math>, numerical epsilons / Mill's ratio / fp16 guard, exact operational <code>status</code> (<code>active</code> / <code>paused</code> / <code>auto_paused</code>), uncapped <code>w_real → 1</code>. (2) <em>Present world-model constraints</em> — LoRA + <math><msub><mi>&#x1D49F;</mi><mi>i</mi></msub></math> factorization, vendor system-prompt stripping, standard neural optimizer hyperparams. <strong>Only readapt the shortcuts below when their trigger condition fires:</strong>
+          </p>
           <table class="w-full text-left border-collapse text-xs">
             <thead>
               <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
-                <th class="py-2 pr-3 font-medium">Fixed Setting Today</th>
-                <th class="py-2 pr-3 font-medium">Why It Exists Now</th>
-                <th class="py-2 font-medium">Principled Basis Replacement</th>
+                <th class="py-2 pr-3 font-medium">Current Shortcut</th>
+                <th class="py-2 pr-3 font-medium">Why Today (Bottleneck) &amp; Readapt Condition</th>
+                <th class="py-2 font-medium">Basis Replacement</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-[var(--border)]">
               <tr>
-                <td class="py-2 pr-3 font-mono text-[var(--warning)] whitespace-nowrap">±2.5 timing clamp (W8)</td>
-                <td class="py-2 pr-3">Prevents −400 nat log-normal tail outliers from blowing up PPO critic / <math><mover><mi>J</mi><mo>&#xAF;</mo></mover></math>.</td>
-                <td class="py-2"><strong>H15 (Defensive Mixture):</strong> <math><mo>(</mo><mn>1</mn><mo>&#x2212;</mo><mi>&#x3B5;</mi><mo>)</mo><mi>Q</mi><mo>+</mo><mi>&#x3B5;</mi><msub><mi>P</mi><mtext>world</mtext></msub></math> bounds tails analytically with exact telescoping.</td>
+                <td class="py-2 pr-3 font-mono text-[var(--warning)] whitespace-nowrap">±2.5 time · ±3 space · [−3.5, 4.5] i_rel</td>
+                <td class="py-2 pr-3">Blocks −400 nat tail blowups. <em>Readapt if</em> W8 tail drift or bound saturation appears in Colab traces.</td>
+                <td class="py-2"><strong>H15 (Defensive Mixture):</strong> <math><mo>(</mo><mn>1</mn><mo>&#x2212;</mo><mi>&#x3B5;</mi><mo>)</mo><mi>Q</mi><mo>+</mo><mi>&#x3B5;</mi><msub><mi>P</mi><mtext>world</mtext></msub></math> bounds tails analytically with exact additivity &amp; telescoping.</td>
               </tr>
               <tr>
-                <td class="py-2 pr-3 font-mono text-[var(--warning)] whitespace-nowrap">avg_j_tau = 1800s · ema_tau = 45s</td>
-                <td class="py-2 pr-3">Fixed stopwatches assuming ~30m sessions &amp; &lt;45s spam bursts.</td>
-                <td class="py-2"><strong>H13:</strong> Scale timescales to each peer's learned cadence <math><mi>E</mi><mo>[</mo><mi>&#x394;</mi><mi>t</mi><mo>]</mo></math> + TD-driven <math><mover><mi>J</mi><mo>&#xAF;</mo></mover></math>.</td>
+                <td class="py-2 pr-3 font-mono text-[var(--warning)] whitespace-nowrap">recent[-3:] · 12 turns · 384 tok · top_k=3 · 0.16</td>
+                <td class="py-2 pr-3">Fast CPU <code>135M</code> heuristic &amp; T4 VRAM guard. <em>Readapt if</em> Check 3c misses paraphrases or context/fixed <code>k=3</code> hurts net <math><mi>&#x394;</mi><mi>J</mi></math> on GPU.</td>
+                <td class="py-2"><strong>H5 + H16 (vs. H1/H7):</strong> <code>h_ctx</code> recall + model/VRAM ceiling + <math><mi>&#x394;</mi><msub><mi>I</mi><mtext>adapt</mtext></msub><mo>&gt;</mo><mi>&#x3B2;</mi><msub><mi>c</mi><mtext>mem</mtext></msub></math> gate (3-Regime Benchmark).</td>
               </tr>
               <tr>
-                <td class="py-2 pr-3 font-mono text-[var(--warning)] whitespace-nowrap">S_Q &lt; 0.10 / 60s · express_cap = 2</td>
-                <td class="py-2 pr-3">Waiting/spam brakes needed because heartbeats chop quiet time into 3.5s RL slices.</td>
-                <td class="py-2"><strong>H14 + H6:</strong> True event-driven SMDP sojourns + survival-conditioned initiation.</td>
+                <td class="py-2 pr-3 font-mono text-[var(--warning)] whitespace-nowrap">1800s · 45s · 15s consol · 0.5× surcharge</td>
+                <td class="py-2 pr-3">Demo stopwatches &amp; 1s spam buffer. <em>Readapt if</em> multi-day or fast 3s chat shows timescale mismatch / wasted update burn.</td>
+                <td class="py-2"><strong>H12 + H13 + H20:</strong> Cadence-normalized / surprise-gated timescales; charge strictly actual <code>u_cost</code>.</td>
               </tr>
               <tr>
-                <td class="py-2 pr-3 font-mono text-[var(--warning)] whitespace-nowrap">hazard [−8, +1] · 0.02·V(0)²</td>
-                <td class="py-2 pr-3">Asymmetric steering damper &amp; critic anchor against quiet-tick drift.</td>
-                <td class="py-2"><strong>H11:</strong> Re-ablate symmetric bounds once H14 removes identical quiet ticks.</td>
+                <td class="py-2 pr-3 font-mono text-[var(--warning)] whitespace-nowrap">3.5s ticks · 0.10/60s · 3.2·tanh · |J̄|≤0.25 · [−8,+1]</td>
+                <td class="py-2 pr-3">Guards quiet-tick PPO drift, cold-start rate blowups &amp; spam. <em>Readapt if</em> Check 2/4 shows ~4% silence misfires or spam stacking.</td>
+                <td class="py-2"><strong>H6 + H11 + H14 + H17:</strong> True event-driven SMDP sojourns, survival hazard, unclamped <math><mover><mi>J</mi><mo>&#xAF;</mo></mover></math> &amp; logits.</td>
               </tr>
               <tr>
-                <td class="py-2 pr-3 font-mono text-[var(--warning)] whitespace-nowrap">TF-IDF top_k = 3 · recent[-3:]</td>
-                <td class="py-2 pr-3">Hardcoded lexical compromise (12 turns dilutes TF-IDF; <code>-1:</code> breaks on <code>"ok"</code>); misses paraphrases &amp; cold topic switches.</td>
-                <td class="py-2"><strong>H5 replaces <code>recent[-3:]</code></strong> with continuous <code>h_ctx</code> recall; test <strong>H1 vs. H5 vs. H7</strong> head-to-head on net <math><mi>&#x394;</mi><mi>J</mi><mo>=</mo><mi>&#x394;</mi><msub><mi>I</mi><mtext>space</mtext></msub><mo>&#x2212;</mo><mi>&#x3B2;</mi><mi>c</mi></math> (3-Regime Benchmark) to keep zero redundant layers.</td>
+                <td class="py-2 pr-3 font-mono text-[var(--warning)] whitespace-nowrap">peer 24 tok · round-robin · 0.40/0.35/0.25</td>
+                <td class="py-2 pr-3">Prevents CPU peer lag &amp; bounce loops (<code>w_real</code> 0.85 cap removed). <em>Readapt in Phase 3</em> when multi-peer GPU runs with per-edge hazard.</td>
+                <td class="py-2"><strong>H18 + H19:</strong> Identical peer physics, per-edge <math><msub><mi>&#x3BB;</mi><mrow><mi>B</mi><mo>,</mo><mi>i</mi><mi>j</mi></mrow></msub></math>, pure realized pairwise MI.</td>
               </tr>
               <tr>
-                <td class="py-2 pr-3 font-mono text-[var(--warning)] whitespace-nowrap">mean I_space · basal = 0.0006/s</td>
-                <td class="py-2 pr-3">Per-token scale &amp; fast demo battery drain (~2.8h idle tank for easy +1d testing).</td>
-                <td class="py-2"><strong>H4 + F5/F6:</strong> Ablate length scaling; production ~0 W idle sleep + homeostatic primal–dual <math><mi>&#x3B2;</mi><mo>(</mo><mi>E</mi><mo>)</mo></math> across <code>135M → 7B+</code>.</td>
+                <td class="py-2 pr-3 font-mono text-[var(--warning)] whitespace-nowrap">rep_pen 1.12 · 64 tok · KL 1.5×/0.5× · basal 0.0006/s</td>
+                <td class="py-2 pr-3">Prevents <code>135M</code> loops &amp; speeds <code>+1d</code> demo drain. <em>Readapt on</em> <code>1.5B–7B</code> GPU / production deployment.</td>
+                <td class="py-2"><strong>W4 + H4 + H21 + F5/F6:</strong> <code>rep_penalty=1.0</code>, primal–dual <math><mi>&#x3B3;</mi></math> &amp; <math><mi>&#x3B2;</mi><mo>(</mo><mi>E</mi><mo>)</mo></math>, ~0 W idle, hardware-calibrated <math><mi>c</mi><mo>(</mo><mi>t</mi><mo>)</mo></math>.</td>
               </tr>
             </tbody>
           </table>
@@ -1003,11 +1006,11 @@
             </div>
             <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-1">
               <div class="font-semibold text-[var(--chart-2)]">Phase 2 — 1-on-1 Hardening</div>
-              <p class="text-[var(--muted-foreground)] leading-relaxed"><code>H1–H15</code> + 1-on-1 axioms: anti-coercion (<code>F1</code>), mirror vs. partner when defying <math><msub><mi>P</mi><mtext>world</mtext></msub></math> (<code>F3</code>), closed <math><msub><mi>r</mi><mtext>supply</mtext></msub><mo>/</mo><mi>&#x3B2;</mi><mo>(</mo><mi>E</mi><mo>)</mo></math> (<code>F5</code>), scale &amp; truth (<code>F6</code>), solo trial (<code>F7</code>).</p>
+              <p class="text-[var(--muted-foreground)] leading-relaxed"><code>H1–H17, H20–H21</code> + 1-on-1 axioms: anti-coercion (<code>F1</code>), mirror vs. partner when defying <math><msub><mi>P</mi><mtext>world</mtext></msub></math> (<code>F3</code>), closed <math><msub><mi>r</mi><mtext>supply</mtext></msub><mo>/</mo><mi>&#x3B2;</mi><mo>(</mo><mi>E</mi><mo>)</mo></math> (<code>F5</code>), scale &amp; truth (<code>F6</code>), solo trial (<code>F7</code>).</p>
             </div>
             <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-1">
               <div class="font-semibold text-[var(--chart-3)]">Phase 3 — Peers &amp; Groups</div>
-              <p class="text-[var(--muted-foreground)] leading-relaxed">Symmetric multi-edge initiation &amp; 1-on-many rooms (<code>W2</code>); anti-collusion (<code>F2</code>), hostile-peer DoS/injection defense (<code>F4</code>), &amp; peer trials (<code>F7</code>).</p>
+              <p class="text-[var(--muted-foreground)] leading-relaxed">Symmetric multi-edge initiation, pure realized-MI compat &amp; 1-on-many rooms (<code>W2, H18–H19</code>); anti-collusion (<code>F2</code>), hostile-peer DoS/injection defense (<code>F4</code>), &amp; peer trials (<code>F7</code>).</p>
             </div>
             <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-1">
               <div class="font-semibold text-[var(--muted-foreground)]">Phase 4 — Optional Boundaries</div>
@@ -1060,7 +1063,7 @@
           <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">Runs on every edit without GPU — deterministic math invariants + browser UI smoke on the fast <code>micro</code> mock.</p>
           <div class="space-y-2 text-xs">
             <div class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)]">
-              <div class="font-semibold">1. Math &amp; B1–B8 Regressions (27 tests, ~35s)</div>
+              <div class="font-semibold">1. Math &amp; B1–B8 Regressions (28 tests, ~40s)</div>
               <code class="text-[var(--code-foreground)]">OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 pytest -v</code>
             </div>
             <div class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)]">
@@ -1075,7 +1078,7 @@
             <h2 class="text-sm font-semibold">Tier 2 — Real-Weight Gate (Colab Pro GPU)</h2>
             <span class="px-2 py-0.5 rounded text-xs font-mono font-semibold bg-[var(--secondary)] text-[var(--primary)]">~1–2m</span>
           </div>
-          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">Runs in <code>notebooks/omi_colab.ipynb</code> for real <code>Qwen2.5-1.5B / 3B / 7B</code> weights, generated text quality, and <code>H1–H15</code> / <code>F1–F7</code> tests.</p>
+          <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">Runs in <code>notebooks/omi_colab.ipynb</code> for real <code>Qwen2.5-1.5B / 3B / 7B</code> weights, generated text quality, and <code>H1–H21</code> / <code>F1–F7</code> tests.</p>
           <div class="space-y-2 text-xs">
             <div class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)]">
               <div class="font-semibold">Cell 3 — Automated GPU Gate (100% Free VRAM)</div>
@@ -1235,8 +1238,8 @@
         intuition: "Pure Log-Normal densities have ultra-light quadratic tails: if a sharp 10s forecast meets an unexpected 10-day absence, raw log(q/p) can explode to −400 nats, nuking the PPO critic.",
         equation: `<math display="block"><msub><mi>Q</mi><mtext>def</mtext></msub><mo>(</mo><mi>&#x394;</mi><mi>t</mi><mo>)</mo><mo>=</mo><mo>(</mo><mn>1</mn><mo>&#x2212;</mo><mi>&#x3B5;</mi><mo>)</mo><mspace width="0.1em"/><msub><mi>Q</mi><mtext>model</mtext></msub><mo>(</mo><mi>&#x394;</mi><mi>t</mi><mo>)</mo><mo>+</mo><mi>&#x3B5;</mi><mspace width="0.1em"/><msub><mi>P</mi><mtext>world</mtext></msub><mo>(</mo><mi>&#x394;</mi><mi>t</mi><mo>)</mo><mspace width="0.5em"/><mo>&#x21D2;</mo><mspace width="0.5em"/><mi>log</mi><mfrac><msub><mi>Q</mi><mtext>def</mtext></msub><msub><mi>P</mi><mtext>world</mtext></msub></mfrac><mo>&#x2265;</mo><mi>log</mi><mi>&#x3B5;</mi></math>`,
         details: [
-          "Current code workaround: hard np.clip(..., -2.5, 2.5) prevents RL blowups, BUT introduces a subtle extreme-tail discrepancy (W8) if unclipped interval_credited_ratio drifts past ±2.5.",
-          "Principled basis fix (H15): a Defensive Mixture (1 − ε)Q + ε·P_world (standard universal prediction!) bounds tail surprise analytically AND preserves 100% exact survival telescoping with zero post-hoc clamp!"
+          "Current code workaround: hard np.clip bounds (−2.5..2.5 on I_time & multi-peer silence, −3..3 on I_space, asymmetric −3.5..4.5 on I_rel) prevent RL blowups, BUT introduce extreme-tail drift (W8) and break exact additivity when bounds saturate.",
+          "Principled basis fix (H15): a Defensive Mixture (1 − ε)Q + ε·P_world (standard universal prediction!) bounds downward log-ratio surprise analytically (≥ log ε) AND preserves 100% exact survival telescoping, I_space = I_speech + I_adapt, and multi-peer linearity with zero post-hoc clamp."
         ],
         related: ["i_sil", "i_time", "spacetime"]
       },
@@ -1285,7 +1288,7 @@
         title: "Bayesian Posterior Agent — Defying P_world & No Central Truth Oracle",
         file: "docs/colab_research_playbook.md (Section 3B)",
         intuition: "Omi is neither a centralized Truth Oracle nor an uncritical sycophant: frozen P_world is the shared world prior, while (𝒟_i, Δ_ψ) is the personal lived posterior bound to physical reality through the human social contract and r_supply(t).",
-        equation: `<math display="block"><msub><mi>Q</mi><mtext>omi</mtext></msub><mo>=</mo><munder><munder><msub><mi>P</mi><mtext>world</mtext></msub><mo>&#x23DF;</mo></munder><mtext>World Prior</mtext></munder><mo>+</mo><munder><munder><mrow><mo>(</mo><msub><mi>&#x394;</mi><mi>&#x3C8;</mi></msub><mo>,</mo><mspace width="0.15em"/><msub><mi>&#x1D49F;</mi><mi>i</mi></msub><mo>)</mo></mrow><mo>&#x23DF;</mo></munder><mtext>Lived Posterior</mtext></munder><mspace width="0.8em"/><mtext>anchored by </mtext><msubsup><mi>D</mi><mtext>KL</mtext><mtext>sym</mtext></msubsup><mspace width="0.2em"/><mo>&amp;</mo><mspace width="0.2em"/><msub><mi>r</mi><mtext>supply</mtext></msub><mo>(</mo><mi>t</mi><mo>)</mo></math>`,
+        equation: `<math display="block"><msub><mi>Q</mi><mtext>omi</mtext></msub><mo>=</mo><munder><mrow class="ub"><msub><mi>P</mi><mtext>world</mtext></msub></mrow><mtext>World Prior</mtext></munder><mo>+</mo><munder><mrow class="ub"><mo>(</mo><msub><mi>&#x394;</mi><mi>&#x3C8;</mi></msub><mo>,</mo><mspace width="0.15em"/><msub><mi>&#x1D49F;</mi><mi>i</mi></msub><mo>)</mo></mrow><mtext>Lived Posterior</mtext></munder><mspace width="0.8em"/><mtext>anchored by </mtext><msubsup><mi>D</mi><mtext>KL</mtext><mtext>sym</mtext></msubsup><mspace width="0.2em"/><mo>&amp;</mo><mspace width="0.2em"/><msub><mi>r</mi><mtext>supply</mtext></msub><mo>(</mo><mi>t</mi><mo>)</mo></math>`,
         details: [
           "Legitimate frontier/personal truth defying P_world: 𝒟_i captures it losslessly on Turn 1; consistent experience elastically shifts Δ_ψ into positive I_adapt without breaking general language.",
           "Persistent objective falsehood: 𝒟_i + Δ_ψ_read learn what the user believes ([user] provenance), while frozen P_world, partner-voice separation (F3), and real-world consequences via r_supply(t) resist delusion capture.",
@@ -1873,10 +1876,10 @@
       { cat: "eval", file: "eval/experiments.py", plain: "9 end-to-end basis verification experiments.", tech: "pause_vs_ghosting · spam · recall · hotswap", status: "Verify" },
       { cat: "eval", file: "eval/ablations.py", plain: "KL/EMA non-forgetting & Pareto β sweep.", tech: "run_ablations", status: "Verify" },
       { cat: "eval", file: "eval/e2e_qa.py", plain: "Playwright browser E2E for CPU micro & Colab GPU.", tech: "--spawn-micro · --url", status: "E2E QA" },
-      { cat: "eval", file: "tests/test_*.py", plain: "27 deterministic unit, math, and B1–B8 regression tests.", tech: "pytest -v", status: "CI Gate" },
+      { cat: "eval", file: "tests/test_*.py", plain: "28 deterministic unit, math, and B1–B8 regression tests.", tech: "pytest -v", status: "CI Gate" },
       { cat: "eval", file: "notebooks/omi_colab.ipynb", plain: "Colab Pro GPU launcher & standardized Tier 2 workflow.", tech: "Cells 1–5", status: "Colab" },
       { cat: "eval", file: "docs/architecture_presentation.html", plain: "Offline interactive architecture deck with Reference Drawer.", tech: "Single-lens · progressive disclosure · MathML", status: "Docs" },
-      { cat: "eval", file: "docs/colab_research_playbook.md", plain: "Unified 1-on-1-first roadmap (Phases 0–4), H1–H15 & F1–F7 tests, live Checks 1–8 (+ opt. 9).", tech: "Phases 0–4 · B1–B8 · W1–W8 · H1–H15 · F1–F7", status: "Docs" }
+      { cat: "eval", file: "docs/colab_research_playbook.md", plain: "Unified 1-on-1-first roadmap (Phases 0–4), H1–H21 & F1–F7, hardcoding governance, Checks 1–8 (+ opt. 9).", tech: "Phases 0–4 · B1–B8 · W1–W8 · H1–H21 · F1–F7", status: "Docs" }
     ];
 
     function renderModules(filter) {
