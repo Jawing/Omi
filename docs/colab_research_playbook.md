@@ -60,10 +60,11 @@
 | **H12** | **Fast/Slow EMA Timescale (`ema_tau_sec = 45s`) & Memory Prompt Format**: Does `45s` over-dampen rapid genuine human chat (`3–5s` turns), and does merging `[user]` memories into turn 0 confuse `Qwen2.5`? | Test fast genuine chat (`5s/turn`) vs. spam (`1s/turn`), and inspect raw formatted prompts in `Check 3`. | Fast genuine chat adapts smoothly while spam stays bounded; memory attribution stays clear in generated replies. |
 | **H13** | **Cadence-Normalized / TD-Driven Timescales (Eliminating `1800s` & `45s` Stopwatches)**: Fixed wall-clock `avg_j_tau_sec = 1800s` (B6) still erases $\bar{J}$ for a 1-letter/day pen-pal, and `ema_tau_sec = 45s` (B7) treats fast 3s friends like spam. | Replace wall-clock `tau_j` with peer-cadence scaling (or differential TD $\bar{J} \leftarrow \bar{J} + \alpha_J \delta_k$ per decision epoch) and gate Fast→Slow consolidation by surprise/KL or peer cadence $E[\Delta t]$. | Scale-invariant behavior from 3-second live chat to 3-day pen-pal threads with zero hardcoded second constants. |
 | **H14** | **True Event-Driven SMDP Sojourns (Eliminating B1's `0.10`/`60s` Wait Threshold & Tick-Chopped Buffers)**: Pushing a `_RolloutStep` every 3.5s quiet tick is the sole reason B1 needed a pending-wait threshold. | Keep heartbeat updating UI/survival/energy continuously, but close RL sojourns only on true SMDP events (arrival, spontaneous initiation, `E=0`, or long-horizon survival shift) / continuous eligibility traces. | Zero arbitrary wait-threshold constants, exact tick invariance, and clean credit assignment across arbitrary human pauses. |
+| **H15** | **Defensive Timing Mixture (Eliminating Hard `[-2.5, +2.5]` Log-Ratio Clamp)**: Pure Log-Normal tails can produce `-400` nat surprise on unexpected 10-day absences; mixing a tiny baseline floor $Q_{\text{def}} = (1-\varepsilon)Q + \varepsilon P_{\text{world}}$ bounds tail surprise analytically ($\ge \log\varepsilon$) while keeping survival telescoping 100% exact. | Replace post-hoc `np.clip(..., -2.5, 2.5)` in [`core/spacetime.py`](../core/spacetime.py#L480) with defensive mixture $Q_{\text{def}}$ (e.g. $\varepsilon = 0.05$). | Exact zero-drift telescoping even under extreme 10-day ghosting outliers, with bounded PPO critic variance and zero post-hoc clipping hack. |
 
 ---
 
-## 4. Blinded Bugs Fixed (B1–B8) & Remaining Warnings Watchlist (W1–W7)
+## 4. Blinded Bugs Fixed (B1–B8) & Remaining Warnings Watchlist (W1–W8)
 
 ### High-Severity Blinded Bugs — Fixed & Regression-Tested (`27/27` pytest)
 - [x] **B1 — 42-Second Premature PPO Punishment in Live Chat** ([`core/channel.py:L576-L590`](../core/channel.py#L576-L590)): Replaced the tick-count-dependent `12`-beat cap with a continuous-time survival horizon (`est.sq_survival < 0.10` and `elapsed >= max(60s, 2 * E[Δt])`), so normal human reading/typing pauses never flush pending speech credit prematurely.
@@ -76,11 +77,12 @@
 - [x] **B8 — Flask API Finite Numeric Validation** ([`ui/server.py:L15-L32`](../ui/server.py#L15-L32)): Rejects `NaN`, `Infinity`, and non-numeric JSON/query inputs cleanly with HTTP `400`.
 - [x] **W3 / W6 / W7 quick fixes**: Propagated `sender` tag consistently into `score_turn`/`learn_read_step`, used owner-isolated vectors in `snapshot()`, and added fused `qkv_proj` LoRA hook support.
 
-### Remaining Open Warnings to Monitor in Colab (W1, W2, W4, W5)
+### Remaining Open Warnings to Monitor in Colab (W1, W2, W4, W5, W8)
 - **W1 — Right-Censored Silence Asymmetry (`Q` vs. `P_world`)** ([`core/spacetime.py:L658-L692`](../core/spacetime.py#L658-L692)): `update_on_silence` updates `Q` (without `0.03 * raw_reg`) while `P_world` never updates on right-censored silence; `_replay` pools transitions across peers.
 - **W2 — Portal Unseeded Peer Chatter & No-Bounce Asymmetry** ([`core/portal.py:L368-L378, L399-L414`](../core/portal.py#L368-L378)): Peer spontaneous messages generate against their unseeded owner context and forward with `allow_reply_bounce=False`; silence initiation target in `tick_continuous` still anchors on `owner`.
 - **W4 — `max_new_tokens = 64` Mid-Sentence Truncation** ([`config.py:L29`](../config.py#L29)): Observe on `Qwen2.5-1.5B/3B` whether raising to `96–128` improves naturalness without excessive energy burn.
 - **W5 — `dt_override` Disables Prequential `use_interval` & Partial Reload State** ([`core/channel.py:L734, L1430`](../core/channel.py#L734)): Mixing `tick_continuous` with explicit `dt_override` skips subtracting credited silence; `export_state()`/`load_state()` does not serialize per-peer `peer_last_h_ctx` / `spacetime._replay`.
+- **W8 — Extreme-Tail Clamping Asymmetry in `spacetime.py`** ([`core/spacetime.py:L480, L536-L537`](../core/spacetime.py#L536-L537)): `evaluate_silence` clips `delta_sil` to `[-2.5, 2.5]` while storing unclipped `ratio_now` in `interval_credited_ratio`, which can break exact telescoping when extreme tails exceed `±2.5` — superseded cleanly by **H15 (Defensive Mixture)**.
 
 ---
 
