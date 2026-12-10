@@ -7,7 +7,7 @@
 ## 1. Progressive Research Roadmap (`User ↔ Omi` First → Multi-Agent)
 
 ### Phase 0 — Core Basis & Structural Fixes (Completed ✅)
-- [x] Exact 3-distribution MI, SMDP differential TD + per-peer `_pending_speech`, decoupled `reply_head`/`init_head`, unbiased birth $\bar{J}$, smooth timing residual, per-edge `h_ctx` isolation, strictly operational `status` (`active` | `paused` | `auto_paused`), uncapped realized-MI compatibility weight (`w_real → 1.0`), atomic checkpoints, and `B1–B8` / `W3, W6, W7` regression-tested (`28/28` pytest + `eval/e2e_qa.py --spawn-micro`).
+- [x] Exact 3-distribution MI, SMDP differential TD + per-peer `_pending_speech`, decoupled `reply_head`/`init_head`, unbiased birth $\bar{J}$, smooth timing residual, per-edge `h_ctx` isolation, strictly operational `status` (`active` | `paused` | `auto_paused`), uncapped realized-MI compatibility weight (`w_real → 1.0`), open-weight-only substrate core (`http_api.py` removed), atomic checkpoints, and `B1–B8` / `W3, W6, W7` regression-tested (`27/27` pytest + `eval/e2e_qa.py --spawn-micro`).
 
 ### Phase 1 — 1-on-1 Live GPU Baseline (`User ↔ Omi`, `Qwen2.5-1.5B` & `3B`) — NEXT
 > Establish real-weight ground truth on 1-on-1 human–Omi dialogue before adding multi-agent complexity.
@@ -84,26 +84,26 @@
 
 ### 3B. Hardcoding & Constraints Governance — What Stays vs. When We Readapt
 
-- **1. Keep Permanently (Neutral Birth & Pure Math):** Zero-init birth ($Q_{\text{omi}} \equiv P_{\text{world}}$, `50/50` reply, `0.5` compat), `1:1` energy deduction & `E = 0 → 0 W`, external `r_supply(t)` & $\beta$, numerical guards (`1e-6`–`1e-300`, Mill's ratio `z > 4.5`, `fp16` `256×` grad scale, $\rho = 1/\text{day}$), strictly physical `status` (`active` | `paused` | `auto_paused`), uncapped `w_real → 1`.
-- **2. Keep Under Present Hardware / Models:** LoRA + $\mathcal{D}_i$ factorization (`rank=4`, `top_k=6`, `kl_target=0.05`), vendor system-prompt stripping ([`substrates/hf_open.py:L32-L39`](../substrates/hf_open.py#L32-L39)), standard neural optimizer hyperparams. *(Scope note: [`substrates/http_api.py`](../substrates/http_api.py) exists only for closed APIs that withhold weights/logprobs — candidate simplification: focus core strictly on open-weight PyTorch + `micro` CI fixture.)*
+- **1. Keep Permanently (Neutral Birth & Pure Math):** Zero-init birth ($Q_{\text{omi}} \equiv P_{\text{world}}$, `50/50` reply, `0.5` compat), `1:1` energy deduction & `E = 0 → 0 W`, external `r_supply(t)` & $\beta$, uninformative Turn-0 timing prior (`0.05 Hz`, `σ₀=2.20`, immediately overwritten per peer), numerical guards (`1e-6`–`1e-300`, Mill's ratio `z > 4.5`, `fp16` `256×` grad scale, $\rho = 1/\text{day}$), strictly physical `status` (`active` | `paused` | `auto_paused`), uncapped `w_real → 1`.
+- **2. Keep Under Present Hardware / Models:** Open-weight PyTorch core (`HFOpenSubstrate` + `micro` CI fixture — closed-source `http_api.py` removed since closed APIs cannot compute real $I_{\text{space}}$, $h_{\text{ctx}}$, or $\Delta_\psi$), LoRA + $\mathcal{D}_i$ factorization (`rank=4`, `top_k=6`, `kl_target=0.05`), vendor system-prompt stripping ([`substrates/hf_open.py:L32-L39`](../substrates/hf_open.py#L32-L39)), standard neural optimizer hyperparams.
 - **3. Current Shortcuts — Readapt ONLY When Their Trigger Fires:**
 
-| Current Shortcut | Bottleneck Today | Readapt ONLY If This Fires | Target Basis |
+| Current Shortcut | Bottleneck / Assumption Today | Readapt ONLY If This Fires | Target Basis |
 |---|---|---|---|
-| `recent_ctx[-3:]` + TF-IDF | Fast CPU lookup after `B4` | `Check 3c` misses paraphrases on `1.5B–3B` | **H5** |
+| `recent_ctx[-3:]` + TF-IDF | Fast CPU lexical lookup after `B4` | `Check 3c` misses paraphrases on `1.5B–3B` | **H5** |
 | `12` turns · `384/320` tok · `top_k=3` · `0.16` · FIFO `1024` | CPU `135M` speed & T4 VRAM guard | GPU dialogue clips or fixed `k=3` hurts net $\Delta J$ | **H16** |
 | `±2.5` time · `±3` space · `[-3.5, 4.5]` `i_rel` | Blocks `-400` nat tail critic explosions | `W8` tail drift or bound saturation in Colab traces | **H15** |
 | `1800s` · `45s` · `15s` consol · `0.5×` surcharge | Demo timescales & 1s spam buffer | Multi-day or fast 3s chat shows mismatch / wasted burn | **H12 + H13 + H20** |
-| `3.5s` ticks · `0.10/60s` · `3.2·tanh` · `|J̄|≤0.25` · `[-8,+1]` | Stops quiet-tick PPO drift & spam | Check 2/4 shows ~4% misfires or spam stacking | **H6 + H11 + H14 + H17** |
-| `peer 24 tok` · round-robin · `0.40/0.35/0.25` | Prevents CPU lag & bounce loops | Phase 3 multi-peer GPU runs with per-edge hazard | **H18 + H19** |
-| `rep_pen 1.12` · `64 tok` · KL `1.5×/0.5×` · `basal 0.0006/s` | Stops `135M` loops & speeds `+1d` demo | `1.5B–7B` GPU / production (truncation, drain, KL jitter) | **W4 + H21 + F5** |
-| `mean` $I_{\text{space}}$ · Speech PG · `time_mlp` · 3-comp timing | Unablated initial defaults | Controlled Colab ablation shows strict net $\Delta J$ / fluency win | **H1–H4, H7–H10** |
+| `3.5s` ticks · `0.10/60s` · `3.2·tanh` · `|J̄|≤0.25` · `[-8,+1]` · `0.02·V(0)²` · `adv ∈ [-4,4]` | Stops quiet-tick PPO drift & spam | Check 2/4 shows ~4% misfires or spam stacking | **H6 + H11 + H14 + H17** |
+| `peer 24 tok` · round-robin · `0.40/0.35/0.25` (`n₀=2` shrinkage) | Prevents CPU lag & bounce loops | Phase 3 multi-peer GPU runs with per-edge hazard | **H18 + H19** |
+| `temp=0.80, top_p=0.92, rep_pen=1.12` · `64 tok` · KL `1.5×/0.5×` · `basal 0.0006/s` · `1:10` tok cost | Stops `135M` loops & speeds `+1d` demo | `1.5B–7B` GPU / production (truncation, drain, KL jitter) | **W4 + H21 + F5** |
+| `mean` $I_{\text{space}}$ · Speech PG · `time_mlp` · 3-comp timing (`0.62` decay, `σ∈[0.35, 2.6]`, `0.03·reg`) | Unablated initial defaults | Controlled Colab ablation shows strict net $\Delta J$ / fluency win | **H1–H4, H7–H10** |
 
 ---
 
 ## 4. Regression Ledger (`B1–B8`) & Open Watchlist (`W1–W8`)
 
-- **Fixed & Verified (`28/28` pytest):** `B1` premature 42s PPO flush ([`core/channel.py:L576`](../core/channel.py#L576-L590)) · `B2` forced-silence off-policy PPO ([`core/channel.py:L1062`](../core/channel.py#L1062-L1268)) · `B3` lingering disconnected peers (`drop_peer`, [`core/portal.py:L184`](../core/portal.py#L184-L193)) · `B4` hindsight retrieval leak ([`core/channel.py:L728`](../core/channel.py#L728-L905)) · `B5` CUDA `fp16` NaN & `>320`-tok LCP drift ([`substrates/hf_open.py:L595`](../substrates/hf_open.py#L595-L632)) · `B6` `avg_j_tau_sec` ([`config.py:L98`](../config.py#L98)) · `B7` idle EMA duration ([`core/channel.py:L474`](../core/channel.py#L474-L492)) · `B8` finite Flask API validation ([`ui/server.py:L15`](../ui/server.py#L15-L32)) · `W3/W6/W7` sender tags, owner vectors, fused `qkv_proj`.
+- **Fixed & Verified (`27/27` pytest):** `B1` premature 42s PPO flush ([`core/channel.py:L576`](../core/channel.py#L576-L590)) · `B2` forced-silence off-policy PPO ([`core/channel.py:L1062`](../core/channel.py#L1062-L1268)) · `B3` lingering disconnected peers (`drop_peer`, [`core/portal.py:L184`](../core/portal.py#L184-L193)) · `B4` hindsight retrieval leak ([`core/channel.py:L728`](../core/channel.py#L728-L905)) · `B5` CUDA `fp16` NaN & `>320`-tok LCP drift ([`substrates/hf_open.py:L595`](../substrates/hf_open.py#L595-L632)) · `B6` `avg_j_tau_sec` ([`config.py:L88`](../config.py#L88)) · `B7` idle EMA duration ([`core/channel.py:L474`](../core/channel.py#L474-L492)) · `B8` finite Flask API validation ([`ui/server.py:L15`](../ui/server.py#L15-L32)) · `W3/W6/W7` sender tags, owner vectors, fused `qkv_proj`.
 - **Open Warnings:**
   - **W1** *(Phase 2 / `H10`)*: Right-censored silence updates `Q` without updating `P_world`; `_replay` pools across peers ([`core/spacetime.py:L658`](../core/spacetime.py#L658-L692)).
   - **W2** *(Phase 3 / `H19`)*: Peer spontaneous chatter uses unseeded owner context (`allow_reply_bounce=False`); initiation still anchors on `owner` ([`core/portal.py:L368`](../core/portal.py#L368-L378)).
@@ -118,7 +118,7 @@
 ### Standardized Testing Split (Chat VM CPU vs. Colab Pro GPU)
 | Tier | Environment | Commands | Runtime | What It Verifies |
 |---|---|---|---|---|
-| **Tier 1 (Fast Prototyping Gate)** | Chat VM (CPU) | `OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 pytest -v` + `python3 eval/e2e_qa.py --spawn-micro` | **~45s total** (~35s pytest + ~10s Playwright) | All 28 deterministic math/basis invariants, B1–B8 regressions, and full browser UI/DOM/API smoke without slow CPU LLM decoding. |
+| **Tier 1 (Fast Prototyping Gate)** | Chat VM (CPU) | `OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 pytest -v` + `python3 eval/e2e_qa.py --spawn-micro` | **~45s total** (~35s pytest + ~10s Playwright) | All 27 deterministic math/basis invariants, B1–B8 regressions, and full browser UI/DOM/API smoke without slow CPU LLM decoding. |
 | **Tier 2 (Real-Weight & Text Gate)** | **Colab Pro GPU** (L4 / A100 / T4) | [`notebooks/omi_colab.ipynb`](../notebooks/omi_colab.ipynb) Cells 1–5 (`eval`, `ablate`, 1-on-1 Checks `1–8` + optional Check `9`, optional `eval/e2e_qa.py --url`) | **~1–2 min** on L4/A100 | Real `1.5B–7B` open weights, CUDA `bf16`/`fp16` dynamics, actual human text fluency/recall, `1.5B → 3B` Drive hotswap, and `H1–H21` / `F1–F7` empirical tests. |
 
 ### Step 0 — Launch & Automated Sanity on Colab Pro GPU

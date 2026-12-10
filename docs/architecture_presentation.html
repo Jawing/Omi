@@ -1040,7 +1040,7 @@
 
       <details class="exp-box">
         <summary>
-          <span><strong>Complete Repository Map</strong> — Browse all 22 modules in <code>Jawing/Omi</code></span>
+          <span><strong>Complete Repository Map</strong> — Browse all 21 modules in <code>Jawing/Omi</code></span>
           <span class="chev">▸</span>
         </summary>
         <div class="exp-body space-y-3">
@@ -1081,7 +1081,7 @@
           <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">Runs on every edit without GPU — deterministic math invariants + browser UI smoke on the fast <code>micro</code> mock.</p>
           <div class="space-y-2 text-xs">
             <div class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)]">
-              <div class="font-semibold">1. Math &amp; B1–B8 Regressions (28 tests, ~40s)</div>
+              <div class="font-semibold">1. Math &amp; B1–B8 Regressions (27 tests, ~40s)</div>
               <code class="text-[var(--code-foreground)]">OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 pytest -v</code>
             </div>
             <div class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)]">
@@ -1885,8 +1885,7 @@
       { cat: "core", file: "core/checkpoint.py", plain: "Crash-safe atomic save/load & model hotswap.", tech: "save_portal_checkpoint · v1/v2 restore", status: "Lifecycle" },
       { cat: "core", file: "core/trace.py", plain: "Thread-safe JSONL event history logger.", tech: "TraceLogger", status: "Logs" },
       { cat: "substrates", file: "substrates/hf_open.py", plain: "Open-weight LLM + per-agent KL-anchored Fast/Slow LoRA.", tech: "HFOpenSubstrate · score_turn · _safe_adapter_step · LCP", status: "Basis + Emp." },
-      { cat: "substrates", file: "substrates/router.py", plain: "Registry sharing one frozen base model & hotswaps.", tech: "SubstrateRouter", status: "Infra" },
-      { cat: "substrates", file: "substrates/http_api.py", plain: "Zero-persona HTTP client (Ollama, OpenAI, Gemini, Claude).", tech: "HTTPSubstrate", status: "Adapter" },
+      { cat: "substrates", file: "substrates/router.py", plain: "Open-weight model hotswap registry sharing one frozen base model.", tech: "SubstrateRouter", status: "Infra" },
       { cat: "substrates", file: "substrates/micro.py", plain: "Sub-millisecond deterministic mock for fast CI.", tech: "MicroStatisticalSubstrate", status: "Mock" },
       { cat: "ui", file: "ui/server.py", plain: "Flask API with strict finite numeric validation (B8).", tech: "create_app · _parse_finite_float", status: "API" },
       { cat: "ui", file: "ui/static/index.html", plain: "Minimal chat UI + collapsible Glass-Box Inspector.", tech: "Diff-checked poll · survival canvas · peer controls", status: "Frontend" },
@@ -1894,7 +1893,7 @@
       { cat: "eval", file: "eval/experiments.py", plain: "9 end-to-end basis verification experiments.", tech: "pause_vs_ghosting · spam · recall · hotswap", status: "Verify" },
       { cat: "eval", file: "eval/ablations.py", plain: "KL/EMA non-forgetting & Pareto β sweep.", tech: "run_ablations", status: "Verify" },
       { cat: "eval", file: "eval/e2e_qa.py", plain: "Playwright browser E2E for CPU micro & Colab GPU.", tech: "--spawn-micro · --url", status: "E2E QA" },
-      { cat: "eval", file: "tests/test_*.py", plain: "28 deterministic unit, math, and B1–B8 regression tests.", tech: "pytest -v", status: "CI Gate" },
+      { cat: "eval", file: "tests/test_*.py", plain: "27 deterministic unit, math, and B1–B8 regression tests.", tech: "pytest -v", status: "CI Gate" },
       { cat: "eval", file: "notebooks/omi_colab.ipynb", plain: "Colab Pro GPU launcher & standardized Tier 2 workflow.", tech: "Cells 1–5", status: "Colab" },
       { cat: "eval", file: "docs/architecture_presentation.html", plain: "Offline interactive architecture deck with Reference Drawer.", tech: "Single-lens · progressive disclosure · MathML", status: "Docs" },
       { cat: "eval", file: "docs/colab_research_playbook.md", plain: "Unified 1-on-1-first roadmap (Phases 0–4), H1–H21 & F1–F7, hardcoding governance, Checks 1–8 (+ opt. 9).", tech: "Phases 0–4 · B1–B8 · W1–W8 · H1–H21 · F1–F7", status: "Docs" }

@@ -36,6 +36,9 @@ def test_flask_api_model_display_readapt_save_fast_forward_and_ui() -> None:
             "thoughtBox",
             "Refl 5%",
             'value="micro"',
+            'value="ollama"',
+            "apiModal",
+            "btnApi",
         ):
             assert forbidden not in html, f"Unexpected legacy UI string found: {forbidden}"
 
@@ -94,7 +97,7 @@ def test_flask_api_model_display_readapt_save_fast_forward_and_ui() -> None:
         assert client.post("/api/pause", json={"paused": False}).get_json()["active"] is True
 
         assert abs(client.post("/api/physics", json={"metabolic_beta": 2.75}).get_json()["physics"]["metabolic_beta"] - 2.75) < 1e-5
-        assert client.post("/api/api_config", json={"provider": "openai", "model_id": "gpt-4o-mini", "api_key": "test"}).get_json()["substrate_active"] == "api_openai"
+        assert client.post("/api/substrate", json={"substrate": "micro"}).get_json()["substrate_active"] == "micro"
 
         sr = client.post("/api/reset", json={}).get_json()
         assert sr["step"] == 0 and sr["active"] is True and sr["messages"] == []

@@ -1354,15 +1354,6 @@ class OmiChatRoom:
             self.logger.log("substrate_switch", {"active": self.router.active_name, "model_id": target_mid})
             return self.snapshot()
 
-    def configure_api(
-        self, *, provider: str, model_id: str, base_url: str = "", api_key: str = "", activate: bool = True
-    ) -> dict[str, Any]:
-        with self._lock:
-            name = self.router.register_api(provider=provider, model_id=model_id, base_url=base_url, api_key=api_key)
-            if activate:
-                return self.set_substrate(name)
-            return self.snapshot()
-
     def update_physics(
         self,
         *,

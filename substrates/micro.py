@@ -1,7 +1,8 @@
-"""Lightweight deterministic token-level substrate for automated unit tests and offline checks."""
+"""Lightweight deterministic token-level CI fixture for automated unit tests and offline checks."""
 
 from __future__ import annotations
 
+import hashlib
 import math
 import time
 from typing import Any
@@ -9,7 +10,109 @@ from typing import Any
 import numpy as np
 
 from substrates.base import MetabolicCost, TurnScore, WorldNormSubstrate
-from substrates.http_api import empirical_world_token_lps, hash_semantic_vec
+
+
+def hash_semantic_vec(text: str, dim: int = 64) -> np.ndarray:
+    """Deterministic bag-of-word + bigram + char-trigram projection into a unit-norm vector (CI fixture only)."""
+    vec = np.zeros(int(dim), dtype=np.float32)
+    low = (text or "").lower().strip()
+    if not low:
+        return vec
+    tokens = [w for w in low.replace("\n", " ").split(" ") if w]
+    feats: list[tuple[str, float]] = [(f"w:{w}", 1.0) for w in tokens]
+    for i in range(len(tokens) - 1):
+        feats.append((f"b:{tokens[i]}_{tokens[i+1]}", 0.7))
+    padded = f" {low[:240]} "
+    for i in range(max(0, len(padded) - 2)):
+        feats.append((f"c:{padded[i:i+3]}", 0.25))
+    for feat, wt in feats:
+        h = hashlib.blake2b(feat.encode("utf-8"), digest_size=8).digest()
+        idx = int.from_bytes(h[:4], "little") % int(dim)
+        sign = 1.0 if (h[4] & 1) == 0 else -1.0
+        vec[idx] += sign * wt
+    norm = float(np.linalg.norm(vec))
+    if norm > 1e-6:
+        vec /= norm
+    return vec
+
+
+def empirical_world_token_lps(text: str, context: list[dict[str, Any]]) -> tuple[list[str], list[float]]:
+    """Per-token empirical context-conditioned World Norm log-probabilities for the deterministic CI mock."""
+    norm_txt = " ".join((text or "").lower().strip().split())
+    if not norm_txt:
+        return [], []
+    toks = [w.strip(".,!?;:\"'()[]{}") for w in norm_txt.split() if w.strip(".,!?;:\"'()[]{}")]
+    if not toks:
+        toks = [norm_txt]
+
+    recent = context[-12:] if context else []
+    recent_norm = [
+        " ".join(str(tr.get("text", "")).lower().strip().split())
+        for tr in recent
+        if str(tr.get("text", "")).strip()
+    ]
+
+    exact_repeats = sum(1 for r in recent_norm if r == norm_txt)
+    if exact_repeats > 0:
+        p_rep = float(exact_repeats) / (float(exact_repeats) + 0.5)
+        tail_same = 0
+        for r in reversed(recent_norm):
+            if r == norm_txt:
+                tail_same += 1
+            else:
+                break
+        if tail_same >= 2:
+            p_rep = max(p_rep, float(tail_same + 1) / (float(tail_same) + 1.15))
+        lp_rep = float(math.log(min(0.995, max(1e-4, p_rep))))
+        return toks, [lp_rep for _ in toks]
+
+    unigram_counts: dict[str, int] = {}
+    bigram_counts: dict[tuple[str, str], int] = {}
+    total_ctx_toks = 0
+    for r in recent_norm:
+        rtoks = [w.strip(".,!?;:\"'()[]{}") for w in r.split() if w.strip(".,!?;:\"'()[]{}")]
+        for idx, w in enumerate(rtoks):
+            unigram_counts[w] = unigram_counts.get(w, 0) + 1
+            total_ctx_toks += 1
+            if idx + 1 < len(rtoks):
+                bg = (w, rtoks[idx + 1])
+                bigram_counts[bg] = bigram_counts.get(bg, 0) + 1
+
+    n_toks = len(toks)
+    uniq_ratio = float(len(set(toks))) / float(max(1, n_toks))
+    mean_word_len = float(sum(len(w) for w in toks)) / float(max(1, n_toks))
+    char_counts: dict[str, int] = {}
+    for ch in norm_txt:
+        char_counts[ch] = char_counts.get(ch, 0) + 1
+    n_ch = float(len(norm_txt))
+    char_ent = -sum((c / n_ch) * math.log(c / n_ch) for c in char_counts.values())
+
+    prior_vocab = 2.0 + 4.0 * max(0.0, mean_word_len - 1.5) * (0.4 + 0.6 * uniq_ratio)
+    complexity_scale = min(1.0, (char_ent / 1.4) * (0.35 + 0.65 * uniq_ratio))
+    if n_toks == 1 and len(toks[0]) <= 2:
+        complexity_scale *= 0.45
+    scale = max(0.05, complexity_scale)
+
+    token_lps: list[float] = []
+    for i, w in enumerate(toks):
+        c_w = unigram_counts.get(w, 0)
+        p_uni = (c_w + 0.35) / (total_ctx_toks + prior_vocab)
+        if i > 0:
+            prev_w = toks[i - 1]
+            c_prev = unigram_counts.get(prev_w, 0)
+            c_bg = bigram_counts.get((prev_w, w), 0)
+            p_bi = (c_bg + 0.5 * p_uni) / (c_prev + 0.5)
+            p_tok = 0.6 * p_bi + 0.4 * p_uni
+        else:
+            p_tok = p_uni
+        token_lps.append(float(math.log(max(1e-5, min(0.99, p_tok))) * scale))
+    return toks, token_lps
+
+
+def empirical_world_log_prob(text: str, context: list[dict[str, Any]]) -> float:
+    """Mean empirical context-conditioned World Norm log-probability for the CI mock."""
+    _, lps = empirical_world_token_lps(text, context)
+    return float(sum(lps) / len(lps)) if lps else 0.0
 
 
 def _sigmoid(x: float) -> float:

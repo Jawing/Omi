@@ -229,10 +229,9 @@ def test_fast_slow_continuous_time_ema_lora_and_legacy_checkpoint_compat() -> No
 
 
 def test_model_size_invariant_energy_scaling_and_timing_reserve() -> None:
-    """Verify compute cost scales consistently from 135M to 8B (and HTTP) and idle consolidation respects E[dt] reserve."""
+    """Verify compute cost scales consistently from 135M to 8B and idle consolidation respects E[dt] reserve."""
     import time
     from substrates.hf_open import HFOpenSubstrate
-    from substrates.http_api import HTTPSubstrate
 
     t0 = time.perf_counter()
     s_small = HFOpenSubstrate(model_id="small-135m")
@@ -246,12 +245,6 @@ def test_model_size_invariant_energy_scaling_and_timing_reserve() -> None:
     assert c_large.flops_m > c_small.flops_m * 50.0
     assert abs(c_large.c_scalar - c_small.c_scalar) < 0.01
     assert c_large.c_scalar < 0.15  # 8B model never auto-pauses in 1-2 turns!
-
-    # HTTPSubstrate with slow 10s reply still stays reasonably bounded (no 1.20 E drain per message!)
-    hs = HTTPSubstrate(name="ollama", provider="ollama", model_id="qwen2.5:3b")
-    hs._call_once = lambda msgs, temp=0.8, top_p=0.92, max_tokens=64: ("Calm answer.", 100, 40)  # type: ignore[method-assign]
-    _, _, _, c_http = hs.generate([{"sender": "You", "text": "Hello"}])
-    assert c_http.c_scalar < 0.12
 
     # Timing-derived idle consolidation reserve: consolidates when spare E > c_basal*E[dt], conserves on 3-day wait
     room = OmiChatRoom(

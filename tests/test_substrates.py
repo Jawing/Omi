@@ -1,4 +1,4 @@
-"""Tests for token-level substrates: micro mock, HTTP proxy, and local SmolLM2-135M-Instruct LoRA + time embedding."""
+"""Tests for open-weight token-level substrates: micro CI fixture and local SmolLM2-135M-Instruct LoRA + time embedding."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ import torch
 
 from config import SubstrateConfig
 from substrates.hf_open import HFOpenSubstrate
-from substrates.http_api import HTTPSubstrate
 from substrates.micro import MicroStatisticalSubstrate
 from substrates.router import SubstrateRouter
 
@@ -44,30 +43,6 @@ def test_micro_substrate_neutral_birth_speech_counterfactual_adaptation_and_hots
     assert abs(sub.score_turn("Steady winter barometric pressure logs keep calibration reliable.", ctx, node_id="local").omi_log_prob - ts1.omi_log_prob) < 1e-5
     # Foreign LoRA state rejected cleanly without crashing
     assert sub.load_adapter("local", {"kind": "hf_lora_adapter", "lora_a": {"l24_q_proj": torch.zeros(4, 576)}}) is False
-
-
-def test_http_substrate_zero_persona_proxy_tier() -> None:
-    sub = HTTPSubstrate(name="api_openai", provider="openai", model_id="gpt-4o-mini")
-    captured: list[list[dict[str, str]]] = []
-
-    def fake_call(messages: list[dict[str, str]], temp: float, top_p: float, max_tokens: int) -> tuple[str, int, int]:
-        captured.append(list(messages))
-        return "A clear grounded reply about cadence and timing.", 20, 10
-
-    sub._call_once = fake_call  # type: ignore[method-assign]
-    ctx = [
-        {"sender": "You", "text": "Tell me about silence and timing."},
-        {"sender": "peer-1", "text": "Noticed a steady rhythm too."},
-    ]
-    txt, h_ctx, meta, cost = sub.generate(ctx, node_id="local", retrieved_memories=["[user] Earlier cadence note."])
-    assert len(captured) == 1
-    assert all(m["role"] != "system" for m in captured[0])
-    assert "[peer-1]: Noticed a steady rhythm too." in captured[0][0]["content"]
-    assert "[user] Earlier cadence note." in captured[0][0]["content"]
-    assert txt.startswith("A clear grounded reply")
-    assert h_ctx.shape == (sub.hidden_size,)
-    assert meta["mode"] == "proxy_http_zero_persona"
-    assert 0.005 <= cost.c_scalar < 0.05
 
 
 def test_hf_open_substrate_real_smollm2_3dist_lora_etime_memory_and_safe_hotswap() -> None:
@@ -165,9 +140,11 @@ def test_hf_open_substrate_real_smollm2_3dist_lora_etime_memory_and_safe_hotswap
 def test_substrate_router_registration_and_switching() -> None:
     router = SubstrateRouter(SubstrateConfig(active_substrate="micro"))
     assert router.active_name == "micro"
-    api_name = router.register_api(provider="gemini", model_id="gemini-2.0-flash", api_key="test-key")
-    assert api_name == "api_gemini"
-    assert router.set_active(api_name) == "api_gemini"
+    custom = HFOpenSubstrate(model_id="Qwen/Qwen2.5-1.5B-Instruct", name="hf_qwen_1_5b")
+    router.register(custom)
+    assert router.set_active("hf_qwen_1_5b") == "hf_qwen_1_5b"
     info = router.list_info()
     assert any(s["name"] == "hf_instruct" and s["tier"] == "whitebox" for s in info)
-    assert any(s["name"] == "api_gemini" and s["active"] for s in info)
+    assert any(s["name"] == "hf_base" and s["tier"] == "whitebox" for s in info)
+    assert any(s["name"] == "hf_qwen_1_5b" and s["active"] for s in info)
+    assert all(s["tier"] != "blackbox" for s in info)

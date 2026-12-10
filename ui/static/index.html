@@ -533,41 +533,6 @@
     .st-paused { background: #ECEEF8; color: #5C6488; }
     .st-auto_paused { background: #FBF3E2; color: #9F6F1D; }
 
-    /* API Modal */
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(44, 49, 73, 0.25);
-      backdrop-filter: blur(3px);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      z-index: 50;
-    }
-    .modal-backdrop.open { display: flex; }
-    .modal {
-      background: #F7F8FD;
-      border: 1px solid #D4DAF0;
-      border-radius: 16px;
-      padding: 20px;
-      width: 410px;
-      max-width: 92vw;
-      box-shadow: 0 18px 42px rgba(44, 49, 73, 0.14);
-    }
-    .modal h3 { font-size: 15px; margin-bottom: 6px; }
-    .modal p { font-size: 12.5px; color: #5C6488; margin-bottom: 12px; }
-    .field { margin-bottom: 10px; }
-    .field label { display: block; font-size: 12px; color: #5C6488; margin-bottom: 4px; }
-    .field input, .field select {
-      width: 100%;
-      background: #FFFFFF;
-      border: 1px solid #D4DAF0;
-      border-radius: 8px;
-      padding: 7px 10px;
-      outline: none;
-    }
-    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
-
     @media (max-width: 960px) {
       .inspector { position: absolute; right: 0; top: 0; bottom: 0; z-index: 30; box-shadow: -8px 0 24px rgba(44,49,73,0.08); }
     }
@@ -584,13 +549,11 @@
     </div>
 
     <div class="topbar-controls">
-      <span id="activeModelBadge" class="model-pill" title="Active local or remote model">SmolLM2-135M-Instruct · cpu</span>
-      <select id="substrateSelect" class="ctrl-select" title="Switch model substrate">
+      <span id="activeModelBadge" class="model-pill" title="Active open-weight model">SmolLM2-135M-Instruct · cpu</span>
+      <select id="substrateSelect" class="ctrl-select" title="Switch open-weight model substrate">
         <option value="hf_instruct">Local Instruct</option>
         <option value="hf_base">Local Base</option>
-        <option value="ollama">Ollama</option>
       </select>
-      <button id="btnApi" class="btn" type="button" title="Configure external API endpoint">API</button>
       <button id="btnInspector" class="btn" type="button" title="Toggle Inspector (I)">≡</button>
       <button id="btnReset" class="btn" type="button" title="Reset agent state">Reset</button>
     </div>
@@ -747,38 +710,6 @@
       </div>
     </aside>
   </main>
-
-  <div id="apiModal" class="modal-backdrop">
-    <div class="modal">
-      <h3>Connect External Model</h3>
-      <p>Sends conversation context directly without hidden persona prompts.</p>
-      <div class="field">
-        <label>Provider</label>
-        <select id="apiProvider">
-          <option value="openai">OpenAI / Compatible</option>
-          <option value="gemini">Google Gemini</option>
-          <option value="anthropic">Anthropic Claude</option>
-          <option value="ollama">Ollama Local</option>
-        </select>
-      </div>
-      <div class="field">
-        <label>Model ID</label>
-        <input id="apiModel" type="text" placeholder="gpt-4o-mini, gemini-2.0-flash, qwen2.5:3b" />
-      </div>
-      <div class="field">
-        <label>Base URL (optional)</label>
-        <input id="apiUrl" type="text" placeholder="Leave blank for default endpoint" />
-      </div>
-      <div class="field">
-        <label>API Key (in memory only)</label>
-        <input id="apiKey" type="password" placeholder="sk-... or key" />
-      </div>
-      <div class="modal-actions">
-        <button id="btnApiCancel" class="btn" type="button">Cancel</button>
-        <button id="btnApiSave" class="btn btn-primary" type="button">Connect</button>
-      </div>
-    </div>
-  </div>
 
   <script>
     const state = {
@@ -1283,7 +1214,7 @@
     $("btnInspector").onclick = toggleInspector;
 
     document.addEventListener("keydown", (e) => {
-      if ((e.key === "i" || e.key === "I") && document.activeElement !== $("msgInput") && !$("apiModal").classList.contains("open")) {
+      if ((e.key === "i" || e.key === "I") && document.activeElement !== $("msgInput")) {
         toggleInspector();
       }
     });
@@ -1376,29 +1307,6 @@
         }
       };
     });
-
-    $("btnApi").onclick = () => $("apiModal").classList.add("open");
-    $("btnApiCancel").onclick = () => $("apiModal").classList.remove("open");
-    $("btnApiSave").onclick = async () => {
-      if (state.busy) return;
-      setBusy(true);
-      try {
-        const snap = await api("/api/api_config", {
-          method: "POST",
-          body: JSON.stringify({
-            provider: $("apiProvider").value,
-            model_id: $("apiModel").value.trim(),
-            base_url: $("apiUrl").value.trim(),
-            api_key: $("apiKey").value.trim(),
-            activate: true,
-          }),
-        });
-        $("apiModal").classList.remove("open");
-        renderSnapshot(snap);
-      } finally {
-        setBusy(false);
-      }
-    };
 
     // Live 1s quiet timer + 2.5s sync with autonomous server Portal heartbeat
     setInterval(() => {

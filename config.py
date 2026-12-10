@@ -10,7 +10,7 @@ from typing import Any
 class SubstrateConfig:
     """World model and online adapter configuration."""
 
-    active_substrate: str = "hf_instruct"  # "hf_instruct" | "hf_base" | "ollama" | "openai" | "gemini" | "anthropic" | "micro"
+    active_substrate: str = "hf_instruct"  # "hf_instruct" | "hf_base" | "micro" (CI fixture)
     hf_instruct_model: str = "HuggingFaceTB/SmolLM2-135M-Instruct"
     hf_base_model: str = "HuggingFaceTB/SmolLM2-135M"
     device: str = "auto"                   # "auto" | "cpu" | "cuda" | "mps"
@@ -28,14 +28,6 @@ class SubstrateConfig:
     # Generation token cap
     max_new_tokens: int = 64
 
-    # Optional external HTTP model configuration
-    ollama_url: str = "http://127.0.0.1:11434"
-    ollama_model: str = "qwen2.5:3b"
-    api_provider: str = "openai"           # "openai" | "gemini" | "anthropic"
-    api_url: str = ""
-    api_model: str = ""
-    api_key: str = ""
-
     def apply_model_override(self, model_id: str | None) -> None:
         """Apply a CLI/API --model override to the active HuggingFace substrate (instruct or base)."""
         if not model_id:
@@ -46,9 +38,7 @@ class SubstrateConfig:
             self.hf_instruct_model = model_id
 
     def to_dict(self) -> dict[str, Any]:
-        d = asdict(self)
-        d["api_key"] = "***" if self.api_key else ""
-        return d
+        return asdict(self)
 
 
 @dataclass

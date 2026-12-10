@@ -22,7 +22,7 @@ def main(argv: list[str] | None = None) -> int:
     p_serve = sub.add_parser("serve", help="Start the local web interface and API server")
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=8011)
-    p_serve.add_argument("--substrate", default="hf_instruct", help="hf_instruct | hf_base | ollama")
+    p_serve.add_argument("--substrate", default="hf_instruct", help="hf_instruct | hf_base | micro")
     p_serve.add_argument("--model", default=None, help="Optional HuggingFace model ID override")
     p_serve.add_argument("--device", default="auto", help="auto | cpu | cuda | mps")
     p_serve.add_argument("--state-path", default=None, help="Optional checkpoint file path for state persistence")

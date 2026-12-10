@@ -148,24 +148,6 @@ def create_app(
         steps = max(1, min(16, raw_steps))
         return jsonify(active_portal.readapt_all(steps=steps))
 
-    @app.post("/api/api_config")
-    def post_api_config() -> Any:
-        body = request.get_json(silent=True) or {}
-        provider = str(body.get("provider", "openai"))
-        model_id = str(body.get("model_id", "")).strip()
-        base_url = str(body.get("base_url", "")).strip()
-        api_key = str(body.get("api_key", "")).strip()
-        activate = bool(body.get("activate", True))
-        return jsonify(
-            active_portal.configure_api(
-                provider=provider,
-                model_id=model_id,
-                base_url=base_url,
-                api_key=api_key,
-                activate=activate,
-            )
-        )
-
     @app.post("/api/physics")
     def post_physics() -> Any:
         body = request.get_json(silent=True) or {}
