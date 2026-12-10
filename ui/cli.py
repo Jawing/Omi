@@ -76,8 +76,11 @@ def run_cli_chat(
                 print("— paused (0 W) —")
                 continue
             if raw == "/resume":
-                portal.set_paused(False)
-                print("— resumed —")
+                s = portal.set_paused(False)
+                if s["status"] == "inactive":
+                    print("— inactive (E = 0; use /grant to activate) —")
+                else:
+                    print(f"— {s['status']} —")
                 continue
             if raw.startswith("/add "):
                 pid = raw[5:].strip()
@@ -89,6 +92,12 @@ def run_cli_chat(
                 for n in p["nodes"]:
                     tag = "local" if n["is_self"] else ("connected" if n["is_friend"] else f"match {int(n['compatibility']*100)}%")
                     print(f"  {n['node_id']} ({n['owner']} · {tag}) · E={n['energy']:.2f}/{n['energy_max']:.1f} · {n['status']}")
+                continue
+
+            pre = portal.snapshot()
+            if pre["status"] != "active":
+                hint = "/resume" if pre["status"] == "paused" else "/grant"
+                print(f"— {pre['status']} (message not sent; use {hint}) —")
                 continue
 
             snap = portal.send_user_message(raw)

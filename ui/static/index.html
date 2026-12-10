@@ -575,16 +575,16 @@
     <aside id="inspector" class="inspector collapsed">
       <div class="ins-card">
         <div class="ins-head">
-          <span class="ins-title">Objective</span>
+          <span id="objTitle" class="ins-title">Objective</span>
           <span id="badgeStep" class="ins-badge">step 0</span>
         </div>
         <div class="kpi-grid">
           <div class="kpi" title="Last turn token-level I_space = log Q_omi - log P_world"><div class="kpi-lbl">I_space</div><div id="valISpace" class="kpi-val peri">0.000</div></div>
           <div class="kpi" title="Last turn continuous-time I_time"><div class="kpi-lbl">I_time</div><div id="valITime" class="kpi-val sage">0.000</div></div>
           <div class="kpi" title="Last turn total mutual information I_rel = I_space + I_time"><div class="kpi-lbl">I_rel</div><div id="valIRel" class="kpi-val peri">0.000</div></div>
-          <div class="kpi" title="Energy spent on the most recent step"><div class="kpi-lbl">Cost c</div><div id="valCost" class="kpi-val rose">0.000</div></div>
-          <div class="kpi" title="Net objective J = I_rel - β × c"><div class="kpi-lbl">Net J</div><div id="valJNet" class="kpi-val sage">0.000</div></div>
-          <div class="kpi" title="Survival probability S_Q(t) over elapsed silence"><div class="kpi-lbl">S_Q(t)</div><div id="valSQ" class="kpi-val gold">1.000</div></div>
+          <div class="kpi" title="Total energy cost c burned on the displayed turn/step"><div class="kpi-lbl">Cost c</div><div id="valCost" class="kpi-val rose">0.000</div></div>
+          <div class="kpi" title="Net objective J = I_rel - β × c for the displayed turn/step"><div class="kpi-lbl">Net J</div><div id="valJNet" class="kpi-val sage">0.000</div></div>
+          <div class="kpi" title="Live survival probability S_Q(t) over current elapsed silence"><div class="kpi-lbl">S_Q(t)</div><div id="valSQ" class="kpi-val gold">1.000</div></div>
         </div>
       </div>
 
@@ -595,7 +595,7 @@
         </div>
         <div class="meter-row" style="margin-bottom:6px;">
           <span style="width:52px;">Energy</span>
-          <div class="meter-track"><div id="barEnergy" class="meter-fill" style="width:33%;background:#6EA89A;"></div></div>
+          <div class="meter-track" title="Energy reservoir E / E_max (green >30%, gold 12–30%, rose <12%, grey when paused/inactive)"><div id="barEnergy" class="meter-fill" style="width:33%;background:#6EA89A;"></div></div>
           <span id="valStatus" class="status-tag st-active">active</span>
         </div>
         <div class="fuel-actions">
@@ -658,12 +658,12 @@
           <span class="ins-title" title="Directed influence and 2-mode continuous-time policy">Policy &amp; Influence</span>
           <span id="badgeMode" class="ins-badge">hold_silence</span>
         </div>
-        <div class="meter-row" title="Effect of agent replies on peer continuation">
+        <div class="meter-row" title="Effect of agent replies on peer continuation (bar scale: 0–4.0 nats)">
           <span style="width:94px;">Agent → Peer</span>
           <div class="meter-track"><div id="barCiFwd" class="meter-fill" style="width:0%"></div></div>
           <span id="valCiFwd" style="width:42px;text-align:right;font-family:monospace;">0.00</span>
         </div>
-        <div class="meter-row" title="Effect of peer messages on agent policy">
+        <div class="meter-row" title="Effect of peer messages on agent policy (bar scale: 0–4.0 nats)">
           <span style="width:94px;">Peer → Agent</span>
           <div class="meter-track"><div id="barCiRev" class="meter-fill gold" style="width:0%"></div></div>
           <span id="valCiRev" style="width:42px;text-align:right;font-family:monospace;">0.00</span>
@@ -783,7 +783,7 @@
         const dot = document.createElement("span");
         dot.className = m.kind === "omi" ? "dot-omi" : "dot-you";
         const name = document.createElement("span");
-        name.textContent = m.kind === "omi" ? "Omi" : "You";
+        name.textContent = m.kind === "omi" ? "Omi" : (m.sender || "You");
         meta.appendChild(dot);
         meta.appendChild(name);
 
@@ -873,20 +873,35 @@
       const ctx = c.getContext("2d");
       const W = c.width, H = c.height;
       ctx.clearRect(0, 0, W, H);
-      const padL = 26, padR = 10, padT = 10, padB = 12;
+      const padL = 30, padR = 10, padT = 10, padB = 12;
       const pw = W - padL - padR, ph = H - padT - padB;
-      const yOf = (v) => padT + (1 - (Math.max(-1.5, Math.min(2.5, v)) + 1.5) / 4.0) * ph;
+
+      const tel = snap.telemetry || [];
+      let minV = -1.5, maxV = 2.5;
+      tel.forEach((p) => {
+        ["i_rel", "j_net", "c_burn"].forEach((k) => {
+          const v = Number(p[k] || 0);
+          if (Number.isFinite(v)) {
+            if (v < minV) minV = v;
+            if (v > maxV) maxV = v;
+          }
+        });
+      });
+      const yMin = Math.floor(minV * 2) / 2;
+      const yMax = Math.ceil(maxV * 2) / 2;
+      const span = Math.max(1e-6, yMax - yMin);
+      const yOf = (v) => padT + (1 - (Math.max(yMin, Math.min(yMax, v)) - yMin) / span) * ph;
 
       ctx.strokeStyle = "#D4DAF0";
       ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(padL, yOf(0)); ctx.lineTo(W - padR, yOf(0)); ctx.stroke();
       ctx.fillStyle = "#7981A4";
       ctx.font = "10px monospace";
-      ctx.fillText("+2", 4, padT + 7);
-      ctx.fillText("0", 10, yOf(0) + 3);
-      ctx.fillText("-1", 4, padT + ph);
+      const fmtTick = (v) => (v > 0 ? `+${Number.isInteger(v) ? v : v.toFixed(1)}` : `${Number.isInteger(v) ? v : v.toFixed(1)}`);
+      ctx.fillText(fmtTick(yMax), 2, padT + 7);
+      ctx.fillText("0", 12, yOf(0) + 3);
+      ctx.fillText(fmtTick(yMin), 2, padT + ph);
 
-      const tel = snap.telemetry || [];
       if (tel.length < 2) return;
       const xOf = (i) => padL + (i / Math.max(1, tel.length - 1)) * pw;
 
@@ -1061,18 +1076,21 @@
       if (manualPaused) {
         orb.style.background = "#9BA3C2";
         orb.style.animation = "none";
+        orb.title = "Paused (0 W) — click Resume in ≡";
         $("presenceSub").textContent = `paused · 0 W · ${fmtDuration(state.baseSilenceSec)}`;
         return;
       }
       if (autoPaused || !active) {
         orb.style.background = "#D6A44A";
         orb.style.animation = "none";
+        orb.title = "Inactive (E = 0, 0 W) — supply +E in ≡ to activate";
         $("presenceSub").textContent = `inactive · E = 0 · state intact`;
         return;
       }
 
       orb.style.animation = "breathe 4.4s ease-in-out infinite";
       orb.style.background = sq > 0.65 ? "#7D8AE0" : (sq > 0.30 ? "#D6A44A" : "#D67A8C");
+      orb.title = `Active · S_Q(t) = ${sq.toFixed(2)} (periwinkle >0.65, gold 0.30–0.65, rose <0.30)`;
       const elapsed = Math.max(0, state.baseSilenceSec + (Date.now() - state.lastSyncMs) / 1000);
       $("presenceSub").textContent = `${fmtDuration(elapsed)} quiet`;
     }
@@ -1112,15 +1130,20 @@
       if (snap.substrate_active) sel.value = snap.substrate_active;
 
       $("badgeStep").textContent = `step ${snap.step || 0}`;
-      // Show last incoming turn's MI scores when idle so values do not flash to 0.000 between turns
-      const showSpace = (lt.step && m.i_space === 0) ? lt.i_space : m.i_space;
-      const showTime = (lt.step && m.i_space === 0 && m.i_time === 0) ? lt.i_time : m.i_time;
-      const showRel = (lt.step && m.i_space === 0 && m.i_rel === 0) ? lt.i_rel : m.i_rel;
-      $("valISpace").textContent = fmtNum(showSpace, 3);
-      $("valITime").textContent = fmtNum(showTime, 3);
-      $("valIRel").textContent = fmtNum(showRel, 3);
-      $("valCost").textContent = fmtNum(m.c_burn, 3);
-      $("valJNet").textContent = fmtNum(m.j_net, 3);
+      // Keep all 5 Objective KPIs on the same scope so J = I_rel - β × c always adds up cleanly
+      const showLastTurn = Boolean(lt.step && m.i_space === 0 && (lt.c_burn !== undefined));
+      const objSrc = showLastTurn ? lt : m;
+      const objTitle = $("objTitle");
+      if (objTitle) {
+        objTitle.textContent = (showLastTurn && Number(lt.step) < Number(snap.step || 0))
+          ? "Objective · last turn"
+          : "Objective";
+      }
+      $("valISpace").textContent = fmtNum(objSrc.i_space, 3);
+      $("valITime").textContent = fmtNum(objSrc.i_time, 3);
+      $("valIRel").textContent = fmtNum(objSrc.i_rel, 3);
+      $("valCost").textContent = fmtNum(objSrc.c_burn, 3);
+      $("valJNet").textContent = fmtNum(objSrc.j_net, 3);
       $("valSQ").textContent = fmtNum(snap.live_sq ?? m.sq_survival ?? 1, 3);
 
       $("badgeWait").textContent = `E[Δt] ${fmtDuration(m.expected_wait_sec ?? 20)}`;
@@ -1129,9 +1152,9 @@
       $("badgeMode").textContent = m.mode || "hold_silence";
 
       const cf = Number(m.ci_omi_to_peer || 0), cr = Number(m.ci_peer_to_omi || 0);
-      $("barCiFwd").style.width = `${Math.min(100, cf * 40)}%`;
+      $("barCiFwd").style.width = `${Math.min(100, (cf / 4.0) * 100)}%`;
       $("valCiFwd").textContent = cf.toFixed(2);
-      $("barCiRev").style.width = `${Math.min(100, cr * 40)}%`;
+      $("barCiRev").style.width = `${Math.min(100, (cr / 4.0) * 100)}%`;
       $("valCiRev").textContent = cr.toFixed(2);
 
       const pReply = Number(m.incoming_speak_prob ?? 0.5);

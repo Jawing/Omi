@@ -203,6 +203,9 @@ class OmiChatRoom:
             "i_adapt": 0.0,
             "i_time": 0.0,
             "i_rel": 0.0,
+            "c_burn": 0.0,
+            "j_net": 0.0,
+            "beta": round(float(self.physics.metabolic_beta), 4),
             "step": 0,
         }
 
@@ -621,6 +624,9 @@ class OmiChatRoom:
                 "i_adapt": round(float(est.i_adapt), 4),
                 "i_time": round(float(est.i_time), 4),
                 "i_rel": round(float(est.i_rel), 4),
+                "c_burn": round(float(total_c), 4),
+                "j_net": round(float(j_net), 4),
+                "beta": round(float(beta_now), 4),
                 "step": int(self.step_count + 1),
             }
         else:

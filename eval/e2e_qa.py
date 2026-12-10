@@ -86,6 +86,11 @@ def run_e2e(base_url: str, *, expect_model_substr: str | None = None, turn_timeo
         page.wait_for_function("() => document.getElementById('saveStatus').textContent.includes('KB')", timeout=15000)
 
         i_space = float(page.text_content("#valISpace") or "0")
+        i_rel_ui = float(page.text_content("#valIRel") or "0")
+        c_ui = float(page.text_content("#valCost") or "0")
+        j_ui = float(page.text_content("#valJNet") or "0")
+        beta_ui = float(page.text_content("#betaVal") or "0.35")
+        kpi_consistent = abs(j_ui - (i_rel_ui - beta_ui * c_ui)) < 0.005
         model_meta = (page.text_content("#modelMetaLine") or "").strip()
         prob_reply = (page.text_content("#probReply") or "").strip()
         cost_grid = " ".join((page.text_content("#costGrid") or "").split())
@@ -98,7 +103,7 @@ def run_e2e(base_url: str, *, expect_model_substr: str | None = None, turn_timeo
         page.locator("button.friend-btn[data-node='peer-2'][data-action='add']").click()
         page.wait_for_function("() => document.getElementById('badgePortal').textContent.startsWith('2 peers')", timeout=10000)
 
-        # 5. Fast-forward +15m and +1d (auto-pause -> Grant +1.0 E -> Manual Pause 0W -> Reset)
+        # 5. Fast-forward +15m and +1d (inactive -> Grant +1.0 E -> Manual Pause 0W -> Reset)
         with page.expect_response(lambda r: "/api/advance_clock" in r.url and r.status == 200, timeout=max(90000, turn_timeout_ms)):
             page.locator("button.clock-step[data-sec='900']").click()
         page.wait_for_function("() => !document.getElementById('btnSend').disabled", timeout=30000)
@@ -131,11 +136,13 @@ def run_e2e(base_url: str, *, expect_model_substr: str | None = None, turn_timeo
         "model_meta": model_meta,
         "prob_reply": prob_reply,
         "i_space": i_space,
+        "kpi_consistent": kpi_consistent,
         "cost_grid": cost_grid,
         "manual_pause_zero_burn": e_p0 == e_p1,
         "passed": (
             errors == []
             and default_collapsed
+            and kpi_consistent
             and ("idle" in cost_grid and "compute" in cost_grid and "update" in cost_grid)
             and (e_p0 == e_p1)
             and (expect_model_substr is None or expect_model_substr in model_meta or expect_model_substr in model_badge)

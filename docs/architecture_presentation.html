@@ -944,7 +944,7 @@
         </summary>
         <div class="exp-body space-y-3 overflow-x-auto">
           <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
-            <strong>Kept as-is:</strong> (1) <em>Neutral settings &amp; math</em> — zero-init birth, 1:1 conservation, user <code>E</code> / <math><mi>&#x3B2;</mi></math>, numerical epsilons / Mill's ratio / fp16 guard, exact operational <code>status</code> (<code>active</code> / <code>paused</code> / <code>inactive</code>), uncapped <code>w_real → 1</code>. (2) <em>Present hardware/model constraints</em> — LoRA + <math><msub><mi>&#x1D49F;</mi><mi>i</mi></msub></math> factorization, vendor system-prompt stripping, standard neural optimizer hyperparams. <strong>Only readapt shortcuts below when their trigger fires:</strong>
+            <strong>Kept as-is:</strong> (1) <em>Neutral settings &amp; math</em> — zero-init birth, 1:1 conservation, user <code>E</code> / <math><mi>&#x3B2;</mi></math>, numerical epsilons / Mill's ratio / fp16 guard, exact operational <code>status</code> (<code>active</code> / <code>paused</code> / <code>inactive</code>), uncapped <code>w_real → 1</code>. (2) <em>Present hardware/model constraints</em> — LoRA (<code>attn q/v/o</code>) + <math><msub><mi>&#x1D49F;</mi><mi>i</mi></msub></math> factorization, vendor system-prompt stripping, <code>online_update_every=2</code>, <code>β∈[0.05, 3.0]</code> &amp; API/UI safety bounds (UI scaling, <code>micro</code> mock internals, textbook optimizer defaults &amp; <code>dt</code> floors excluded from <code>H1–H22</code>). <strong>Only readapt shortcuts below when their trigger fires:</strong>
           </p>
           <table class="w-full text-left border-collapse text-xs">
             <thead>
@@ -1086,7 +1086,7 @@
           <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">Runs on every edit without GPU — deterministic math invariants + browser UI smoke on the fast <code>micro</code> mock.</p>
           <div class="space-y-2 text-xs">
             <div class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)]">
-              <div class="font-semibold">1. Math &amp; B1–B8 Regressions (27 tests, ~40s)</div>
+              <div class="font-semibold">1. Math &amp; B1–B9 Regressions (27 tests, ~40s)</div>
               <code class="text-[var(--code-foreground)]">OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 pytest -v</code>
             </div>
             <div class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)]">
@@ -1900,10 +1900,10 @@
       { cat: "eval", file: "eval/experiments.py", plain: "9 end-to-end basis verification experiments.", tech: "pause_vs_ghosting · spam · recall · hotswap", status: "Verify" },
       { cat: "eval", file: "eval/ablations.py", plain: "KL/EMA non-forgetting & Pareto β sweep.", tech: "run_ablations", status: "Verify" },
       { cat: "eval", file: "eval/e2e_qa.py", plain: "Playwright browser E2E for CPU micro & Colab GPU.", tech: "--spawn-micro · --url", status: "E2E QA" },
-      { cat: "eval", file: "tests/test_*.py", plain: "27 deterministic unit, math, and B1–B8 regression tests.", tech: "pytest -v", status: "CI Gate" },
+      { cat: "eval", file: "tests/test_*.py", plain: "27 deterministic unit, math, and B1–B9 regression tests.", tech: "pytest -v", status: "CI Gate" },
       { cat: "eval", file: "notebooks/omi_colab.ipynb", plain: "Colab Pro GPU launcher & standardized Tier 2 workflow.", tech: "Cells 1–5", status: "Colab" },
       { cat: "eval", file: "docs/architecture_presentation.html", plain: "Offline interactive architecture deck with Reference Drawer.", tech: "Single-lens · progressive disclosure · MathML", status: "Docs" },
-      { cat: "eval", file: "docs/colab_research_playbook.md", plain: "Unified 1-on-1-first roadmap (Phases 0–4), H1–H22 & F1–F7, hardcoding governance, Checks 1–8 (+ opt. 9).", tech: "Phases 0–4 · B1–B8 · W1–W8 · H1–H22 · F1–F7", status: "Docs" }
+      { cat: "eval", file: "docs/colab_research_playbook.md", plain: "Unified 1-on-1-first roadmap (Phases 0–4), H1–H22 & F1–F7, hardcoding governance, Checks 1–8 (+ opt. 9).", tech: "Phases 0–4 · B1–B9 · W1–W8 · H1–H22 · F1–F7", status: "Docs" }
     ];
 
     function renderModules(filter) {

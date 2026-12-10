@@ -18,7 +18,7 @@ $$\frac{dE}{dt} \;=\; r_{\text{supply}}(t) - c(t)$$
 - **Space–Time Mutual Information ($I$)**: Measured prequentially against the counterfactual baseline $P_{\text{world}}(a_k \mid a_{<k})$ (which never sees Omi's turns $b_{<k}$, adapter $\Delta_\psi$, or private memory bank $\mathcal{D}_i$):
   - **Space** ($I_{\text{space}}$): $\log Q_{\text{omi}}(a_k \mid a_{<k}, b_{<k}, \mathcal{D}_i, \Delta_\psi, \Delta t) - \log P_{\text{world}}(a_k \mid a_{<k}) = I_{\text{speech}} + I_{\text{adapt}}$.
   - **Time** ($I_{\text{time}}$): continuous-time arrival and silence-survival log-likelihood ratio over each peer's inter-arrival intervals.
-- **Bounded Energy ($E(t)$ & $c(t)$)**: Idle keepalive, forward compute, retrieval, relay, and gradient updates all draw from one cost rate $c(t)$. Energy is supplied only externally ($r_{\text{supply}}(t)$). At $E(t) = 0$, compute pauses at `0 W` while weights and memory remain intact until resupplied.
+- **Bounded Energy ($E(t)$ & $c(t)$)**: Idle keepalive, forward compute, retrieval, relay, and gradient updates all draw from one cost rate $c(t)$. Energy is supplied only externally ($r_{\text{supply}}(t)$). At $E(t) = 0$, compute becomes inactive at `0 W` while weights and memory remain intact until resupplied.
 - **Exchange Rate ($\beta$)**: Trade-off slope between mutual information (nats) and energy expenditure. Lower $\beta$ favors active interaction; higher $\beta$ favors silence and lower compute.
 
 ---
