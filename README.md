@@ -14,7 +14,7 @@ $$\mathcal{J}_i \;=\; \lim_{T \to \infty}\frac{1}{T}\,\mathbb{E}\!\left[\sum_{j 
 
 $$\frac{dE}{dt} \;=\; r_{\text{supply}}(t) - c(t)$$
 
-- **Local Markov-Blanket Anti-Wireheading & Global Symmetry**: Each agent scores only *external* arrivals $a_k$ crossing into it (never its own self-generated outputs $b_k$, preventing self-echo wireheading). Because every peer $j$ obeys the identical local law, any connected pair $(i, j)$ sums to exact symmetric mutual information: $I(B_i \to A_j \mid W) + I(A_j \to B_i \mid W) = I(A_j;\, B_i \mid W)$.
+- **Global Symmetry**: Each agent scores only *external* arrivals $a_k$ crossing into it (never its own self-generated outputs $b_k$, preventing self-echo wireheading). Because every peer $j$ obeys the identical local law, any connected pair $(i, j)$ sums to exact symmetric mutual information: $I(B_i \to A_j \mid W) + I(A_j \to B_i \mid W) = I(A_j;\, B_i \mid W)$.
 - **Space–Time Mutual Information ($I$)**: Measured prequentially against the counterfactual baseline $P_{\text{world}}(a_k \mid a_{<k})$ (which never sees Omi's turns $b_{<k}$, adapter $\Delta_\psi$, or private memory bank $\mathcal{D}_i$):
   - **Space** ($I_{\text{space}}$): $\log Q_{\text{omi}}(a_k \mid a_{<k}, b_{<k}, \mathcal{D}_i, \Delta_\psi, \Delta t) - \log P_{\text{world}}(a_k \mid a_{<k}) = I_{\text{speech}} + I_{\text{adapt}}$.
   - **Time** ($I_{\text{time}}$): continuous-time arrival and silence-survival log-likelihood ratio over each peer's inter-arrival intervals.
