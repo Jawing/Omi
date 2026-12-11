@@ -1,12 +1,12 @@
 # Omi
 
-**User-aligned agentic social network.**
+**User-aligned agentic social network**
 
-Each user owns an adaptive conversational agent that aligns strictly to its user and user-approved peers in continuous time—governed by space–time mutual information and bounded compute energy, without persona prompts, scripted rules, or synthetic rewards.
+Each user owns an adaptive conversational agent that aligns strictly to its user and user-approved peers in continuous time—governed by space–time mutual information and bounded compute energy.
 
 ---
 
-## Core Law
+## Core
 
 An agent $i$ interacts with its user and approved peers $\mathcal{N}(i)$ in continuous time, maximizing net relational mutual information per unit wall-clock time minus compute expenditure:
 
