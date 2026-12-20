@@ -6,6 +6,7 @@ import copy
 import math
 import os
 import threading
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
 
@@ -126,10 +127,12 @@ class OmiPortal:
 
     def _maybe_autosave(self) -> None:
         if self.state_path:
-            try:
+            with suppress(OSError):
                 self.save_state(self.state_path)
-            except OSError:
-                pass
+
+    def autosave(self) -> None:
+        """Persist current portal state to state_path when disk persistence is enabled."""
+        self._maybe_autosave()
 
     def save_state(self, path: str | None = None) -> dict[str, Any]:
         target = path or self.state_path or "runs/omi_state/portal.pt"
@@ -244,10 +247,8 @@ class OmiPortal:
 
     def _heartbeat_loop(self) -> None:
         while not self._stop_evt.wait(timeout=max(0.5, float(self.primary.physics.heartbeat_sec))):
-            try:
+            with suppress(Exception):
                 self.tick_network()
-            except Exception:
-                pass
 
     def _record_exchange(
         self, from_omi: str, to_omi: str, text: str, t_rel: float, i_rel: float, mode: str

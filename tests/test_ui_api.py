@@ -119,3 +119,10 @@ def test_flask_api_model_display_readapt_save_fast_forward_and_ui() -> None:
         assert s_rest["restored"]["loaded"] is True
         assert s_rest["adapter"]["memory_count"] == 1
         assert s_rest["energy_regen_per_sec"] > 0.0
+
+        # Corrupt backup file fails gracefully with HTTP 400 instead of 500
+        bad_path = os.path.join(td, "corrupt.pt")
+        with open(bad_path, "wb") as f:
+            f.write(b"not a valid checkpoint")
+        r_bad = client.post("/api/backup/restore", json={"path": bad_path})
+        assert r_bad.status_code == 400 and r_bad.get_json()["error"] == "corrupt_checkpoint"

@@ -95,7 +95,7 @@ def run_ablations(
                 "beta": beta,
                 "active_action_rate": round(active_actions / float(n_ticks), 4),
                 "express_rate_hz": round(float(room.mind.last_express_rate_hz), 5),
-                "total_fuel_burned": round(5.0 - room.energy, 4),
+                "total_fuel_burned": round(float(room.cum_cost), 4),
                 "mean_j": round(room.cum_j / max(1, room.step_count), 4),
             }
         )

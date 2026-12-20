@@ -1,6 +1,6 @@
 # Omi — Research Roadmap, Hypotheses & GPU Playbook
 
-> Step-by-step verification and research plan: **ground 1-on-1 `User ↔ Omi` interactions first** (`Qwen/Qwen2.5-1.5B` / `3B` locally or via [`docs/colab.ipynb`](colab.ipynb)), then generalize symmetrically to **`Omi ↔ Peer Omi` networks and 1-on-many groups** under one conservation law.
+> Step-by-step verification and research plan for [`Jawing/Omi`](https://github.com/Jawing/Omi) (visual overview: [`docs/architecture.html`](architecture.html)): **ground 1-on-1 `User ↔ Omi` interactions first** (`Qwen/Qwen2.5-1.5B` / `3B` locally or via [`docs/colab.ipynb`](colab.ipynb)), then generalize symmetrically to **`Omi ↔ Peer Omi` networks and 1-on-many groups** under one conservation law.
 
 ---
 

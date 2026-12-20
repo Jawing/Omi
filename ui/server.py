@@ -155,7 +155,7 @@ def create_app(
                     os.remove(tmp_path)
             if not res.get("loaded"):
                 return jsonify({"error": res.get("reason", "restore_failed")}), 400
-            active_portal._maybe_autosave()
+            active_portal.autosave()
             snap = active_portal.snapshot()
             snap["restored"] = res
             return jsonify(snap)
@@ -167,7 +167,7 @@ def create_app(
         res = active_portal.load_state(path)
         if not res.get("loaded"):
             return jsonify({"error": res.get("reason", "restore_failed")}), 400
-        active_portal._maybe_autosave()
+        active_portal.autosave()
         snap = active_portal.snapshot()
         snap["restored"] = res
         return jsonify(snap)

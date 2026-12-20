@@ -58,12 +58,11 @@ class WorldNormSubstrate(ABC):
     - No persona prompts are injected.
     - At birth (Delta_psi = 0, b_<k = empty, D_i = empty), (1) == (2) == (3) so I_space = 0 identically.
     - Local open weights (`whitebox`) run top-K LoRA + continuous-time embeddings.
-    - HTTP APIs (`blackbox`) run remote generation with local token-level scoring.
     - Test mock (`micro`) provides a lightweight deterministic implementation for unit tests.
     """
 
     name: str = "base"
-    tier: str = "whitebox"  # "whitebox" | "blackbox" | "micro"
+    tier: str = "whitebox"  # "whitebox" | "micro"
     model_id: str = ""
     nominal_cost: float = 0.10
 

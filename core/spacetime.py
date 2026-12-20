@@ -77,7 +77,7 @@ class PeerWorldState:
         }
 
     @classmethod
-    def from_dict(cls, d: dict[str, Any]) -> "PeerWorldState":
+    def from_dict(cls, d: dict[str, Any]) -> PeerWorldState:
         fc = d.get("interval_forecast")
         parsed_fc = None
         if isinstance(fc, list) and len(fc) == 5:
@@ -291,10 +291,7 @@ class ContinuousTimeModel(nn.Module):
             return v.unsqueeze(0).expand(batch_shape, -1) if batch_shape is not None else v
         t = torch.as_tensor(mode_oh, dtype=torch.float32)
         if t.dim() == 1:
-            if t.numel() < self.num_modes:
-                t = F.pad(t, (0, self.num_modes - t.numel()))
-            else:
-                t = t[: self.num_modes]
+            t = F.pad(t, (0, self.num_modes - t.numel())) if t.numel() < self.num_modes else t[: self.num_modes]
             return t.unsqueeze(0).expand(batch_shape, -1) if batch_shape is not None else t
         return t[..., : self.num_modes]
 

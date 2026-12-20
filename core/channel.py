@@ -16,6 +16,7 @@ import copy
 import math
 import threading
 import time
+from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -81,7 +82,7 @@ class ChatMessage:
         }
 
     @classmethod
-    def from_dict(cls, d: dict[str, Any]) -> "ChatMessage":
+    def from_dict(cls, d: dict[str, Any]) -> ChatMessage:
         return cls(
             id=int(d["id"]),
             kind=str(d["kind"]),
@@ -281,10 +282,8 @@ class OmiChatRoom:
 
     def _heartbeat_loop(self) -> None:
         while not self._stop_evt.wait(timeout=max(0.5, float(self.physics.heartbeat_sec))):
-            try:
+            with suppress(Exception):
                 self.tick_continuous()
-            except Exception:
-                pass
 
     def now(self) -> float:
         return (time.monotonic() - self._start_mono) + self.time_offset_sec

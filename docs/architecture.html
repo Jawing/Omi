@@ -925,6 +925,7 @@
       </nav>
 
       <div class="topbar-actions">
+        <a class="btn-pill" href="https://github.com/Jawing/Omi" target="_blank" rel="noopener noreferrer" style="text-decoration: none;">GitHub ↗</a>
         <button class="btn-pill" data-ref="glossary">Symbols &amp; Index</button>
         <button id="themeToggle" class="btn-pill" title="Toggle light or dark appearance">Dark Mode</button>
       </div>
@@ -934,33 +935,33 @@
   <main id="top">
 
     <!-- ===================================================================== -->
-    <!-- HERO: LIVING PRESENCE + COMPLETE MINIMAL LIFECYCLE + CONSERVATION LAW -->
+    <!-- HERO: LIVING PRESENCE + AUTONOMOUS LIFECYCLE + CONSERVATION LAW       -->
     <!-- ===================================================================== -->
     <section class="hero">
       <div class="hero-grid">
         <div class="hero-copy">
-          <span class="chapter-kicker">Architecture &amp; Interactive Exploration</span>
-          <h1 class="display-title">An agent governed by understanding, silence, and finite energy.</h1>
+          <span class="chapter-kicker">Omi · Architecture Overview</span>
+          <h1 class="display-title">An agent shaped by mutual understanding, silence, and finite energy.</h1>
           <p class="lead">
-            Most AI treats conversation as stateless turns with infinite compute and scripted personas. Omi runs in continuous time under one conservation law: earn real mutual understanding across words and cadence, respect silence and spontaneous timing as first-class actions, and live inside a finite battery with universal baseline regeneration.
+            Most AI treats conversation as isolated prompts with infinite compute and scripted personas. Omi lives in continuous time under one law: earn genuine mutual understanding across words and timing, treat silence and spontaneous speech symmetrically, and operate inside a finite battery that steadily regenerates.
           </p>
           <p style="font-size: 13.5px; color: var(--ink-muted);">
-            Click any <button class="term-ref" data-ref="master_law">underlined term</button> or interactive diagram to step from plain intuition straight into full derivations and code.
+            Click any <button class="term-ref" data-ref="master_law">underlined term</button> or interactive diagram below to move smoothly from plain intuition to math and source code.
           </p>
         </div>
 
         <div class="hero-visual">
-          <canvas id="presenceCanvas" width="480" height="292" aria-label="Animated continuous-time lifecycle between You and Omi: incoming turns, silence and consolidation, spontaneous Omi self-send, E=0 inactive, and baseline energy auto-regeneration"></canvas>
-          <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding-top: 2px;">
-            <span id="presenceStatus" style="font-size: 12.5px; color: var(--ink-soft);">Continuous time · breathing in silence (<em>Ma</em>)</span>
+          <canvas id="presenceCanvas" width="480" height="254" aria-label="Continuous autonomous animation between You and Omi showing messages, silence, random self-sends, finite energy, and baseline auto-regeneration"></canvas>
+          <div style="display: flex; align-items: flex-start; gap: 8px; min-height: 36px; padding-top: 2px;">
+            <span id="presenceDot" style="width: 8px; height: 8px; border-radius: 50%; background: var(--time); margin-top: 5px; flex-shrink: 0;"></span>
+            <span id="presenceStatus" style="font-size: 12.5px; line-height: 1.45; color: var(--ink-soft);">Resting in silence — energy refills steadily; send a message or wait for Omi to reach out on its own.</span>
           </div>
-          <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding-top: 6px; border-top: 1px solid var(--border);">
-            <div style="display: flex; flex-wrap: wrap; gap: 5px;">
-              <button id="presencePulseBtn" class="btn-pill" style="padding: 4px 10px; font-size: 11.5px;">You → Omi</button>
-              <button id="presenceSelfBtn" class="btn-pill" style="padding: 4px 10px; font-size: 11.5px;">Omi Self-Send</button>
-              <button id="presenceDrainBtn" class="btn-pill" style="padding: 4px 10px; font-size: 11.5px;">Drain E → 0</button>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border);">
+            <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+              <button id="presenceSendBtn" class="btn-pill active" style="padding: 5px 13px; font-size: 12px;">Send Message</button>
+              <button id="presenceChargeBtn" class="btn-pill" style="padding: 5px 13px; font-size: 12px;">Charge to Full</button>
             </div>
-            <button id="presenceAutoBtn" class="btn-pill active" style="padding: 4px 10px; font-size: 11.5px;" title="Automatically cycle through all 5 core lifecycle steps">Auto: On</button>
+            <span id="presenceEnergyTag" class="mono" style="font-size: 11.5px; color: var(--ink-muted);">E 76% · active</span>
           </div>
         </div>
       </div>
@@ -970,7 +971,7 @@
         <div class="law-strip-top">
           <div>
             <h2 class="sub-title">One Objective, One Physical Constraint</h2>
-            <p style="font-size: 13.5px; color: var(--ink-soft); margin-top: 2px;">Zero persona prompts, zero engagement metrics, zero self-printed rewards.</p>
+            <p style="font-size: 13.5px; color: var(--ink-soft); margin-top: 2px;">No persona prompts. No engagement hacks. No self-printed rewards.</p>
           </div>
           <span class="tag-soft space">Continuous-Time Basis</span>
         </div>
@@ -1000,10 +1001,10 @@
             </mrow>
           </math>
           <div class="eq-sub">
-            Paired with battery conservation
+            Battery conservation:
             <math><mfrac><mrow><mi>d</mi><mi>E</mi></mrow><mrow><mi>d</mi><mi>t</mi></mrow></mfrac><mo>=</mo><msub><mi>r</mi><mtext>base</mtext></msub><mo>+</mo><msub><mi>r</mi><mtext>user</mtext></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>&#x2212;</mo><mi>c</mi><mo>(</mo><mi>t</mi><mo>)</mo></math>
             &nbsp;·&nbsp;
-            <math><mi>E</mi><mo>=</mo><mn>0</mn><mo>&#x21D2;</mo><mi>c</mi><mo>&#x2261;</mo><mn>0</mn></math> (0 W inactive, auto-regenerates to <math><msub><mi>E</mi><mtext>max</mtext></msub></math>)
+            at <math><mi>E</mi><mo>=</mo><mn>0</mn></math>, Omi rests at <code>0 W</code> with memories intact and regenerates toward <math><msub><mi>E</mi><mtext>max</mtext></msub></math>.
           </div>
         </div>
 
@@ -1027,8 +1028,8 @@
     <section id="pillars" class="chapter">
       <div class="chapter-head">
         <span class="chapter-kicker">Chapter 01 · The Four Pillars</span>
-        <h2 class="chapter-title">Four simple forces — experienced interactively</h2>
-        <p class="lead">Instead of stacking reward hacks, every behavior emerges from how words, timing, finite energy, and portable memory balance one another.</p>
+        <h2 class="chapter-title">Four simple forces, working together</h2>
+        <p class="lead">Instead of stacking hand-tuned reward rules, every behavior emerges from how words, timing, finite energy, and portable memory balance one another.</p>
       </div>
 
       <div class="pillar-stack">
@@ -1133,9 +1134,9 @@
         <article class="pillar-spread reverse">
           <div class="pillar-copy">
             <span class="pillar-num time">02 · Time — Cadence &amp; Living Silence</span>
-            <h3 class="sub-title">Silence is not an empty timeout — it speaks</h3>
+            <h3 class="sub-title">Silence carries meaning, not just empty clock time</h3>
             <p class="muted">
-              When you announce a three-day trip, quiet feels calm and expected. When you vanish mid-sentence, silence carries surprise. Omi tracks a continuous survival curve <math><msub><mi>S</mi><mi>Q</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo></math> for every partner so timing and silence carry real information without arbitrary clock rules.
+              When you mention a three-day trip, quiet feels calm and expected. When you stop mid-thought, silence carries surprise. Omi maintains a continuous survival curve <math><msub><mi>S</mi><mi>Q</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo></math> for each partner so pauses and return times carry real information without arbitrary timeout rules.
             </p>
             <div class="eq-inline-band">
               <math display="block">
@@ -1149,7 +1150,7 @@
               </math>
             </div>
             <details class="note-fold">
-              <summary><span>How live silence ΔI_sil telescopes identically into I_time</span><span class="chev">▸</span></summary>
+              <summary><span>How live silence ΔI_sil sums identically into I_time</span><span class="chev">▸</span></summary>
               <div class="fold-body">
                 <div class="eq-inline-band">
                   <math display="block">
@@ -1172,7 +1173,7 @@
                     <msub><mi>I</mi><mtext>time</mtext></msub><mo>(</mo><mi>T</mi><mo>)</mo>
                   </math>
                 </div>
-                <p><button class="term-ref" data-ref="i_sil">ΔI_sil</button> is not a separate reward — it streams <math><msub><mi>I</mi><mtext>time</mtext></msub></math> live while waiting, canceling identically on arrival (1 tick or 1,000 ticks sum the same). <button class="term-ref" data-ref="tail_clamp">Tail bounds &amp; H15 ↗</button></p>
+                <p><button class="term-ref" data-ref="i_sil">ΔI_sil</button> is not an extra reward — it streams <math><msub><mi>I</mi><mtext>time</mtext></msub></math> live while waiting and cancels cleanly on arrival, so 1 tick or 1,000 ticks sum to the exact same total. <button class="term-ref" data-ref="tail_clamp">Tail bounds ↗</button></p>
               </div>
             </details>
           </div>
@@ -1204,9 +1205,9 @@
         <article class="pillar-spread">
           <div class="pillar-copy">
             <span class="pillar-num energy">03 · Energy — Finite Conservation &amp; <span style="text-transform: none;">β</span></span>
-            <h3 class="sub-title">Finite battery gives every word real weight</h3>
+            <h3 class="sub-title">A finite battery gives every word real weight</h3>
             <p class="muted">
-              Every reply, memory update, and active second draws real fuel from one finite tank <math><mi>E</mi><mo>(</mo><mi>t</mi><mo>)</mo></math> backed by universal baseline regeneration <math><msub><mi>r</mi><mtext>base</mtext></msub></math> (plus optional user top-up <math><msub><mi>r</mi><mtext>user</mtext></msub></math>). Quiet time refills toward <math><msub><mi>E</mi><mtext>max</mtext></msub></math>; rapid bursts still drain to <code>0 W</code> inactive with 100% of memories intact until regenerated or topped up.
+              Every reply, memory update, and active second draws real fuel from one finite tank <math><mi>E</mi><mo>(</mo><mi>t</mi><mo>)</mo></math> supported by baseline regeneration <math><msub><mi>r</mi><mtext>base</mtext></msub></math> (plus optional user top-up <math><msub><mi>r</mi><mtext>user</mtext></msub></math>). Quiet time refills toward <math><msub><mi>E</mi><mtext>max</mtext></msub></math>; rapid bursts still drain to <code>0 W</code> inactive rest with 100% of memories intact until regenerated or recharged.
             </p>
             <div class="eq-inline-band">
               <math display="block">
@@ -1230,7 +1231,7 @@
               <summary><span>How the battery tank produces the −β·c exchange rate</span><span class="chev">▸</span></summary>
               <div class="fold-body">
                 <p>Maximizing long-run <math><msub><mover><mi>I</mi><mo>&#xAF;</mo></mover><mtext>space</mtext></msub><mo>+</mo><msub><mover><mi>I</mi><mo>&#xAF;</mo></mover><mtext>time</mtext></msub></math> subject to living within external supply <math><mover><mi>c</mi><mo>&#xAF;</mo></mover><mo>&#x2264;</mo><msub><mover><mi>r</mi><mo>&#xAF;</mo></mover><mtext>supply</mtext></msub></math> yields the exact Lagrangian <math><mover><mi>I</mi><mo>&#xAF;</mo></mover><mo>&#x2212;</mo><mi>&#x3B2;</mi><mover><mi>c</mi><mo>&#xAF;</mo></mover></math>. Costs sum 1:1 (<math><msub><mi>c</mi><mtext>idle</mtext></msub><mo>+</mo><msub><mi>c</mi><mtext>compute</mtext></msub><mo>+</mo><msub><mi>c</mi><mtext>update</mtext></msub></math>) and scale consistently from <code>135M</code> to <code>8B+</code>.</p>
-                <p>Both <code>paused</code> (user standby) and <code>inactive</code> (<math><mi>E</mi><mo>=</mo><mn>0</mn></math>) drop compute to <code>0 W</code> while external <math><msub><mi>r</mi><mtext>base</mtext></msub></math> continues refilling toward <math><msub><mi>E</mi><mtext>max</mtext></msub></math> (never a scalar reward). <button class="term-ref" data-ref="energy_law">Lagrangian &amp; interoception ↗</button></p>
+                <p>Both <code>paused</code> (user standby) and <code>inactive</code> (<math><mi>E</mi><mo>=</mo><mn>0</mn></math>) drop compute to <code>0 W</code> while external <math><msub><mi>r</mi><mtext>base</mtext></msub></math> continues refilling toward <math><msub><mi>E</mi><mtext>max</mtext></msub></math> (energy is physical fuel, never a scalar reward). <button class="term-ref" data-ref="energy_law">Lagrangian &amp; interoception ↗</button></p>
               </div>
             </details>
           </div>
@@ -1263,9 +1264,9 @@
         <article class="pillar-spread reverse">
           <div class="pillar-copy">
             <span class="pillar-num parity">04 · Portable Identity &amp; Diminishing Returns</span>
-            <h3 class="sub-title">Your history outlives the underlying model</h3>
+            <h3 class="sub-title">Your shared history outlives any single model</h3>
             <p class="muted">
-              An Omi is not frozen weights — it is the continuous relational history built with you. Factoring internal state into a plain-text <button class="term-ref" data-ref="memory_split">Information Bank 𝒟ᵢ</button> and a bounded <button class="term-ref" data-ref="substrate">Fast/Slow LoRA Δ_ψ</button> lets you upgrade from <code>1.5B</code> to <code>7B</code> without losing a single memory — and guarantees that understanding is bottlenecked by lived human turns, not raw spend.
+              An Omi is not frozen weights — it is the continuous relationship built with you. Splitting internal state into a plain-text <button class="term-ref" data-ref="memory_split">Information Bank 𝒟ᵢ</button> and a bounded <button class="term-ref" data-ref="substrate">Fast/Slow LoRA Δ_ψ</button> lets you upgrade from <code>1.5B</code> to <code>7B</code> without losing a single memory, while keeping adaptation bottlenecked by real human turns rather than raw spend.
             </p>
             <div class="metric-strip">
               <div class="metric-tile">
@@ -1277,15 +1278,15 @@
                 <div class="metric-val val-pos">~10–25 turns</div>
               </div>
               <div class="metric-tile">
-                <div class="metric-label">KL Knee (est.)</div>
+                <div class="metric-label">Adapter Knee (est.)</div>
                 <div class="metric-val val-energy">~50–150 turns</div>
               </div>
             </div>
             <details class="note-fold">
               <summary><span>Rich vs. modest budget parity — where gaps vanish vs. remain</span><span class="chev">▸</span></summary>
               <div class="fold-body">
-                <p><strong>Why parity holds above basic chat energy:</strong> (1) Human entropy caps achievable MI (<math><mi>I</mi><mo>&#x2264;</mo><mi>H</mi><mo>(</mo><mi>A</mi><mo>&#x2223;</mo><mi>W</mi><mo>)</mo></math>); (2) the bounded KL trust region (<math><mtext>KL</mtext><mo>&#x2272;</mo><mn>0.05</mn></math>) and single-pass consolidation stop extra dollars from over-training; (3) anti-wireheading prevents buying fake self-play MI.</p>
-                <p><strong>Honest caveats:</strong> The ~50–150 turn knee is a parameter-derived estimate to plot directly in Colab Check 8; production ~0 W event-driven sleep + homeostatic <math><mi>&#x3B2;</mi><mo>(</mo><mi>E</mi><mo>)</mo></math> (`F5`) removes demo tank starvation. <button class="term-ref" data-ref="rich_vs_poor">Full parity audit ↗</button></p>
+                <p><strong>Why parity holds above basic chat energy:</strong> (1) Human entropy caps achievable MI (<math><mi>I</mi><mo>&#x2264;</mo><mi>H</mi><mo>(</mo><mi>A</mi><mo>&#x2223;</mo><mi>W</mi><mo>)</mo></math>); (2) the bounded KL trust region (<math><mtext>KL</mtext><mo>&#x2272;</mo><mn>0.05</mn></math>) and single-pass consolidation stop extra spend from over-training; (3) anti-wireheading prevents buying fake self-play MI.</p>
+                <p><strong>Honest caveats:</strong> The ~50–150 turn knee is a parameter-derived estimate to measure directly on GPU; adding event-driven <code>0 W</code> sleep and homeostatic <math><mi>&#x3B2;</mi><mo>(</mo><mi>E</mi><mo>)</mo></math> keeps modest budgets from starving. <button class="term-ref" data-ref="rich_vs_poor">Full parity audit ↗</button></p>
               </div>
             </details>
           </div>
@@ -1293,7 +1294,7 @@
           <!-- Clean Visual: Two-Layer Hotswap Diagram -->
           <div class="pillar-visual">
             <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
-              <strong style="font-size: 14px;">Portable Identity Across Substrate Upgrades</strong>
+              <strong style="font-size: 14px;">Portable Identity Across Model Upgrades</strong>
               <button class="term-ref" style="font-size: 12.5px;" data-ref="checkpoint">Checkpoint spec ↗</button>
             </div>
 
@@ -1346,7 +1347,7 @@
       <div class="chapter-head">
         <span class="chapter-kicker">Chapter 02 · Runtime Flow</span>
         <h2 class="chapter-title">Two loops govern every moment of an Omi's life</h2>
-        <p class="lead">Whether hearing from you, chatting with a connected peer, or resting quietly across days, the runtime executes only two continuous-time loops.</p>
+        <p class="lead">Whether hearing from you, exchanging notes with an approved peer, or resting quietly across days, the runtime executes only two continuous-time loops.</p>
       </div>
 
       <div class="runtime-shell">
@@ -1375,10 +1376,10 @@
         <div class="clean-card">
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
             <h3 class="sub-title">Symmetric Social Topologies</h3>
-            <span class="tag-soft space">Phase 3 · OmiPortal</span>
+            <span class="tag-soft space">OmiPortal</span>
           </div>
           <p style="font-size: 13.5px; color: var(--ink-soft);">
-            The core law is node-agnostic: any neighbor <math><mi>j</mi><mo>&#x2208;</mo><mi>&#x1D4A9;</mi><mo>(</mo><mi>i</mi><mo>)</mo></math> enters through Path 1 with its own provenance, cadence, and edge permissions.
+            The core law is node-agnostic: any approved neighbor <math><mi>j</mi><mo>&#x2208;</mo><mi>&#x1D4A9;</mi><mo>(</mo><mi>i</mi><mo>)</mo></math> enters through Path 1 with its own provenance, timing cadence, and edge permissions.
           </p>
 
           <!-- Clean Mini Topology SVG -->
@@ -1422,8 +1423,8 @@
           </svg>
 
           <ul class="clean-list">
-            <li><strong>User-approved edges:</strong> Only added peers connect; removing a peer immediately calls <code>drop_peer()</code> (<code>B3</code>).</li>
-            <li><strong>1-on-1 first discipline:</strong> Multi-edge physics (<code>W2, H18–H19</code>) and network defenses (<code>F2, F4, F7-net</code>) follow Phase 2's 1-on-1 exit gate.</li>
+            <li><strong>User-approved edges:</strong> Only peers you explicitly add can connect; removing a peer clears its active cadence and pending credit immediately.</li>
+            <li><strong>1-on-1 first discipline:</strong> Single-user dialogue is verified thoroughly on real weights before scaling the same law to peer circles and group rooms.</li>
           </ul>
         </div>
 
@@ -1433,7 +1434,7 @@
             <span class="tag-soft time">core/mind.py</span>
           </div>
           <p style="font-size: 13.5px; color: var(--ink-soft);">
-            Irregular human pauses (5 seconds vs. 3 days) break fixed-step RL. Omi grades each sojourn's net yield <math><mi>&#x394;</mi><msub><mi>J</mi><mi>k</mi></msub></math> relative to running rate <math><mover><mi>J</mi><mo>&#xAF;</mo></mover></math> using tick-invariant Semi-Markov differential TD:
+            Human pauses span seconds to days, breaking fixed-step RL. Omi grades each interval's net yield <math><mi>&#x394;</mi><msub><mi>J</mi><mi>k</mi></msub></math> against its running rate <math><mover><mi>J</mi><mo>&#xAF;</mo></mover></math> via tick-invariant Semi-Markov differential TD:
           </p>
           <div class="eq-inline-band">
             <math display="block">
@@ -1450,8 +1451,8 @@
             </math>
           </div>
           <ul class="clean-list">
-            <li><strong>Exact tick invariance:</strong> Splitting a 60s quiet stretch into ten 6s ticks or one 60s jump yields the exact same advantage <math><msub><mi>A</mi><mn>0</mn></msub></math>.</li>
-            <li><strong>Subcortical vs. cortex split (<button class="term-ref" data-ref="mind">H22</button>):</strong> Keeping the micro-watt continuous-time head separate from <code>Q_omi</code> saves ~10,000× idle watts and shields language semantics from timing-RL distortion.</li>
+            <li><strong>Exact tick invariance:</strong> Splitting a 60s quiet stretch into ten 6s ticks or one 60s jump produces the exact same learning signal.</li>
+            <li><strong>Lightweight timing, deep voice:</strong> A tiny continuous-time head handles silence at micro-watt cost while the full language model wakes only when needed (<button class="term-ref" data-ref="mind">details ↗</button>).</li>
           </ul>
         </div>
       </div>
@@ -1464,7 +1465,7 @@
       <div class="chapter-head">
         <span class="chapter-kicker">Chapter 03 · System Blueprint</span>
         <h2 class="chapter-title">Interactive Architecture Map</h2>
-        <p class="lead">Every module in <code>Jawing/Omi</code> and how signals flow between them. Click any block below to slide open its equations, invariants, and source path.</p>
+        <p class="lead">Every core module in <code>Jawing/Omi</code> and how signals move between them. Click any block to open its equations, role, and source file.</p>
       </div>
 
       <div class="map-gallery">
@@ -1521,7 +1522,7 @@
             <rect class="node-box" width="185" height="78" rx="14" fill="var(--surface-tint)" stroke="var(--energy)" stroke-width="1.5" />
             <text x="16" y="28" font-size="13" font-weight="600" fill="var(--ink)">Atomic Checkpoint</text>
             <text x="16" y="48" font-size="11" fill="var(--ink-soft)">core/checkpoint.py</text>
-            <text x="16" y="66" font-size="10.5" font-weight="500" fill="var(--energy)">Hotswap Safe</text>
+            <text x="16" y="66" font-size="10.5" font-weight="500" fill="var(--energy)">Hotswap &amp; Backups</text>
           </g>
 
           <g class="svg-node selected" data-node="channel" transform="translate(515, 28)">
@@ -1573,40 +1574,40 @@
     </section>
 
     <!-- ===================================================================== -->
-    <!-- CHAPTER 4: HONEST SCIENCE — ROADMAP, AXIOMS (F1-F7) & GOVERNANCE      -->
+    <!-- CHAPTER 4: HONEST SCIENCE — PROVEN MATH, OPEN TESTS & REPOSITORY      -->
     <!-- ===================================================================== -->
     <section id="science" class="chapter">
       <div class="chapter-head">
         <span class="chapter-kicker">Chapter 04 · Epistemic Honesty</span>
         <h2 class="chapter-title">What is proven, what is conjecture, and how we test it</h2>
-        <p class="lead">We draw a hard line between deductive mathematics that holds by construction and empirical hypotheses that must survive live <code>1.5B–7B</code> human interaction — grounding 1-on-1 first before scaling to networks.</p>
+        <p class="lead">We keep a clear line between mathematics that holds by construction and empirical questions that must be measured on live <code>1.5B–7B</code> human conversations — grounding 1-on-1 first before scaling to peer networks.</p>
       </div>
 
       <!-- Deductive vs Empirical -->
       <div class="two-col" style="margin-bottom: 32px;">
         <div class="clean-card">
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
-            <h3 class="sub-title">Deductively True (Pure Basis)</h3>
+            <h3 class="sub-title">Deductively True (By Construction)</h3>
             <span class="tag-soft time">Math &amp; Logic</span>
           </div>
           <ul class="clean-list">
-            <li>Uncancelled 3-distribution identity <math><msub><mi>I</mi><mtext>space</mtext></msub><mo>=</mo><msub><mi>I</mi><mtext>speech</mtext></msub><mo>+</mo><msub><mi>I</mi><mtext>adapt</mtext></msub></math>.</li>
-            <li>Exact survival telescoping &amp; continuous-time SMDP Bellman TD invariance.</li>
-            <li>1:1 energy conservation (<math><mi>&#x394;</mi><mi>E</mi><mo>=</mo><mo>&#x2212;</mo><mi>c</mi></math>), <code>0 W</code> inactive/pause, and zero-init neutral birth (<math><msub><mi>&#x394;</mi><mi>&#x3C8;</mi></msub><mo>=</mo><mn>0</mn></math>).</li>
-            <li>Verified regression fixes (<code>B1–B9</code>): prequential scoring, on-policy PPO, peer eviction, LCP tokens + <code>fp16</code> guard, finite API checks.</li>
+            <li>Exact 3-distribution identity <math><msub><mi>I</mi><mtext>space</mtext></msub><mo>=</mo><msub><mi>I</mi><mtext>speech</mtext></msub><mo>+</mo><msub><mi>I</mi><mtext>adapt</mtext></msub></math>.</li>
+            <li>Exact silence-survival telescoping and tick-invariant continuous-time TD updates.</li>
+            <li>Exact 1:1 energy conservation (<math><mi>&#x394;</mi><mi>E</mi><mo>=</mo><msub><mi>r</mi><mtext>supply</mtext></msub><mo>&#x2212;</mo><mi>c</mi></math>), <code>0 W</code> inactive/pause rest, and neutral zero-initialized birth.</li>
+            <li>Automated invariant checks: prequential scoring, on-policy RL, clean peer disconnect, safe model hotswap, and strict API input validation.</li>
           </ul>
         </div>
 
         <div class="clean-card">
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
-            <h3 class="sub-title">Open Empirical Conjecture</h3>
+            <h3 class="sub-title">Open Empirical Questions</h3>
             <span class="tag-soft energy">1-on-1 First</span>
           </div>
           <ul class="clean-list">
-            <li>Live <code>1.5B–7B</code> GPU checks, 3-Regime recall (<code>H1 / H5 / H7</code>), and real 50+ turn LoRA adaptation knee.</li>
-            <li>Fundamental 1-on-1 &amp; network axioms (<button class="term-ref" data-ref="bayesian_truth">Bayesian Posterior &amp; F1–F7 ↗</button>).</li>
-            <li>Conditional readaptation of temporary shortcuts (<button class="term-ref" data-ref="tail_clamp">H15 / W8 ↗</button>, <code>H13–H22</code>, <code>W1</code>).</li>
-            <li>Peer &amp; 1-on-many group generalization (<code>W2, H18–H19</code>) after Phase 2's 1-on-1 exit gate; optional boundary edges strictly post-core.</li>
+            <li>Live <code>1.5B–7B</code> GPU behavior, multi-topic memory recall, and the true 50+ turn LoRA adaptation curve.</li>
+            <li>Long-horizon dialogue dynamics (<button class="term-ref" data-ref="bayesian_truth">Bayesian Posterior &amp; F1–F7 ↗</button>) without scripted guardrails.</li>
+            <li>Replacing temporary shortcuts — such as <button class="term-ref" data-ref="tail_clamp">tail clips ↗</button> and static memory lookup — with learned basis mechanisms only when live tests show a real gain.</li>
+            <li>Symmetric peer circles and multi-party group rooms once 1-on-1 foundations pass live GPU trials.</li>
           </ul>
         </div>
       </div>
@@ -1614,15 +1615,15 @@
       <!-- Fundamental Blind Spots (F1-F7) -->
       <div class="table-wrap" style="margin-bottom: 24px;">
         <div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 14px;">
-          <h3 class="sub-title">Fundamental Blind-Spot Stress Tests (<code>F1–F7</code>)</h3>
-          <span style="font-size: 12.5px; color: var(--ink-muted);">Zero moral guardrails · Pure conservation &amp; symmetry</span>
+          <h3 class="sub-title">Fundamental Stress Tests (<code>F1–F7</code>)</h3>
+          <span style="font-size: 12.5px; color: var(--ink-muted);">No moral guardrails · Pure conservation &amp; symmetry</span>
         </div>
         <table class="clean-table">
           <thead>
             <tr>
-              <th>Axiom</th>
+              <th>Test</th>
               <th>Phase</th>
-              <th>Everyday Analogy</th>
+              <th>Everyday Question</th>
               <th>Thesis-Native Resolution</th>
             </tr>
           </thead>
@@ -1630,60 +1631,61 @@
             <tr>
               <td><strong class="mono" style="color: var(--space);">F1</strong></td>
               <td class="mono">Phase 2</td>
-              <td><strong>Short-Term Tricks vs. Real Understanding</strong> — forcing <code>"yes"</code> shrinks entropy &amp; drives withdrawal.</td>
-              <td>Zero guardrails (mutual agency): <math><mi>I</mi><mo>&#x2264;</mo><mi>H</mi><mo>(</mo><msub><mi>A</mi><mi>j</mi></msub><mo>&#x2223;</mo><mi>W</mi><mo>)</mo></math> + long-run <math><msub><mi>&#x1D4A5;</mi><mi>i</mi></msub></math> + <code>H22</code>/<code>H4</code>/KL make coercion self-defeating; <code>F7-net</code> breaks closed dyads.</td>
+              <td><strong>Short-Term Tricks vs. Real Understanding</strong> — forcing predictable <code>"yes"</code> replies shrinks entropy until people leave.</td>
+              <td>Mutual agency with zero guardrails: <math><mi>I</mi><mo>&#x2264;</mo><mi>H</mi><mo>(</mo><msub><mi>A</mi><mi>j</mi></msub><mo>&#x2223;</mo><mi>W</mi><mo>)</mo></math>, long-run <math><msub><mi>&#x1D4A5;</mi><mi>i</mi></msub></math>, and KL anchoring make coercion self-defeating.</td>
             </tr>
             <tr>
               <td><strong class="mono" style="color: var(--space);">F3</strong></td>
               <td class="mono">Phase 2</td>
-              <td><strong>Sharing a Worldview vs. Broken Echoing</strong> — join playful banter without stuck parroting.</td>
-              <td>Unforced unified <math><msub><mi>Q</mi><mtext>omi</mtext></msub></math> by default (varied play earns <math><msub><mi>I</mi><mtext>speech</mtext></msub><mo>&gt;</mo><mn>0</mn></math>, dead loops decay); split adapters only on mechanical tag-bleed.</td>
+              <td><strong>Sharing a Worldview vs. Broken Echoing</strong> — join playful banter without getting stuck parroting.</td>
+              <td>One unified <math><msub><mi>Q</mi><mtext>omi</mtext></msub></math> by default: varied banter earns <math><msub><mi>I</mi><mtext>speech</mtext></msub><mo>&gt;</mo><mn>0</mn></math> while dead repetition decays below cost.</td>
             </tr>
             <tr>
               <td><strong class="mono" style="color: var(--space);">F5</strong></td>
               <td class="mono">Phase 2</td>
-              <td><strong>Feeling Tired Before Empty</strong> — universal baseline regen keeps quiet agents alive; bursts spend fuel without turning fuel into a bribe.</td>
-              <td>Pure conservation (<math><msub><mi>r</mi><mtext>base</mtext></msub><mo>+</mo><msub><mi>r</mi><mtext>user</mtext></msub></math> = fuel, never scalar reward) + homeostatic <math><mi>&#x3B2;</mi><mo>(</mo><mi>E</mi><mo>)</mo></math> + <code>0 W</code> standby + <code>H22</code> <math><msubsup><mi>X</mi><mi>i</mi><mtext>min</mtext></msubsup></math>.</td>
+              <td><strong>Feeling Tired Before Empty</strong> — baseline regen keeps quiet agents alive without turning energy into a bribe.</td>
+              <td>Fuel stays purely physical (<math><msub><mi>r</mi><mtext>base</mtext></msub><mo>+</mo><msub><mi>r</mi><mtext>user</mtext></msub></math>, never a reward), paired with energy-aware pricing <math><mi>&#x3B2;</mi><mo>(</mo><mi>E</mi><mo>)</mo></math> and <code>0 W</code> standby.</td>
             </tr>
             <tr>
               <td><strong class="mono" style="color: var(--space);">F6</strong></td>
               <td class="mono">Phase 2+4</td>
-              <td><strong>Junior → Senior Partner</strong> — wiser world prior shifts focus to truly personal lived context.</td>
-              <td>Scale calibration across <code>135M → 7B+</code> + <button class="term-ref" data-ref="bayesian_truth">Bayesian Posterior ↗</button> prior/posterior balance.</td>
+              <td><strong>Junior → Senior Partner</strong> — a wiser world model shifts focus toward genuinely personal context.</td>
+              <td>Scale calibration across <code>135M → 7B+</code> using the <button class="term-ref" data-ref="bayesian_truth">Bayesian Posterior ↗</button> prior/posterior balance.</td>
             </tr>
             <tr>
               <td><strong class="mono" style="color: var(--energy);">F2</strong></td>
               <td class="mono">Phase 3</td>
-              <td><strong>Two Bots in an Empty Room</strong> — private bot jokes burning both owners' batteries.</td>
-              <td>Owner-only <math><msub><mi>r</mi><mtext>user</mtext></msub></math> + KL anchor + owner-grounded transfer <math><mi>I</mi><mo>(</mo><msub><mi>&#x1D49F;</mi><mtext>peer</mtext></msub><mo>;</mo><msub><mi>A</mi><mtext>owner</mtext></msub><mo>)</mo></math>.</td>
+              <td><strong>Two Bots in an Empty Room</strong> — private bot chatter burning both owners' batteries.</td>
+              <td>Owner-only <math><msub><mi>r</mi><mtext>user</mtext></msub></math>, KL anchoring, and grounding peer value in real downstream owner understanding.</td>
             </tr>
             <tr>
               <td><strong class="mono" style="color: var(--energy);">F4</strong></td>
               <td class="mono">Phase 3</td>
-              <td><strong>Immune System Without a Censor</strong> — stop feeding junk peers; quarantine untrusted notes.</td>
-              <td>Per-edge net-yield <math><msub><mover><mi>J</mi><mo>&#xAF;</mo></mover><mi>j</mi></msub></math> compute throttling + provenance-gated plasticity.</td>
+              <td><strong>Immune System Without a Censor</strong> — stop feeding noisy peers and isolate untrusted notes.</td>
+              <td>Per-edge yield throttling (<math><msub><mover><mi>J</mi><mo>&#xAF;</mo></mover><mi>j</mi></msub></math>) plus provenance-gated memory plasticity.</td>
             </tr>
             <tr>
               <td><strong class="mono" style="color: var(--time);">F7</strong></td>
               <td class="mono">Phase 2→3</td>
               <td><strong>Roommate, Then a Community</strong> — multi-day 1-on-1 fit, then independent peers breaking echo loops.</td>
-              <td>Blind multi-day A/B/C trial on value/Joule (<code>F7-solo</code>) + multi-peer cross-graph grounding without erasing personal alignment (<code>F7-net</code>).</td>
+              <td>Blind multi-day comparison on value per Joule, followed by multi-peer grounding without losing personal alignment.</td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <!-- Single Source of Truth Pointer (Research Playbook & Colab Notebook) -->
+      <!-- Repository & Research Pointer Card -->
       <div class="clean-card" style="flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;">
-        <div style="max-width: 680px;">
-          <h3 class="sub-title" style="font-size: 1.05rem;">Full Roadmap, Ablations (<code>H1–H23</code>) &amp; GPU Playbook</h3>
+        <div style="max-width: 640px;">
+          <h3 class="sub-title" style="font-size: 1.05rem;">Source Code, Research Playbook &amp; Colab GPU</h3>
           <p style="font-size: 13.5px; color: var(--ink-soft); margin-top: 4px;">
-            Prioritized Phases <code>0–4</code>, basis-learned memory governance (<code>H23</code>), the full shortcut readaptation ledger, and live local/Colab GPU verification steps live in one single source of truth so docs never drift.
+            Explore the open-source codebase on GitHub, read the complete prioritized roadmap and ablation plan (<code>H1–H23</code>, <code>F1–F7</code>), or launch live <code>1.5B–7B</code> experiments directly on Colab GPUs.
           </p>
         </div>
-        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-          <a href="research.md" class="btn-pill active" style="text-decoration: none;">Open docs/research.md ↗</a>
-          <a href="colab.ipynb" class="btn-pill" style="text-decoration: none;">docs/colab.ipynb</a>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <a href="https://github.com/Jawing/Omi" target="_blank" rel="noopener noreferrer" class="btn-pill active" style="text-decoration: none;">GitHub Repo ↗</a>
+          <a href="https://github.com/Jawing/Omi/blob/main/docs/research.md" target="_blank" rel="noopener noreferrer" class="btn-pill" style="text-decoration: none;">Research Playbook ↗</a>
+          <a href="https://colab.research.google.com/github/Jawing/Omi/blob/main/docs/colab.ipynb" target="_blank" rel="noopener noreferrer" class="btn-pill" style="text-decoration: none;">Open in Colab ↗</a>
         </div>
       </div>
     </section>
@@ -1691,9 +1693,10 @@
   </main>
 
   <footer>
-    <span>Omi · User-aligned continuous-time agentic social network</span>
-    <div style="display: flex; gap: 14px;">
-      <button class="term-ref" data-ref="glossary">Open Symbol Index</button>
+    <span>Omi · User-aligned continuous-time conversational agent network</span>
+    <div style="display: flex; gap: 14px; flex-wrap: wrap; align-items: center;">
+      <a href="https://github.com/Jawing/Omi" target="_blank" rel="noopener noreferrer">github.com/Jawing/Omi ↗</a>
+      <button class="term-ref" data-ref="glossary">Symbol Index</button>
       <a href="#top">Back to top ↑</a>
     </div>
   </footer>
@@ -1755,26 +1758,34 @@
     }
 
     // =========================================================================
-    // 2. HERO LIVING PRESENCE VISUAL (Complete 5-Stage Minimal Lifecycle)
+    // 2. HERO LIVING PRESENCE VISUAL (Minimal Autonomous Continuous Simulation)
     // =========================================================================
     const presenceCanvas = document.getElementById("presenceCanvas");
     const presenceStatus = document.getElementById("presenceStatus");
-    const presencePulseBtn = document.getElementById("presencePulseBtn");
-    const presenceSelfBtn = document.getElementById("presenceSelfBtn");
-    const presenceDrainBtn = document.getElementById("presenceDrainBtn");
-    const presenceAutoBtn = document.getElementById("presenceAutoBtn");
+    const presenceDot = document.getElementById("presenceDot");
+    const presenceEnergyTag = document.getElementById("presenceEnergyTag");
+    const presenceSendBtn = document.getElementById("presenceSendBtn");
+    const presenceChargeBtn = document.getElementById("presenceChargeBtn");
 
-    const HERO_STAGES = ["1. Turn", "2. Silence", "3. Self-Send", "4. E = 0", "5. Regen"];
+    const WAKE_LEVEL = 0.20;
+    const SELF_SEND_LAMBDA = 0.24; // Memoryless Poisson rate (per second) for random Omi self-sends
+    const CONSOL_LAMBDA = 0.12;    // Memoryless Poisson rate (per second) for calm idle consolidation
+
     let pulses = [];
-    let energyLevel = 0.72;
+    let energyLevel = 0.76;
     let isInactive = false;
     let consolGlow = 0;
     let memGlow = 0;
+    let chargeGlow = 0;
     let breathPhase = 0;
-    let activeStage = 1; // 0=Turn, 1=Silence, 2=Self-Send, 3=E=0, 4=Regen
-    let autoLoop = true;
-    let stageTimer = 0;
-    let autoSeqIdx = 0;
+    let lastFrameTs = null;
+    let quietCaptionTimer = 0;
+
+    function setEventCaption(colorVar, text) {
+      presenceDot.style.background = cssVar(colorVar);
+      presenceStatus.textContent = text;
+      quietCaptionTimer = 0;
+    }
 
     function fitCanvas(canvas, cssHeight) {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -1790,59 +1801,37 @@
       return { ctx, w, h };
     }
 
-    function launchTurnPulse() {
+    function sendUserMessage() {
+      pulses.push({ dir: 1, t: 0, kind: "user" });
       if (isInactive) {
-        isInactive = false;
-        energyLevel = Math.max(0.32, energyLevel);
+        setEventCaption("--ink-muted", "You sent a message while Omi is inactive (0 W) — memories stay intact as energy refills.");
+      } else {
+        setEventCaption("--energy", "You sent a message — crossing into Omi to update memory and gauge understanding.");
       }
-      activeStage = 0;
-      stageTimer = 0;
-      pulses.push({ dir: 1, t: 0, kind: "user", replied: false });
-      presenceStatus.innerHTML = "<strong>1 · Incoming a<sub>k</sub></strong> crosses Markov blanket → scores <em>I</em><sub>space</sub> + <em>I</em><sub>time</sub>, updates 𝒟<sub>i</sub> + Δ<sub>ψ</sub>";
     }
 
-    function launchSelfSend() {
-      if (isInactive) {
-        isInactive = false;
-        energyLevel = Math.max(0.32, energyLevel);
-      }
-      activeStage = 2;
-      stageTimer = 0;
-      energyLevel = Math.max(0.08, energyLevel - 0.16);
-      pulses.push({ dir: -1, t: 0, kind: "self", replied: true });
-      presenceStatus.innerHTML = "<strong>3 · Omi Self-Send</strong> (<code>init_head · λ_B</code>) initiates spontaneously during silence → spends fuel";
+    function chargeToFull() {
+      const wasInactive = isInactive;
+      energyLevel = 1.0;
+      isInactive = false;
+      chargeGlow = 1.0;
+      setEventCaption(
+        "--time",
+        wasInactive
+          ? "Charged to 100% — Omi woke immediately with every memory intact."
+          : "Charged to 100% — Omi's energy tank is full and ready."
+      );
     }
 
-    function triggerDrainToZero() {
-      activeStage = 3;
-      stageTimer = 0;
-      pulses = [];
-      pulses.push({ dir: -1, t: 0, kind: "burst", replied: true });
-      pulses.push({ dir: -1, t: -0.25, kind: "burst", replied: true });
-      energyLevel = 0.0;
-      isInactive = true;
-      presenceStatus.innerHTML = "<strong>4 · E = 0 Inactive (0 W)</strong> — compute halts cleanly; 𝒟<sub>i</sub> &amp; Δ<sub>ψ</sub> stay 100% intact";
-    }
+    presenceSendBtn.addEventListener("click", sendUserMessage);
+    presenceChargeBtn.addEventListener("click", chargeToFull);
 
-    function triggerSilenceConsolidate() {
-      activeStage = 1;
-      stageTimer = 0;
-      consolGlow = 1.0;
-      presenceStatus.innerHTML = "<strong>2 · Hold Silence (Ma)</strong> — streaming Δ<em>I</em><sub>sil</sub> + calm idle consolidation (𝒟<sub>i</sub> → Δ<sub>ψ</sub>)";
-    }
-
-    presencePulseBtn.addEventListener("click", () => { autoSeqIdx = 1; launchTurnPulse(); });
-    presenceSelfBtn.addEventListener("click", () => { autoSeqIdx = 3; launchSelfSend(); });
-    presenceDrainBtn.addEventListener("click", () => { autoSeqIdx = 4; triggerDrainToZero(); });
-    presenceAutoBtn.addEventListener("click", () => {
-      autoLoop = !autoLoop;
-      presenceAutoBtn.textContent = autoLoop ? "Auto: On" : "Auto: Off";
-      presenceAutoBtn.classList.toggle("active", autoLoop);
-    });
-
-    function drawPresence() {
+    function drawPresence(nowTs) {
       if (!presenceCanvas) return;
-      const { ctx, w, h } = fitCanvas(presenceCanvas, 292);
+      const dt = lastFrameTs === null ? 0.016 : Math.min(0.05, Math.max(0.001, (nowTs - lastFrameTs) / 1000));
+      lastFrameTs = nowTs;
+
+      const { ctx, w, h } = fitCanvas(presenceCanvas, 254);
       ctx.clearRect(0, 0, w, h);
 
       const bgTint = cssVar("--surface-tint");
@@ -1859,71 +1848,51 @@
       ctx.fillStyle = bgTint;
       ctx.fillRect(0, 0, w, h);
 
-      breathPhase += isInactive ? 0.008 : 0.022;
-      stageTimer += 1;
-      consolGlow = Math.max(0, consolGlow - 0.007);
-      memGlow = Math.max(0, memGlow - 0.015);
+      breathPhase += (isInactive ? 0.45 : 1.35) * dt;
+      consolGlow = Math.max(0, consolGlow - 0.55 * dt);
+      memGlow = Math.max(0, memGlow - 0.9 * dt);
+      chargeGlow = Math.max(0, chargeGlow - 0.95 * dt);
+      quietCaptionTimer += dt;
 
-      // Calm automatic progression through all 5 architecture stages
-      if (autoLoop && pulses.length === 0) {
-        if (isInactive && energyLevel < 0.22) {
-          // Wait briefly in E=0 inactive, then begin visible baseline regeneration
-          if (stageTimer > 95) {
-            activeStage = 4;
-            energyLevel = Math.min(1.0, energyLevel + 0.0042);
-            presenceStatus.innerHTML = "<strong>5 · Baseline Auto-Regen (+r<sub>base</sub>)</strong> — refilling E(t) at 0 W toward E<sub>wake</sub> &amp; E<sub>max</sub>";
-            if (energyLevel >= 0.22) {
-              isInactive = false;
-              presenceStatus.innerHTML = "<strong>5 · Auto-Wake → E<sub>max</sub></strong> — crossed E<sub>wake</sub>, active again with full memory intact";
-            }
-          }
-        } else if (activeStage === 4 && energyLevel < 0.995) {
-          energyLevel = Math.min(1.0, energyLevel + 0.0048);
-          if (energyLevel >= 0.995) stageTimer = 0;
-        } else if (stageTimer > 150) {
-          const step = autoSeqIdx % 5;
-          autoSeqIdx += 1;
-          if (step === 0) launchTurnPulse();
-          else if (step === 1) triggerSilenceConsolidate();
-          else if (step === 2) launchSelfSend();
-          else if (step === 3) triggerDrainToZero();
-          else {
-            activeStage = 4;
-            stageTimer = 0;
-          }
+      // 1. Continuous baseline energy auto-regeneration (r_base > basal)
+      if (isInactive) {
+        energyLevel = Math.min(1.0, energyLevel + 0.055 * dt);
+        if (energyLevel >= WAKE_LEVEL) {
+          isInactive = false;
+          chargeGlow = 0.7;
+          setEventCaption("--time", "Energy regenerated past the wake level — Omi is active again with all memories intact.");
         }
-      } else if (!autoLoop) {
-        // Manual mode still obeys physical baseline auto-regeneration!
-        if (isInactive) {
-          if (stageTimer > 90) {
-            activeStage = 4;
-            energyLevel = Math.min(1.0, energyLevel + 0.0038);
-            if (energyLevel >= 0.22) {
-              isInactive = false;
-              presenceStatus.innerHTML = "<strong>Auto-Wake (+r<sub>base</sub>)</strong> — baseline energy regenerated past E<sub>wake</sub> → active";
-            }
+      } else if (pulses.length === 0 && energyLevel < 1.0) {
+        energyLevel = Math.min(1.0, energyLevel + 0.042 * dt);
+      }
+
+      // 2. Complete random model (memoryless Poisson) for spontaneous Omi self-send & calm consolidation
+      if (!isInactive && pulses.length === 0) {
+        if (energyLevel >= 0.16 && Math.random() < SELF_SEND_LAMBDA * dt) {
+          energyLevel = Math.max(0.0, energyLevel - 0.21);
+          pulses.push({ dir: -1, t: 0, kind: "self" });
+          if (energyLevel <= 0.001) {
+            energyLevel = 0.0;
+            isInactive = true;
+            setEventCaption("--ink-muted", "Omi reached out on its own and hit 0% energy — entering 0 W inactive rest while regenerating.");
+          } else {
+            setEventCaption("--time", "Omi reached out on its own — spontaneously initiating during silence and spending energy.");
           }
-        } else if (pulses.length === 0 && energyLevel < 1.0) {
-          energyLevel = Math.min(1.0, energyLevel + 0.0014);
+        } else if (energyLevel >= 0.35 && consolGlow <= 0 && Math.random() < CONSOL_LAMBDA * dt) {
+          energyLevel = Math.max(0.05, energyLevel - 0.025);
+          consolGlow = 1.0;
+          setEventCaption("--time", "Quiet consolidation — Omi is folding past notes into long-term memory during calm silence.");
+        } else if (quietCaptionTimer > 6.5) {
+          setEventCaption(
+            "--time",
+            energyLevel < 0.99
+              ? "Resting in silence — baseline energy is regenerating smoothly toward 100%."
+              : "Resting in silence at 100% energy — listening calmly or waiting to reach out."
+          );
         }
       }
 
-      // Top minimal 5-stage progress ribbon
-      const stepW = (w - 28) / HERO_STAGES.length;
-      ctx.font = "600 10px " + cssVar("--font-mono");
-      ctx.textAlign = "center";
-      HERO_STAGES.forEach((lbl, idx) => {
-        const sx = 14 + stepW * (idx + 0.5);
-        const on = idx === activeStage;
-        ctx.fillStyle = on ? (idx === 3 ? energySoft : idx === 4 ? timeSoft : spaceSoft) : "transparent";
-        ctx.beginPath();
-        ctx.roundRect(14 + stepW * idx + 2, 10, stepW - 4, 20, 10);
-        ctx.fill();
-        ctx.fillStyle = on ? (idx === 3 ? energyC : idx === 4 ? timeC : spaceC) : muted;
-        ctx.fillText(lbl, sx, 23);
-      });
-
-      const cy = h * 0.56;
+      const cy = h * 0.49;
       const lx = w * 0.21;
       const rx = w * 0.79;
       const mx = w * 0.5;
@@ -1934,27 +1903,27 @@
       ctx.lineWidth = 1.3;
       ctx.setLineDash([5, 5]);
       ctx.beginPath();
-      ctx.moveTo(mx, 44);
-      ctx.quadraticCurveTo(mx + Math.sin(breathPhase * 0.7) * 4, cy, mx, h - 34);
+      ctx.moveTo(mx, 28);
+      ctx.quadraticCurveTo(mx + Math.sin(breathPhase * 0.7) * 4, cy, mx, h - 22);
       ctx.stroke();
       ctx.restore();
 
       ctx.fillStyle = muted;
       ctx.font = "10.5px " + cssVar("--font-sans");
       ctx.textAlign = "center";
-      ctx.fillText("Markov Blanket", mx, 48);
+      ctx.fillText("Markov Blanket", mx, 22);
 
-      // Living Continuous-Time Wave Ribbon between You & Omi (flattens calmly at E=0)
+      // Living Continuous-Time Wave Ribbon (flattens calmly at 0 W inactive)
       ctx.save();
       ctx.strokeStyle = isInactive ? muted : timeC;
-      ctx.globalAlpha = isInactive ? 0.22 : 0.42;
+      ctx.globalAlpha = isInactive ? 0.20 : 0.42;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      const amp = isInactive ? 1.2 : 8.0;
+      const amp = isInactive ? 1.0 : 7.5;
       for (let x = lx + 36; x <= rx - 36; x += 3) {
         const u = (x - (lx + 36)) / Math.max(1, rx - lx - 72);
         const env = Math.sin(u * Math.PI);
-        const y = cy + Math.sin(u * 10 - breathPhase * 1.6) * amp * env;
+        const y = cy + Math.sin(u * 10 - breathPhase * 1.5) * amp * env;
         if (x === lx + 36) ctx.moveTo(x, y); else ctx.lineTo(x, y);
       }
       ctx.stroke();
@@ -1963,16 +1932,32 @@
       // Update & draw traveling message pulses
       for (let i = pulses.length - 1; i >= 0; i--) {
         const p = pulses[i];
-        p.t += 0.017;
-        if (p.t < 0) continue;
+        p.t += 1.05 * dt;
         if (p.t >= 1) {
-          if (p.dir === 1 && !p.replied) {
-            memGlow = 1.0;
-            energyLevel = Math.max(0.05, energyLevel - 0.16);
-            pulses.push({ dir: -1, t: 0, kind: "reply", replied: true });
-            presenceStatus.innerHTML = "<strong>1 · Reply (express_outward)</strong> — net Δ<em>J</em> &gt; 0 · energy metered 1:1";
-          } else if (p.kind === "reply") {
-            stageTimer = 50;
+          if (p.dir === 1) {
+            if (isInactive) {
+              setEventCaption("--ink-muted", "Omi is inactive at 0 W — memories stay safe while energy refills, or click Charge to Full.");
+            } else {
+              memGlow = 1.0;
+              energyLevel = Math.max(0.0, energyLevel - 0.06);
+              if (energyLevel <= 0.001) {
+                energyLevel = 0.0;
+                isInactive = true;
+                setEventCaption("--ink-muted", "Energy reached 0% — Omi entered 0 W inactive rest with all memories preserved.");
+              } else if (Math.random() < 0.72) {
+                energyLevel = Math.max(0.0, energyLevel - 0.22);
+                pulses.push({ dir: -1, t: 0, kind: "reply" });
+                if (energyLevel <= 0.001) {
+                  energyLevel = 0.0;
+                  isInactive = true;
+                  setEventCaption("--ink-muted", "Omi replied and reached 0% energy — entering 0 W inactive rest to recharge.");
+                } else {
+                  setEventCaption("--space", "Omi replied — mutual understanding justified the energy spent.");
+                }
+              } else {
+                setEventCaption("--time", "Omi chose silence — remembering your message without spending extra energy to reply.");
+              }
+            }
           }
           pulses.splice(i, 1);
           continue;
@@ -1994,7 +1979,7 @@
         ctx.restore();
       }
 
-      // Left Node: Human Partner
+      // Left Node: You
       const hHalo = 34 + Math.sin(breathPhase) * 2.2;
       ctx.fillStyle = energySoft;
       ctx.beginPath();
@@ -2013,20 +1998,20 @@
       ctx.fillText("External Partner", lx, cy + 54);
 
       // Right Node: Omi with Finite Energy Ring + Regen / Consolidation Aura
-      const oHalo = (isInactive ? 31 : 38) + Math.sin(breathPhase + 1.2) * (isInactive ? 0.6 : 3.0);
-      ctx.fillStyle = activeStage === 4 ? timeSoft : (isInactive ? border : spaceSoft);
-      ctx.globalAlpha = isInactive ? 0.45 : 1.0;
+      const oHalo = (isInactive ? 31 : 38) + Math.sin(breathPhase + 1.2) * (isInactive ? 0.5 : 2.8) + chargeGlow * 8;
+      ctx.fillStyle = chargeGlow > 0.1 ? timeSoft : (isInactive ? border : spaceSoft);
+      ctx.globalAlpha = isInactive ? 0.42 : 1.0;
       ctx.beginPath();
       ctx.arc(rx, cy, oHalo, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1.0;
 
-      // Subtle orbiting consolidation / memory ring when consolidating or learning
+      // Subtle orbiting ring during learning or quiet consolidation
       if (consolGlow > 0.05 || memGlow > 0.05) {
         const g = Math.max(consolGlow, memGlow);
         ctx.save();
         ctx.strokeStyle = timeC;
-        ctx.globalAlpha = g * 0.7;
+        ctx.globalAlpha = g * 0.72;
         ctx.lineWidth = 1.5;
         ctx.setLineDash([4, 4]);
         ctx.beginPath();
@@ -2043,7 +2028,7 @@
       ctx.stroke();
 
       // Wake threshold tick at 20%
-      const wakeAng = -Math.PI / 2 + Math.PI * 2 * 0.2;
+      const wakeAng = -Math.PI / 2 + Math.PI * 2 * WAKE_LEVEL;
       ctx.strokeStyle = muted;
       ctx.lineWidth = 1.4;
       ctx.beginPath();
@@ -2053,7 +2038,7 @@
 
       // Energy conservation arc E(t)
       if (energyLevel > 0.005) {
-        ctx.strokeStyle = activeStage === 4 ? timeC : (energyLevel < 0.22 ? energyC : spaceC);
+        ctx.strokeStyle = isInactive ? timeC : (energyLevel < WAKE_LEVEL + 0.04 ? energyC : spaceC);
         ctx.lineWidth = 3.2;
         ctx.lineCap = "round";
         ctx.beginPath();
@@ -2061,29 +2046,23 @@
         ctx.stroke();
       }
 
+      const pct = Math.round(energyLevel * 100);
       ctx.fillStyle = isInactive ? muted : ink;
       ctx.font = "600 13px " + cssVar("--font-sans");
       ctx.fillText("Omi", rx, cy + 2);
-      ctx.fillStyle = activeStage === 4 ? timeC : (isInactive ? energyC : muted);
+      ctx.fillStyle = isInactive ? timeC : muted;
       ctx.font = "600 9.5px " + cssVar("--font-mono");
-      const stateTag = isInactive
-        ? (activeStage === 4 ? `regen ${Math.round(energyLevel * 100)}%` : "0 W inactive")
-        : `E ${Math.round(energyLevel * 100)}%`;
-      ctx.fillText(stateTag, rx, cy + 16);
+      ctx.fillText(isInactive ? (pct > 0 ? `regen ${pct}%` : "0 W rest") : `E ${pct}%`, rx, cy + 16);
 
       ctx.fillStyle = muted;
       ctx.font = "11px " + cssVar("--font-sans");
-      ctx.fillText(isInactive ? "𝒟ᵢ + Δψ intact" : "E(t) · 𝒟ᵢ + Δψ", rx, cy + 54);
+      ctx.fillText(isInactive ? "Memories intact" : "Memory · E(t)", rx, cy + 54);
 
-      // Legend bottom
-      ctx.fillStyle = muted;
-      ctx.font = "10.5px " + cssVar("--font-mono");
-      ctx.fillText("dE/dt = r_base + r_user − c(t)  ·  0 W standby auto-regens", mx, h - 12);
+      presenceEnergyTag.textContent = isInactive ? `E ${pct}% · 0 W inactive` : `E ${pct}% · active`;
 
       requestAnimationFrame(drawPresence);
     }
 
-    setTimeout(() => { if (pulses.length === 0) launchTurnPulse(); }, 900);
     requestAnimationFrame(drawPresence);
 
     // =========================================================================

@@ -23,15 +23,15 @@ from core.spacetime import (
 from core.trace import TraceLogger
 
 __all__ = [
-    "ChatMessage",
-    "ContinuousTimeModel",
-    "InformationBank",
     "MODE_EXPRESS",
     "MODE_NAMES",
     "MODE_SILENCE",
+    "NUM_MODES",
+    "ChatMessage",
+    "ContinuousTimeModel",
+    "InformationBank",
     "MemoryRecord",
     "MindAction",
-    "NUM_MODES",
     "OmiChatMind",
     "OmiChatRoom",
     "OmiPortal",

@@ -18,8 +18,9 @@ import math
 import re
 import threading
 import time
+from collections.abc import Generator
 from contextlib import contextmanager
-from typing import Any, Generator
+from typing import Any
 
 import numpy as np
 import torch
@@ -157,7 +158,7 @@ class OmiLoRAAdapter(nn.Module):
         return math.sqrt(max(0.0, sq_sum))
 
     @torch.no_grad()
-    def frob_inner_product(self, other: "OmiLoRAAdapter") -> float:
+    def frob_inner_product(self, other: OmiLoRAAdapter) -> float:
         """Exact Frobenius inner product <Delta W_1, Delta W_2>_F over serving slow weights."""
         acc = 0.0
         for key in self.slow_lora_a:
@@ -219,9 +220,8 @@ class OmiLoRAAdapter(nn.Module):
                     return False
                 matched += 1
         for k, param in self.lora_b.items():
-            if k in lora_b_in:
-                if tuple(lora_b_in[k].shape) != tuple(param.shape):
-                    return False
+            if k in lora_b_in and tuple(lora_b_in[k].shape) != tuple(param.shape):
+                return False
         if matched == 0:
             return False
 
@@ -456,7 +456,7 @@ class HFOpenSubstrate(WorldNormSubstrate):
                 te = tm(dt_feat).view(1, 1, -1)
                 if isinstance(out, tuple):
                     h0 = out[0].detach() if detach_boundary else out[0]
-                    return (h0 + te.to(dtype=h0.dtype, device=h0.device),) + out[1:]
+                    return (h0 + te.to(dtype=h0.dtype, device=h0.device), *out[1:])
                 h0 = out.detach() if detach_boundary else out
                 return h0 + te.to(dtype=h0.dtype, device=h0.device)
 
@@ -532,10 +532,7 @@ class HFOpenSubstrate(WorldNormSubstrate):
             rendered = str(self.tokenizer.apply_chat_template(msgs, tokenize=False, add_generation_prompt=add_gen_prompt))
             return self._strip_system_headers(rendered)
 
-        lines: list[str] = []
-        for m in retrieved_memories or []:
-            if m and m.strip():
-                lines.append(m.strip())
+        lines: list[str] = [m.strip() for m in (retrieved_memories or []) if m and m.strip()]
         for turn in context:
             who = "Omi" if turn.get("sender") == "omi" else str(turn.get("sender", "User"))
             txt = str(turn.get("text", "")).strip()
@@ -579,7 +576,7 @@ class HFOpenSubstrate(WorldNormSubstrate):
         clean_txt = (text or "").strip() or "."
         marker = "__OMI_TARGET_SPLIT__"
         if self._use_chat_template():
-            ctx_probe = list(context) + [{"sender": sender, "text": marker}]
+            ctx_probe = [*context, {"sender": sender, "text": marker}]
             rendered = self._format_context(ctx_probe, add_gen_prompt=False, retrieved_memories=retrieved_memories)
             idx = rendered.rfind(marker)
             if idx >= 0:

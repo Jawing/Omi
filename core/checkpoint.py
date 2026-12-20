@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import pickle
 import shutil
+import zipfile
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
@@ -16,7 +18,7 @@ if TYPE_CHECKING:
 CHECKPOINT_FORMAT_VERSION = 3
 
 
-def save_portal_checkpoint(portal: "OmiPortal", path: str, *, keep_backup: bool = True) -> dict[str, Any]:
+def save_portal_checkpoint(portal: OmiPortal, path: str, *, keep_backup: bool = True) -> dict[str, Any]:
     """Atomically save portal topology, configs, pairwise MI, and every node's Layer 1 + Layer 2 state."""
     abs_path = os.path.abspath(path)
     parent = os.path.dirname(abs_path)
@@ -65,7 +67,7 @@ def save_portal_checkpoint(portal: "OmiPortal", path: str, *, keep_backup: bool 
     }
 
 
-def create_portal_backup(portal: "OmiPortal", backup_dir: str | None = None) -> dict[str, Any]:
+def create_portal_backup(portal: OmiPortal, backup_dir: str | None = None) -> dict[str, Any]:
     """Write a timestamped, self-contained portable backup snapshot (state + settings + adapters + D_i)."""
     base_dir = backup_dir
     if not base_dir:
@@ -79,13 +81,16 @@ def create_portal_backup(portal: "OmiPortal", backup_dir: str | None = None) -> 
     return info
 
 
-def load_portal_checkpoint(portal: "OmiPortal", path: str, *, preserve_active_substrate: bool = True) -> dict[str, Any]:
+def load_portal_checkpoint(portal: OmiPortal, path: str, *, preserve_active_substrate: bool = True) -> dict[str, Any]:
     """Restore a v1, v2, or v3 OmiPortal checkpoint safely across same or upgraded world models."""
     abs_path = os.path.abspath(path)
     if not os.path.exists(abs_path):
         return {"loaded": False, "path": abs_path, "reason": "not_found"}
 
-    payload: dict[str, Any] = torch.load(abs_path, map_location="cpu", weights_only=False)
+    try:
+        payload: dict[str, Any] = torch.load(abs_path, map_location="cpu", weights_only=False)
+    except (OSError, RuntimeError, EOFError, ValueError, pickle.PickleError, zipfile.BadZipFile):
+        return {"loaded": False, "path": abs_path, "reason": "corrupt_checkpoint"}
     if not isinstance(payload, dict) or "nodes" not in payload:
         return {"loaded": False, "path": abs_path, "reason": "invalid_checkpoint"}
 

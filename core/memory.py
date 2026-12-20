@@ -23,8 +23,7 @@ def _extract_terms(text: str) -> list[str]:
             terms.append(tok)
         # Add character trigrams for long/non-space scripts (e.g. CJK, compound identifiers)
         if len(tok) >= 4 and not tok.isascii():
-            for i in range(len(tok) - 2):
-                terms.append(tok[i : i + 3])
+            terms.extend(tok[i : i + 3] for i in range(len(tok) - 2))
     return terms
 
 
@@ -47,7 +46,7 @@ class MemoryRecord:
         return asdict(self)
 
     @classmethod
-    def from_dict(cls, d: dict[str, Any]) -> "MemoryRecord":
+    def from_dict(cls, d: dict[str, Any]) -> MemoryRecord:
         return cls(
             id=int(d.get("id", 0)),
             t_rel=float(d.get("t_rel", 0.0)),
@@ -223,7 +222,7 @@ class InformationBank:
         rec.consolidated += 1
         return rec
 
-    def vocabulary_overlap(self, other: "InformationBank") -> float:
+    def vocabulary_overlap(self, other: InformationBank) -> float:
         """Model-agnostic lexical Jaccard overlap in [0, 1] between two agents' lived Information Banks (0.5 when empty)."""
         if not self._df or not other._df:
             return 0.5
