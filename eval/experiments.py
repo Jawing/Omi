@@ -586,9 +586,9 @@ def exp_silence_respect_fuel_autopause_and_manual_pause(
         and steps_at_pause > steps_before_pause
     )
 
-    # Subsidized baseline regeneration: E=0 auto-wakes over quiet time & 0 W Standby Pause stops burn while recharging to E_max
+    # Subsidized baseline regeneration: E=0 repays exact turn debt at 0 W, auto-wakes at E > 0, & 0 W Standby Pause stops burn
     room_reg = OmiChatRoom(
-        physics=ChatPhysicsConfig(log_dir=None, energy_init=0.05, energy_max=6.0, energy_regen_per_sec=0.0012, energy_wake_threshold=0.20, allow_auto_pause=True),
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=0.05, energy_max=6.0, energy_regen_per_sec=0.0012, allow_auto_pause=True),
         substrate_cfg=sub_cfg,
         rl_cfg=RLConfig(seed=seed),
     )
@@ -596,11 +596,16 @@ def exp_silence_respect_fuel_autopause_and_manual_pause(
         if room_reg.auto_paused:
             break
         room_reg.send_message("You", f"Burst spend {idx} to hit inactive then auto-regenerate.", dt_override=0.5, force_mode=MODE_EXPRESS)
-    hit_empty_on_burst = room_reg.auto_paused and room_reg.energy == 0.0
+    hit_empty_on_burst = (
+        room_reg.auto_paused
+        and room_reg.energy == 0.0
+        and abs((room_reg.total_energy_granted - (room_reg.energy - room_reg.energy_debt)) - sum(room_reg.cost_breakdown_cum.values())) < 1e-4
+    )
     room_reg.advance_clock(600.0, simulate=False)
     auto_woke_and_conserved = (
         room_reg.is_active
-        and room_reg.energy >= 0.20
+        and room_reg.energy > 0.0
+        and room_reg.energy_debt == 0.0
         and abs((room_reg.total_energy_granted - room_reg.energy) - sum(room_reg.cost_breakdown_cum.values())) < 1e-4
     )
 

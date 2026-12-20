@@ -2590,7 +2590,7 @@
         intuition: "Meters idle, compute, and update costs 1:1 alongside universal baseline regeneration r_base (initial network funding) and optional user top-up r_user(t).",
         equation: `<math display="block"><mfrac><mrow><mi>d</mi><mi>E</mi></mrow><mrow><mi>d</mi><mi>t</mi></mrow></mfrac><mo>=</mo><msub><mi>r</mi><mtext>base</mtext></msub><mo>+</mo><msub><mi>r</mi><mtext>user</mtext></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>&#x2212;</mo><mi>c</mi><mo>(</mo><mi>t</mi><mo>)</mo><mspace width="0.6em"/><mo>&#x21D2;</mo><mspace width="0.6em"/><mn>60</mn><mo>&#xD7;</mo><mn>60</mn><mtext>s</mtext><mo>&#x2261;</mo><mn>1</mn><mo>&#xD7;</mo><mn>3600</mn><mtext>s</mtext></math>`,
         details: [
-          "Both E = 0 (inactive) and manual Pause (standby) halt compute at 0.000 W while external r_base continues refilling toward E_max; inactive auto-wakes cleanly once E ≥ E_wake."
+          "Both E = 0 (inactive) and manual Pause (standby) halt compute at 0.000 W while external r_base continues refilling toward E_max; inactive wakes automatically as soon as E > 0."
         ],
         related: ["energy_law", "rich_vs_poor"]
       },
@@ -2816,7 +2816,7 @@
           short: "0 W & Regen",
           title: "6. Conservation, 0 W Standby &amp; Auto-Regen",
           file: "core/channel.py:_burn_fuel · _regen_while_standby",
-          summary: "Integrates simultaneous baseline regeneration r_base and basal drain exactly; hitting E = 0 enters 0 W inactive and auto-wakes once refilled past E_wake.",
+          summary: "Integrates simultaneous baseline regeneration r_base and basal drain exactly; hitting E = 0 enters 0 W inactive rest and wakes automatically once E > 0.",
           equation: `<math display="block"><mfrac><mrow><mi>d</mi><mi>E</mi></mrow><mrow><mi>d</mi><mi>t</mi></mrow></mfrac><mo>=</mo><msub><mi>r</mi><mtext>base</mtext></msub><mo>+</mo><msub><mi>r</mi><mtext>user</mtext></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>&#x2212;</mo><mi>c</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>,</mo><mspace width="0.8em"/><mi>E</mi><mo>&#x2208;</mo><mo>[</mo><mn>0</mn><mo>,</mo><msub><mi>E</mi><mtext>max</mtext></msub><mo>]</mo></math>`,
           deep: "Both manual Pause (standby) and E = 0 (inactive) drop compute to 0.000 W with 100% of memories intact while external r_base continues refilling toward E_max.",
           refs: ["energy_law", "energy"]

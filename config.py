@@ -66,7 +66,6 @@ class ChatPhysicsConfig:
     energy_init: float = 2.0
     energy_max: float = 6.0
     energy_regen_per_sec: float = 0.0012
-    energy_wake_threshold: float = 0.20
     allow_auto_pause: bool = True
 
     # Cold-start cadence prior before Turn 1 (adapts per peer thereafter) & memory settings

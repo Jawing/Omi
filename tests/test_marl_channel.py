@@ -43,7 +43,6 @@ def test_baseline_regen_standby_pause_settings_persistence_and_backups() -> None
                 energy_init=0.05,
                 energy_max=6.0,
                 energy_regen_per_sec=0.0012,
-                energy_wake_threshold=0.20,
                 metabolic_beta=0.45,
             ),
             substrate_cfg=SubstrateConfig(active_substrate="micro"),
@@ -56,13 +55,16 @@ def test_baseline_regen_standby_pause_settings_persistence_and_backups() -> None
         assert portal.snapshot()["portal"]["exchange_count"] == ex_before
 
         portal.add_friend("peer-2")
-        # Burst spend exceeds r_base and drains cleanly to E = 0 inactive
+        # Burst spend exceeds r_base and drains cleanly to E = 0 inactive with exact 1:1 debt accounting (no free compute)
         for idx in range(6):
             if portal.primary.auto_paused:
                 break
             portal.send_user_message(f"Burst turn {idx} opening a private channel.", dt_override=0.5, force_mode=MODE_EXPRESS)
         s_empty = portal.snapshot()
         assert s_empty["auto_paused"] is True and s_empty["status"] == "inactive" and s_empty["energy"] == 0.0
+        debt0 = s_empty["energy_debt"]
+        assert debt0 > 0.0
+        assert abs((s_empty["total_energy_granted"] - (s_empty["energy"] - debt0)) - sum(s_empty["cost_breakdown_cum"].values())) < 1e-3
         mem_before_wake = len(portal.primary.memory)
         assert mem_before_wake >= 1
         assert os.path.exists(ckpt)
@@ -71,13 +73,15 @@ def test_baseline_regen_standby_pause_settings_persistence_and_backups() -> None
         save_info = portal.save_state()
         assert save_info["backup_path"] == f"{ckpt}.bak" and os.path.exists(f"{ckpt}.bak")
 
-        # Partial quiet time (< wake threshold) regenerates E at 0 W without premature wake
-        s_part = portal.advance_clock(60.0)
-        assert s_part["auto_paused"] is True and 0.05 < s_part["energy"] < 0.20
+        # Partial quiet time (< debt / r_base) pays down exact debt at 0 W without premature wake
+        dt_partial = max(1.0, 0.5 * debt0 / 0.0012)
+        s_part = portal.advance_clock(dt_partial)
+        assert s_part["auto_paused"] is True and s_part["energy"] == 0.0 and 0.0 < s_part["energy_debt"] < debt0
 
-        # Longer quiet time auto-wakes cleanly once E >= energy_wake_threshold with memory intact
+        # Once debt clears and E rises above 0, Omi wakes immediately (zero arbitrary wake threshold) with memory intact
         s_woke = portal.advance_clock(300.0)
-        assert s_woke["active"] is True and s_woke["auto_paused"] is False and s_woke["energy"] >= 0.20
+        assert s_woke["active"] is True and s_woke["auto_paused"] is False and s_woke["energy"] > 0.0 and s_woke["energy_debt"] == 0.0
+        assert abs((s_woke["total_energy_granted"] - s_woke["energy"]) - sum(s_woke["cost_breakdown_cum"].values())) < 1e-3
         assert len(portal.primary.memory) >= mem_before_wake
 
         # Custom physics settings + state survive reload & explicit backup
@@ -106,6 +110,22 @@ def test_baseline_regen_standby_pause_settings_persistence_and_backups() -> None
         assert abs(sum(s_mp["cost_breakdown_cum"].values()) - burn_0) < 1e-6
         assert s_mp["energy"] > e_0 and s_mp["energy"] <= 6.0
         assert reloaded.set_paused(False)["active"] is True
+
+        # Hypothetical partial subsidy (0 < r_base <= basal): drains to 0, charges calmly at 0 W without chattering
+        low_r = OmiChatRoom(
+            physics=ChatPhysicsConfig(log_dir=None, energy_init=0.05, energy_max=1.0, basal_cost_per_sec=0.0006, energy_regen_per_sec=0.0002),
+            substrate_cfg=SubstrateConfig(active_substrate="micro"),
+            rl_cfg=RLConfig(seed=7),
+        )
+        low_r.advance_clock(200.0, simulate=False)
+        assert low_r.auto_paused is True and low_r.energy == 0.0
+        burn_at_empty = sum(low_r.cost_breakdown_cum.values())
+        low_r.tick_continuous(dt_beat_override=10.0)
+        assert low_r.auto_paused is True and low_r.energy > 0.0 and abs(sum(low_r.cost_breakdown_cum.values()) - burn_at_empty) < 1e-9
+        low_r.advance_clock(4990.0, simulate=False)
+        assert low_r.is_active is True and low_r.energy >= 0.999
+        low_r.advance_clock(1010.0, simulate=False)
+        assert low_r.is_active is True and abs(low_r.energy - 0.596) < 1e-2
 
 
 def test_gillespie_fast_forward_simulates_outputs_and_conserves_fuel() -> None:

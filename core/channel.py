@@ -165,6 +165,7 @@ class OmiChatRoom:
         self.peer_last_mode_oh: dict[str, torch.Tensor] = {self.owner_name: self.mind.last_mode_onehot.clone()}
 
         self.energy = float(self.physics.energy_init)
+        self.energy_debt = 0.0
         self.total_energy_granted = float(self.physics.energy_init)
         self.total_energy_regen = 0.0
         self.total_energy_user_granted = 0.0
@@ -309,35 +310,49 @@ class OmiChatRoom:
                 ps.interval_credited_ratio = 0.0
 
     def _regen_while_standby(self, dt_sec: float, now_t: float) -> tuple[float, bool]:
-        """Apply external baseline energy supply r_base at 0 W compute (manual pause or E=0 inactive)."""
+        """Apply external baseline energy supply r_base at 0 W compute (manual pause or E=0 inactive).
+
+        Repays any unpaid impulse energy_debt 1:1 before raising E(t) above 0, then wakes naturally
+        at E > 0 whenever r_base > basal (or once tank refills to E_max if 0 < r_base <= basal).
+        """
         dt = max(0.0, float(dt_sec))
         r_base = max(0.0, float(self.physics.energy_regen_per_sec))
+        c_basal = max(0.0, float(self.physics.basal_cost_per_sec))
         e_max = max(1e-6, float(self.physics.energy_max))
         actual_regen = 0.0
         woke = False
 
-        if dt > 0.0 and r_base > 0.0 and self.energy < e_max:
+        if dt > 0.0 and r_base > 0.0:
+            avail = r_base * dt
+            paid = min(avail, self.energy_debt)
+            self.energy_debt = max(0.0, self.energy_debt - paid)
+            rem = avail - paid
             before = self.energy
-            self.energy = float(min(e_max, self.energy + r_base * dt))
-            actual_regen = max(0.0, self.energy - before)
+            self.energy = float(min(e_max, self.energy + rem))
+            actual_regen = paid + max(0.0, self.energy - before)
             self.total_energy_granted += actual_regen
             self.total_energy_regen += actual_regen
 
-        wake_thresh = min(e_max, max(1e-6, float(self.physics.energy_wake_threshold)))
-        if self.auto_paused and (not self.manual_paused) and self.energy >= wake_thresh - 1e-9:
-            self.auto_paused = False
-            self.pause_reason = ""
-            self._update_status()
-            woke = True
-            self.logger.log(
-                "auto_wake_regen",
-                {
-                    "node_id": self.node_id,
-                    "step": self.step_count,
-                    "t_rel": round(now_t, 2),
-                    "energy": round(self.energy, 4),
-                },
+        if self.auto_paused and (not self.manual_paused) and self.energy_debt <= 1e-9:
+            self.energy_debt = 0.0
+            can_sustain = r_base > c_basal
+            should_wake = (can_sustain and (self.energy > 1e-9 or (dt > 0.0 and r_base > 0.0))) or (
+                (not can_sustain) and r_base > 0.0 and self.energy >= e_max - 1e-9
             )
+            if should_wake:
+                self.auto_paused = False
+                self.pause_reason = ""
+                self._update_status()
+                woke = True
+                self.logger.log(
+                    "auto_wake_regen",
+                    {
+                        "node_id": self.node_id,
+                        "step": self.step_count,
+                        "t_rel": round(now_t, 2),
+                        "energy": round(self.energy, 4),
+                    },
+                )
 
         self.last_metrics["energy"] = round(self.energy, 4)
         self.last_metrics["energy_regen_per_sec"] = round(r_base, 6)
@@ -406,21 +421,19 @@ class OmiChatRoom:
                 self.total_energy_regen += actual_regen
                 self.energy = float(max(0.0, self.energy - drain_cont))
 
-        # Phase 2: Instantaneous compute + update impulse
+        # Phase 2: Instantaneous compute + update impulse (100% honest 1:1 accounting; any overshoot becomes energy_debt)
         c_imp = c_comp + c_upd
         if (not newly_auto_paused) and c_imp > 0.0:
-            if self.physics.allow_auto_pause and c_imp >= max(0.0, self.energy - 1e-6):
-                scale = (self.energy / c_imp) if c_imp > 1e-12 else 0.0
-                comp_burned = c_comp * scale
-                upd_burned = c_upd * scale
+            comp_burned = c_comp
+            upd_burned = c_upd
+            if self.physics.allow_auto_pause and c_imp >= max(0.0, self.energy - 1e-9):
+                self.energy_debt += max(0.0, c_imp - self.energy)
                 self.energy = 0.0
                 self.auto_paused = True
                 self.pause_reason = "energy_depleted"
                 self.status = "inactive"
                 newly_auto_paused = True
             else:
-                comp_burned = c_comp
-                upd_burned = c_upd
                 self.energy = float(max(0.0, self.energy - c_imp))
 
         burned_map = {"idle": idle_burned, "compute": comp_burned, "update": upd_burned}
@@ -440,21 +453,26 @@ class OmiChatRoom:
                     "step": self.step_count,
                     "t_rel": round(now_t, 2),
                     "cum_cost": round(self.cum_cost + c_burned, 4),
+                    "energy_debt": round(self.energy_debt, 4),
                 },
             )
         return c_burned, newly_auto_paused
 
     def grant_energy(self, amount: float) -> dict[str, Any]:
-        """External supporter supplies energy r_user(t) > 0, activating an inactive agent with memory intact."""
+        """External supporter supplies energy r_user(t) > 0, repaying any debt 1:1 and waking at E > 0."""
         with self._lock:
             add = max(0.0, float(amount))
             if add > 0.0:
+                paid = min(add, self.energy_debt)
+                self.energy_debt = max(0.0, self.energy_debt - paid)
+                rem = add - paid
                 before = self.energy
-                self.energy = float(min(float(self.physics.energy_max), self.energy + add))
-                actual_added = self.energy - before
+                self.energy = float(min(float(self.physics.energy_max), self.energy + rem))
+                actual_added = paid + max(0.0, self.energy - before)
                 self.total_energy_granted += actual_added
                 self.total_energy_user_granted += actual_added
-                if self.auto_paused and self.energy > 1e-6:
+                if self.auto_paused and self.energy_debt <= 1e-9 and self.energy > 1e-9:
+                    self.energy_debt = 0.0
                     self.auto_paused = False
                     self.pause_reason = ""
                     self.last_beat_t = self.now()
@@ -485,10 +503,9 @@ class OmiChatRoom:
                 self.last_beat_t = now_t
                 self._regen_while_standby(dt_paused, now_t)
                 self.manual_paused = False
-                if self.auto_paused and self.energy > 1e-6:
-                    wake_thresh = min(float(self.physics.energy_max), max(1e-6, float(self.physics.energy_wake_threshold)))
-                    if self.energy >= wake_thresh - 1e-9 or self.physics.energy_regen_per_sec <= 0.0:
-                        self.auto_paused = False
+                if self.auto_paused and self.energy_debt <= 1e-9 and self.energy > 1e-9:
+                    self.energy_debt = 0.0
+                    self.auto_paused = False
                 self.pause_reason = "energy_depleted" if self.auto_paused else ""
                 self._update_status()
             self.last_metrics["energy"] = round(self.energy, 4)
@@ -1208,7 +1225,9 @@ class OmiChatRoom:
             ret_mems: list[str] = []
 
             net_basal = max(0.0, float(self.physics.basal_cost_per_sec) - max(0.0, float(self.physics.energy_regen_per_sec)))
-            if act.mode == MODE_EXPRESS and allow_spontaneous_express:
+            est_speak_cost = float(self.router.ema_cost.get(self.router.active_name, self.router.get().nominal_cost))
+            can_afford_spontaneous = (force_mode is not None) or (self.energy >= est_speak_cost)
+            if act.mode == MODE_EXPRESS and allow_spontaneous_express and can_afford_spontaneous:
                 ctx_before_reply = list(self.context[-self.physics.max_context_turns :])
                 last_q = str(ctx_before_reply[-1].get("text", "")) if ctx_before_reply else ""
                 ret_mems = self._retrieve_memories(last_q, ctx_before_reply)
@@ -1319,25 +1338,30 @@ class OmiChatRoom:
 
             remaining = total_sec
             r_base = max(0.0, float(self.physics.energy_regen_per_sec))
+            c_basal = max(0.0, float(self.physics.basal_cost_per_sec))
             e_max = max(1e-6, float(self.physics.energy_max))
             if self.auto_paused:
                 if r_base <= 0.0:
                     self.time_offset_sec += remaining
                     self.last_beat_t = self.now()
                     return self.snapshot()
-                wake_thresh = min(e_max, max(1e-6, float(self.physics.energy_wake_threshold)))
-                dt_wake = max(0.0, (wake_thresh - self.energy) / r_base)
+                # Repay exact turn debt at 0 W (or refill to E_max if 0 < r_base <= basal so active keepalive won't chatter)
+                target_need = self.energy_debt if (r_base > c_basal) else (self.energy_debt + max(0.0, e_max - self.energy))
+                dt_wake = max(0.0, target_need / r_base)
                 if remaining < dt_wake - 1e-6:
                     self.time_offset_sec += remaining
                     now_t = self.now()
                     self.last_beat_t = now_t
                     self._regen_while_standby(remaining, now_t)
                     return self.snapshot()
-                self.time_offset_sec += dt_wake
-                now_t = self.now()
-                self.last_beat_t = now_t
-                self._regen_while_standby(dt_wake, now_t)
-                remaining -= dt_wake
+                if dt_wake > 0.0:
+                    self.time_offset_sec += dt_wake
+                    now_t = self.now()
+                    self.last_beat_t = now_t
+                    self._regen_while_standby(dt_wake, now_t)
+                    remaining -= dt_wake
+                else:
+                    self._regen_while_standby(1e-6, self.now())
                 if remaining <= 1e-3:
                     return self.snapshot()
 
@@ -1544,6 +1568,7 @@ class OmiChatRoom:
                 "peer_last_t": dict(self.peer_last_t),
                 "peer_msg_count": dict(self.peer_msg_count),
                 "energy": self.energy,
+                "energy_debt": self.energy_debt,
                 "total_energy_granted": self.total_energy_granted,
                 "total_energy_regen": self.total_energy_regen,
                 "total_energy_user_granted": self.total_energy_user_granted,
@@ -1593,7 +1618,6 @@ class OmiChatRoom:
                     "energy_init",
                     "energy_max",
                     "energy_regen_per_sec",
-                    "energy_wake_threshold",
                     "allow_auto_pause",
                     "world_cadence_rate",
                     "heartbeat_sec",
@@ -1668,6 +1692,7 @@ class OmiChatRoom:
             self._pending_speech = {}
 
             self.energy = float(st.get("energy", self.physics.energy_init))
+            self.energy_debt = max(0.0, float(st.get("energy_debt", 0.0)))
             self.total_energy_granted = float(st.get("total_energy_granted", self.energy))
             self.total_energy_regen = float(st.get("total_energy_regen", 0.0))
             self.total_energy_user_granted = float(st.get("total_energy_user_granted", 0.0))
@@ -1789,6 +1814,7 @@ class OmiChatRoom:
                 "pause_reason": self.pause_reason,
                 "status": self.status,
                 "energy": round(self.energy, 4),
+                "energy_debt": round(self.energy_debt, 4),
                 "energy_max": round(float(self.physics.energy_max), 4),
                 "energy_pct": round(100.0 * self.energy / max(1e-6, float(self.physics.energy_max)), 1),
                 "energy_regen_per_sec": round(float(self.physics.energy_regen_per_sec), 6),
