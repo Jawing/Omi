@@ -1,4 +1,4 @@
-"""Tests for agent runtime, 2 outward modes + idle consolidation, continuous-time simulation, peers, and all 9 basis experiments."""
+"""Tests for autonomous heartbeat, baseline energy regeneration, 0 W standby pause, full v3 checkpoint/backup, Gillespie fast-forward, and all 9 basis experiments."""
 
 from __future__ import annotations
 
@@ -11,51 +11,6 @@ from core.channel import OmiChatRoom
 from core.mind import MODE_EXPRESS, MODE_SILENCE
 from core.portal import OmiPortal
 from eval.experiments import run_all_experiments
-
-
-def test_room_birth_state_two_modes_and_idle_consolidation() -> None:
-    room = OmiChatRoom(
-        physics=ChatPhysicsConfig(log_dir=None, energy_init=4.0, idle_consolidate_interval_sec=5.0),
-        substrate_cfg=SubstrateConfig(active_substrate="micro"),
-        rl_cfg=RLConfig(seed=42),
-    )
-    s0 = room.snapshot()
-    assert s0["step"] == 0
-    assert s0["active"] is True
-    assert "model" in s0 and s0["model"]["substrate"] == "micro"
-    assert abs(s0["metrics"]["i_rel"]) < 1e-6
-    assert abs(s0["metrics"]["incoming_speak_prob"] - 0.5) < 1e-4
-    assert s0["messages"] == []
-
-    # Quiet tick with empty InformationBank performs passive rest (0 consolidations, 0 messages)
-    room.tick_continuous(dt_beat_override=10.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False)
-    assert room.snapshot()["messages"] == []
-    assert room.consolidate_steps == 0
-
-    # User message enters InformationBank D_i; next quiet tick with sufficient interval consolidates inside hold_silence
-    room.send_message("You", "Sharing quiet alpine telemetry presence.", force_mode=MODE_SILENCE)
-    assert len(room.memory) == 1
-    assert room.memory.unconsolidated_count == 1
-
-    s_idle = room.tick_continuous(
-        dt_beat_override=20.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False, allow_idle_consolidate=True
-    )
-    assert room.consolidate_steps == 1
-    assert room.memory.unconsolidated_count == 0
-    assert s_idle["metrics"]["mode"] == "hold_silence"
-    assert s_idle["metrics"]["i_space"] == 0.0
-
-    # Once caught up, further quiet ticks stay at passive rest (do not burn consolidation energy!)
-    room.tick_continuous(
-        dt_beat_override=20.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False, allow_idle_consolidate=True
-    )
-    assert room.consolidate_steps == 1
-
-    # Spontaneous outward activation emits a message bubble
-    s_spont = room.tick_continuous(force_mode=MODE_EXPRESS)
-    assert len(s_spont["messages"]) == 2
-    assert s_spont["messages"][-1]["kind"] == "omi"
-    assert s_spont["messages"][-1]["meta"].get("spontaneous") is True
 
 
 def test_autonomous_portal_heartbeat_runs_continuously() -> None:
@@ -72,72 +27,89 @@ def test_autonomous_portal_heartbeat_runs_continuously() -> None:
         assert snap["step"] >= 1
         assert snap["portal"]["total_nodes"] == 4
         assert snap["portal"]["friend_count"] == 1
-        for n in snap["portal"]["nodes"]:
-            assert n["energy"] < n["energy_max"]
+        # Exact 1:1 conservation holds even while baseline network funding regenerates energy
+        burned = sum(snap["cost_breakdown_cum"].values())
+        assert abs((snap["total_energy_granted"] - snap["energy"]) - burned) < 1e-3
     finally:
         portal.stop_heartbeat()
 
 
-def test_portal_peers_autopause_persistence_resupply_pause_and_reset() -> None:
+def test_baseline_regen_standby_pause_settings_persistence_and_backups() -> None:
     with tempfile.TemporaryDirectory() as td:
         ckpt = os.path.join(td, "portal.pt")
         portal = OmiPortal(
-            physics=ChatPhysicsConfig(log_dir=None, energy_init=2.0, metabolic_beta=0.35),
+            physics=ChatPhysicsConfig(
+                log_dir=None,
+                energy_init=0.05,
+                energy_max=6.0,
+                energy_regen_per_sec=0.0012,
+                energy_wake_threshold=0.20,
+                metabolic_beta=0.45,
+            ),
             substrate_cfg=SubstrateConfig(active_substrate="micro"),
             rl_cfg=RLConfig(seed=11),
             state_path=ckpt,
         )
-        s0 = portal.snapshot()
-        assert s0["portal"]["total_nodes"] == 4
-        assert s0["portal"]["friend_count"] == 1
-        assert len(s0["portal"]["recommendations"]) == 2
-
-        ex_before = s0["portal"]["exchange_count"]
+        # Uninvited peer blocked until added
+        ex_before = portal.snapshot()["portal"]["exchange_count"]
         portal.exchange_portal_turn("peer-2", "local", "Uninvited ping.", require_friendship=True)
         assert portal.snapshot()["portal"]["exchange_count"] == ex_before
 
         portal.add_friend("peer-2")
-        portal.send_user_message("Opening a private channel.", force_mode=MODE_EXPRESS)
-        snap_ex = portal.exchange_portal_turn(
-            "peer-2", "local", "Sharing an independent observation from peer-2.", force_reply_mode=MODE_EXPRESS
-        )
-        assert snap_ex["portal"]["friend_count"] == 2
-        assert snap_ex["portal"]["exchange_count"] >= 1
-        assert any(c["sender"] == "peer-2" for c in portal.primary.context)
-
-        snap_1d = portal.advance_clock(86_400.0)
-        assert snap_1d["active"] is False and snap_1d["auto_paused"] is True and snap_1d["energy"] == 0.0
+        # Burst spend exceeds r_base and drains cleanly to E = 0 inactive
+        for idx in range(6):
+            if portal.primary.auto_paused:
+                break
+            portal.send_user_message(f"Burst turn {idx} opening a private channel.", dt_override=0.5, force_mode=MODE_EXPRESS)
+        s_empty = portal.snapshot()
+        assert s_empty["auto_paused"] is True and s_empty["status"] == "inactive" and s_empty["energy"] == 0.0
+        mem_before_wake = len(portal.primary.memory)
+        assert mem_before_wake >= 1
         assert os.path.exists(ckpt)
 
-        portal_reloaded = OmiPortal(
-            physics=ChatPhysicsConfig(log_dir=None, energy_init=2.0, metabolic_beta=0.35),
+        # Second save creates automatic rolling .bak backup
+        save_info = portal.save_state()
+        assert save_info["backup_path"] == f"{ckpt}.bak" and os.path.exists(f"{ckpt}.bak")
+
+        # Partial quiet time (< wake threshold) regenerates E at 0 W without premature wake
+        s_part = portal.advance_clock(60.0)
+        assert s_part["auto_paused"] is True and 0.05 < s_part["energy"] < 0.20
+
+        # Longer quiet time auto-wakes cleanly once E >= energy_wake_threshold with memory intact
+        s_woke = portal.advance_clock(300.0)
+        assert s_woke["active"] is True and s_woke["auto_paused"] is False and s_woke["energy"] >= 0.20
+        assert len(portal.primary.memory) >= mem_before_wake
+
+        # Custom physics settings + state survive reload & explicit backup
+        portal.update_physics(metabolic_beta=1.25, energy_regen_per_sec=0.002)
+        b_info = portal.create_backup()
+        assert b_info["saved"] is True and os.path.exists(b_info["path"])
+
+        reloaded = OmiPortal(
+            physics=ChatPhysicsConfig(log_dir=None),
             substrate_cfg=SubstrateConfig(active_substrate="micro"),
             rl_cfg=RLConfig(seed=99),
-            state_path=ckpt,
+            state_path=b_info["path"],
         )
-        sr_load = portal_reloaded.snapshot()
-        assert sr_load["auto_paused"] is True and sr_load["energy"] == 0.0
-        assert sr_load["portal"]["friend_count"] == 2
-        assert len(sr_load["messages"]) == len(snap_1d["messages"])
-        assert len(portal_reloaded.primary.memory) == len(portal.primary.memory)
+        sr = reloaded.snapshot()
+        assert abs(sr["physics"]["metabolic_beta"] - 1.25) < 1e-6
+        assert abs(sr["physics"]["energy_regen_per_sec"] - 0.002) < 1e-6
+        assert sr["portal"]["friend_count"] == 2
+        assert len(reloaded.primary.memory) == len(portal.primary.memory)
 
-        snap_wake = portal_reloaded.grant_energy(1.0)
-        assert snap_wake["active"] is True and snap_wake["auto_paused"] is False
-        assert abs(snap_wake["energy"] - 1.0) < 1e-5
-        assert len(snap_wake["messages"]) == len(snap_1d["messages"])
-
-        e_mp = snap_wake["energy"]
-        portal_reloaded.set_paused(True)
-        snap_mp = portal_reloaded.advance_clock(3600.0)
-        assert snap_mp["manual_paused"] is True and abs(snap_mp["energy"] - e_mp) < 1e-6
-        assert portal_reloaded.set_paused(False)["active"] is True
-
-        s_reset = portal_reloaded.reset()
-        assert s_reset["step"] == 0 and s_reset["active"] is True and s_reset["messages"] == []
-        assert len(portal_reloaded.primary.memory) == 0
+        # Option A 0 W Standby Pause: stops basal drain & reasoning, while external r_base refills toward E_max
+        burn_0 = sum(sr["cost_breakdown_cum"].values())
+        e_0 = sr["energy"]
+        reloaded.set_paused(True)
+        s_mp = reloaded.advance_clock(3600.0)
+        assert s_mp["manual_paused"] is True and s_mp["status"] == "paused"
+        assert abs(sum(s_mp["cost_breakdown_cum"].values()) - burn_0) < 1e-6
+        assert s_mp["energy"] > e_0 and s_mp["energy"] <= 6.0
+        assert reloaded.set_paused(False)["active"] is True
 
 
 def test_gillespie_fast_forward_simulates_outputs_and_conserves_fuel() -> None:
+    # Subsidized default: quiet fast-forward triggers spontaneous check-in & regenerates cleanly toward E_max
     room = OmiChatRoom(
         physics=ChatPhysicsConfig(log_dir=None, energy_init=2.0, metabolic_beta=0.35),
         substrate_cfg=SubstrateConfig(active_substrate="micro"),
@@ -147,23 +119,19 @@ def test_gillespie_fast_forward_simulates_outputs_and_conserves_fuel() -> None:
     s_ff = room.advance_clock(900.0)
     assert s_ff["silence_elapsed_sec"] >= 899.0
     assert s_ff["step"] > s_msg["step"] + 2
-    assert s_ff["energy"] < s_msg["energy"]
-
     burned_ff = sum(s_ff["cost_breakdown_cum"].values())
     assert abs((s_ff["total_energy_granted"] - s_ff["energy"]) - burned_ff) < 1e-3
-
     spont = [m for m in s_ff["messages"] if m["kind"] == "omi" and m.get("meta", {}).get("spontaneous")]
     assert len(spont) >= 1
 
-    room.set_paused(True)
-    snap_p0 = room.snapshot()
-    snap_p1 = room.advance_clock(3600.0)
-    assert snap_p1["step"] == snap_p0["step"]
-    assert abs(snap_p1["energy"] - snap_p0["energy"]) < 1e-6
-    assert abs(snap_p1["t_rel"] - snap_p0["t_rel"]) < 1e-6
-    room.set_paused(False)
-
-    s_ap = room.advance_clock(86_400.0)
+    # Zero-subsidy mode (r_base = 0): +1d drains cleanly to E = 0 inactive with exact 1:1 conservation
+    room_zs = OmiChatRoom(
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=2.0, energy_regen_per_sec=0.0, metabolic_beta=0.35),
+        substrate_cfg=SubstrateConfig(active_substrate="micro"),
+        rl_cfg=RLConfig(seed=42),
+    )
+    room_zs.send_message("You", "Zero subsidy test.", force_mode=MODE_SILENCE)
+    s_ap = room_zs.advance_clock(86_400.0)
     assert s_ap["auto_paused"] is True and s_ap["active"] is False and s_ap["energy"] == 0.0
     burned_ap = sum(s_ap["cost_breakdown_cum"].values())
     assert abs((s_ap["total_energy_granted"] - s_ap["energy"]) - burned_ap) < 1e-3

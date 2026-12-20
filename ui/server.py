@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import math
 import os
+import tempfile
 from typing import Any
 
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, jsonify, request, send_file, send_from_directory
 
 from config import ChatPhysicsConfig, RLConfig, SubstrateConfig
 from core.portal import OmiPortal
@@ -70,6 +71,7 @@ def create_app(
                 "substrate": sub.name,
                 "model_id": str(getattr(sub, "model_id", sub.name)),
                 "device": str(getattr(sub, "device", "cpu")),
+                "state_path": active_portal.state_path,
             }
         )
 
@@ -129,6 +131,47 @@ def create_app(
         snap["last_saved"] = info
         return jsonify(snap)
 
+    @app.post("/api/backup")
+    def post_backup() -> Any:
+        info = active_portal.create_backup()
+        return jsonify(info)
+
+    @app.get("/api/backup/download")
+    def download_backup() -> Any:
+        info = active_portal.create_backup()
+        return send_file(info["path"], as_attachment=True, download_name=info["filename"])
+
+    @app.post("/api/backup/restore")
+    def restore_backup() -> Any:
+        upload = request.files.get("file")
+        if upload is not None and upload.filename:
+            fd, tmp_path = tempfile.mkstemp(prefix="omi_restore_", suffix=".pt")
+            os.close(fd)
+            try:
+                upload.save(tmp_path)
+                res = active_portal.load_state(tmp_path)
+            finally:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+            if not res.get("loaded"):
+                return jsonify({"error": res.get("reason", "restore_failed")}), 400
+            active_portal._maybe_autosave()
+            snap = active_portal.snapshot()
+            snap["restored"] = res
+            return jsonify(snap)
+
+        body = request.get_json(silent=True) or {}
+        path = str(body.get("path", "")).strip()
+        if not path:
+            return jsonify({"error": "Provide a multipart 'file' upload or JSON 'path'"}), 400
+        res = active_portal.load_state(path)
+        if not res.get("loaded"):
+            return jsonify({"error": res.get("reason", "restore_failed")}), 400
+        active_portal._maybe_autosave()
+        snap = active_portal.snapshot()
+        snap["restored"] = res
+        return jsonify(snap)
+
     @app.post("/api/substrate")
     def post_substrate() -> Any:
         body = request.get_json(silent=True) or {}
@@ -153,14 +196,21 @@ def create_app(
         body = request.get_json(silent=True) or {}
         beta_raw = body.get("metabolic_beta")
         cadence_raw = body.get("world_cadence_rate")
+        regen_raw = body.get("energy_regen_per_sec")
         beta = _parse_finite_float(beta_raw, 0.0) if beta_raw is not None else None
         cadence = _parse_finite_float(cadence_raw, 0.0) if cadence_raw is not None else None
-        if (beta_raw is not None and beta is None) or (cadence_raw is not None and cadence is None):
-            return jsonify({"error": "Physics parameters must be finite numbers"}), 400
+        regen = _parse_finite_float(regen_raw, 0.0) if regen_raw is not None else None
+        if (
+            (beta_raw is not None and beta is None)
+            or (cadence_raw is not None and cadence is None)
+            or (regen_raw is not None and (regen is None or regen < 0.0))
+        ):
+            return jsonify({"error": "Physics parameters must be valid finite numbers"}), 400
         return jsonify(
             active_portal.update_physics(
                 metabolic_beta=beta,
                 world_cadence_rate=cadence,
+                energy_regen_per_sec=regen,
             )
         )
 
@@ -196,7 +246,14 @@ def run_server(
         state_path=state_path,
         enable_heartbeat=True,
     )
+    portal: OmiPortal = app.config["OMI_PORTAL"]
+    sub = portal.primary.router.get()
+    model_id = str(getattr(sub, "model_id", sub.name))
+    dev = str(getattr(sub, "device", "cpu"))
+    state_lbl = state_path or "ephemeral (in-memory only)"
+    regen_lbl = f"{portal.primary.physics.energy_regen_per_sec:.4f}/s"
+    print(f"Omi Chat · http://{host}:{int(port)} · {model_id} ({dev}) · regen {regen_lbl} · state: {state_lbl}", flush=True)
     try:
         app.run(host=host, port=int(port), debug=False, threaded=True)
     finally:
-        app.config["OMI_PORTAL"].stop_heartbeat()
+        portal.stop_heartbeat()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 import torch
 
 from config import SubstrateConfig
@@ -45,6 +46,7 @@ def test_micro_substrate_neutral_birth_speech_counterfactual_adaptation_and_hots
     assert sub.load_adapter("local", {"kind": "hf_lora_adapter", "lora_a": {"l24_q_proj": torch.zeros(4, 576)}}) is False
 
 
+@pytest.mark.slow
 def test_hf_open_substrate_real_smollm2_3dist_lora_etime_memory_and_safe_hotswap() -> None:
     """Integration test on HuggingFaceTB/SmolLM2-135M-Instruct verifying:
     - Exact birth neutrality (I_space = 0, KL = 0)
@@ -93,7 +95,9 @@ def test_hf_open_substrate_real_smollm2_3dist_lora_etime_memory_and_safe_hotswap
     assert ts1.omi_log_prob > ts0.omi_log_prob
 
     ad_local = sub._get_adapter("local")
-    assert float(ad_local.time_mlp[2].weight.abs().max().item()) > 1e-6
+    time_out = ad_local.time_mlp[2]
+    assert isinstance(time_out, torch.nn.Linear)
+    assert float(time_out.weight.abs().max().item()) > 1e-6
 
     ts_peer = sub.score_turn(target_msg, ctx, dt_peer_sec=30.0, node_id="peer-1")
     assert abs(ts_peer.i_space) < 1e-5

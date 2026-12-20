@@ -14,12 +14,12 @@ I_space = log(1) - log(3) = I(B_<k -> A_k | a_<k, W) + I(Delta_psi, D_i; A_k | a
 from __future__ import annotations
 
 import copy
-from contextlib import contextmanager
 import math
 import re
 import threading
 import time
-from typing import Any, Iterator
+from contextlib import contextmanager
+from typing import Any, Generator
 
 import numpy as np
 import torch
@@ -27,7 +27,6 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from substrates.base import MetabolicCost, TurnScore, WorldNormSubstrate
-
 
 _SYSTEM_STRIP_PATTERNS = (
     # ChatML (SmolLM2, Qwen2.5, etc.)
@@ -98,17 +97,15 @@ class OmiLoRAAdapter(nn.Module):
             self.slow_lora_b[key] = b_init.detach().clone()
 
         # Zero-initialized continuous time embedding e_time(dt_peer, dt_omi) -> R^{d_model}
-        self.time_mlp = nn.Sequential(
-            nn.Linear(4, 32),
-            nn.SiLU(),
-            nn.Linear(32, self.d_model),
-        )
+        lin0 = nn.Linear(4, 32)
+        lin2 = nn.Linear(32, self.d_model)
+        self.time_mlp = nn.Sequential(lin0, nn.SiLU(), lin2)
         with torch.no_grad():
             w0 = torch.randn((32, 4), generator=gen, dtype=torch.float32) * 0.35
-            self.time_mlp[0].weight.copy_(w0)
-            self.time_mlp[0].bias.zero_()
-            self.time_mlp[2].weight.zero_()
-            self.time_mlp[2].bias.zero_()
+            lin0.weight.copy_(w0)
+            lin0.bias.zero_()
+            lin2.weight.zero_()
+            lin2.bias.zero_()
         self.time_mlp.to(dev)
 
         self.slow_time_mlp = copy.deepcopy(self.time_mlp)
@@ -153,7 +150,9 @@ class OmiLoRAAdapter(nn.Module):
             btb = b.T @ b
             aat = a @ a.T
             sq_sum += float(torch.sum(btb * aat).item()) * (self.scale * self.scale)
-        te_w = tm[2].weight.float()
+        out_lin = tm[2]
+        assert isinstance(out_lin, nn.Linear)
+        te_w = out_lin.weight.float()
         sq_sum += float(torch.sum(te_w * te_w).item())
         return math.sqrt(max(0.0, sq_sum))
 
@@ -171,8 +170,11 @@ class OmiLoRAAdapter(nn.Module):
             b1tb2 = b1.T @ b2
             a2a1t = a2 @ a1.T
             acc += float(torch.sum(b1tb2 * a2a1t.T).item()) * (self.scale * other.scale)
-        if self.slow_time_mlp[2].weight.shape == other.slow_time_mlp[2].weight.shape:
-            acc += float(torch.sum(self.slow_time_mlp[2].weight.float() * other.slow_time_mlp[2].weight.float()).item())
+        lin_self = self.slow_time_mlp[2]
+        lin_other = other.slow_time_mlp[2]
+        assert isinstance(lin_self, nn.Linear) and isinstance(lin_other, nn.Linear)
+        if lin_self.weight.shape == lin_other.weight.shape:
+            acc += float(torch.sum(lin_self.weight.float() * lin_other.weight.float()).item())
         return acc
 
     def export_state(self) -> dict[str, Any]:
@@ -367,9 +369,10 @@ class HFOpenSubstrate(WorldNormSubstrate):
             from transformers import AutoModelForCausalLM, AutoTokenizer
 
             self.device, self.model_dtype = self._resolve_device_and_dtype()
-            self.tokenizer = AutoTokenizer.from_pretrained(self.model_id)
-            if self.tokenizer.pad_token_id is None:
-                self.tokenizer.pad_token_id = self.tokenizer.eos_token_id
+            tok = AutoTokenizer.from_pretrained(self.model_id)
+            if tok is not None and getattr(tok, "pad_token_id", None) is None:
+                tok.pad_token_id = getattr(tok, "eos_token_id", None)
+            self.tokenizer = tok
             try:
                 self.model = AutoModelForCausalLM.from_pretrained(self.model_id, dtype=self.model_dtype)
             except TypeError:
@@ -436,7 +439,7 @@ class HFOpenSubstrate(WorldNormSubstrate):
         dt_omi_sec: float,
         detach_boundary: bool = False,
         use_slow: bool = True,
-    ) -> Iterator[OmiLoRAAdapter]:
+    ) -> Generator[OmiLoRAAdapter, None, None]:
         """Thread-safe context manager attaching per-agent top-K LoRA + continuous time embedding hooks."""
         adapter = self._get_adapter(node_id)
         layers = self._get_transformer_layers()
@@ -616,13 +619,13 @@ class HFOpenSubstrate(WorldNormSubstrate):
         use_fp16_scale = (self.device.type == "cuda") and (self.model_dtype == torch.float16)
         grad_scale = 256.0 if use_fp16_scale else 1.0
         (loss * grad_scale).backward()
-        params = [p for p in ad.parameters() if p.grad is not None]
+        grads = [p.grad for p in ad.parameters() if p.grad is not None]
         if use_fp16_scale:
             inv_scale = 1.0 / grad_scale
-            for p in params:
-                p.grad.mul_(inv_scale)
-        for p in params:
-            if not bool(torch.isfinite(p.grad).all().item()):
+            for g in grads:
+                g.mul_(inv_scale)
+        for g in grads:
+            if not bool(torch.isfinite(g).all().item()):
                 ad.optimizer.zero_grad(set_to_none=True)
                 return False
         nn.utils.clip_grad_norm_(ad.parameters(), max_grad_norm)

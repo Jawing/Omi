@@ -40,8 +40,8 @@ def run_cli_chat(
     sub = portal.primary.router.get()
     model_id = getattr(sub, "model_id", sub.name)
     dev = getattr(sub, "device", "cpu")
-    print(f"Omi Chat · {sub.name} ({model_id} on {dev})")
-    print("Commands: '/peers', '/add <id>', '/grant', '/pause', '/resume', '/readapt', '/save', '/reset', '/quit'.\n")
+    print(f"Omi Chat · {sub.name} ({model_id} on {dev}) · state: {state_path or 'ephemeral'}")
+    print("Commands: '/peers', '/add <id>', '/grant', '/pause', '/resume', '/readapt', '/save', '/backup', '/reset', '/quit'.\n")
 
     try:
         while True:
@@ -67,18 +67,22 @@ def run_cli_chat(
                 info = portal.save_state()
                 print(f"— saved checkpoint ({info['size_kb']} KB -> {info['path']}) —")
                 continue
+            if raw == "/backup":
+                info = portal.create_backup()
+                print(f"— created backup ({info['size_kb']} KB -> {info['path']}) —")
+                continue
             if raw == "/grant":
                 s = portal.grant_energy(1.0)
                 print(f"— granted +1.0 E (now {s['energy']:.2f}/{s['energy_max']:.1f}) —")
                 continue
             if raw == "/pause":
                 portal.set_paused(True)
-                print("— paused (0 W) —")
+                print("— paused (0 W standby; baseline regen continues) —")
                 continue
             if raw == "/resume":
                 s = portal.set_paused(False)
                 if s["status"] == "inactive":
-                    print("— inactive (E = 0; use /grant to activate) —")
+                    print("— inactive (E = 0; regenerating or use /grant) —")
                 else:
                     print(f"— {s['status']} —")
                 continue

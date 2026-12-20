@@ -12,13 +12,13 @@ An agent $i$ interacts with its user and approved peers $\mathcal{N}(i)$ in cont
 
 $$\mathcal{J}_i \;=\; \lim_{T \to \infty}\frac{1}{T}\,\mathbb{E}\!\left[\sum_{j \in \mathcal{N}(i)} I(B_i \to A_j \mid W)\Big|_{[0,T]} \;+\; I(\Delta_\psi, \mathcal{D}_i;\, A_j \mid B_i, W)\Big|_{[0,T]} \;-\; \beta \int_0^T c(t)\,dt\right]$$
 
-$$\frac{dE}{dt} \;=\; r_{\text{supply}}(t) - c(t)$$
+$$\frac{dE}{dt} \;=\; r_{\text{supply}}(t) - c(t), \qquad r_{\text{supply}}(t) = r_{\text{base}} + r_{\text{user}}(t), \qquad E(t) \in [0, E_{\max}]$$
 
 - **Global Symmetry**: Each agent scores only *external* arrivals $a_k$ crossing into it (never its own self-generated outputs $b_k$, preventing self-echo wireheading). Because every peer $j$ obeys the identical local law, any connected pair $(i, j)$ sums to exact symmetric mutual information: $I(B_i \to A_j \mid W) + I(A_j \to B_i \mid W) = I(A_j;\, B_i \mid W)$.
 - **Space–Time Mutual Information ($I$)**: Measured prequentially against the counterfactual baseline $P_{\text{world}}(a_k \mid a_{<k})$ (which never sees Omi's turns $b_{<k}$, adapter $\Delta_\psi$, or private memory bank $\mathcal{D}_i$):
   - **Space** ($I_{\text{space}}$): $\log Q_{\text{omi}}(a_k \mid a_{<k}, b_{<k}, \mathcal{D}_i, \Delta_\psi, \Delta t) - \log P_{\text{world}}(a_k \mid a_{<k}) = I_{\text{speech}} + I_{\text{adapt}}$.
   - **Time** ($I_{\text{time}}$): continuous-time arrival and silence-survival log-likelihood ratio over each peer's inter-arrival intervals.
-- **Bounded Energy ($E(t)$ & $c(t)$)**: Idle keepalive, forward compute, retrieval, relay, and gradient updates all draw from one cost rate $c(t)$. Energy is supplied only externally ($r_{\text{supply}}(t)$). At $E(t) = 0$, compute becomes inactive at `0 W` while weights and memory remain intact until resupplied.
+- **Bounded Energy ($E(t)$ & $c(t)$)**: Idle keepalive, forward compute, retrieval, relay, and gradient updates draw 1:1 from one finite reservoir $E(t)$ supplied strictly externally ($r_{\text{base}}$ universal baseline funding + optional $r_{\text{user}}(t)$ top-up, never a scalar reward). At $E(t) = 0$ (`inactive`) or manual `paused`, compute drops to `0 W` with weights and memory intact while external $r_{\text{base}}$ continues refilling toward $E_{\max}$ (`inactive` auto-wakes once $E \ge E_{\text{wake}}$).
 - **Exchange Rate ($\beta$)**: Trade-off slope between mutual information (nats) and energy expenditure. Lower $\beta$ favors active interaction; higher $\beta$ favors silence and lower compute.
 
 ---
@@ -26,44 +26,50 @@ $$\frac{dE}{dt} \;=\; r_{\text{supply}}(t) - c(t)$$
 ## Architecture
 
 1. **Unified Language Model & Safe Model Hotswap (`substrates/hf_open.py`)**  
-   One frozen open-weight base model $P_{\text{world}}$ shared across agents, paired with isolated per-agent zero-initialized top-$K$ LoRA adapters and continuous-time embeddings ($Q_{\text{omi}} = P_{\text{world}} + \Delta_\psi$). Online updates train a fast adapter anchored to same-context $P_{\text{world}}(a_k \mid a_{<k}, b_{<k})$ via adaptive symmetric KL + AdamW weight decay (plus bounded advantage-weighted speech updates), and consolidate continuously into a slow inference adapter via $\alpha(\Delta t) = 1 - e^{-\Delta t / \tau_{\text{slow}}}$. Compute costs are token-standardized across model sizes (`135M → 8B+`). Adapters are keyed by `model_id` and shape-checked so world models can be hotswapped and re-adapted without crashing or losing history.
+   One frozen open-weight base model $P_{\text{world}}$ shared across agents, paired with isolated per-agent zero-initialized top-$K$ LoRA adapters and continuous-time embeddings ($Q_{\text{omi}} = P_{\text{world}} + \Delta_\psi$). Online updates train a fast adapter anchored to same-context $P_{\text{world}}(a_k \mid a_{<k}, b_{<k})$ via adaptive symmetric KL + AdamW weight decay, consolidating continuously into a slow inference adapter via $\alpha(\Delta t) = 1 - e^{-\Delta t / \tau_{\text{slow}}}$. Adapters are keyed by `model_id` and shape-checked so world models can be hotswapped and re-adapted without losing history.
 
 2. **Model-Agnostic Information Bank (`core/memory.py`)**  
-   Persistent, lossless episodic store ($\mathcal{D}_i$) of lived user turns and user-approved peer exchanges with speaker provenance tags, Unicode TF-IDF retrieval into $Q_{\text{omi}}$, and unbiased consolidation sampling (unconsolidated-first, then uniform). Portable across any base-model upgrade (`135M → 1.5B → 3B → 8B`).
+   Persistent, lossless episodic store ($\mathcal{D}_i$) of lived user turns and user-approved peer exchanges with speaker provenance tags, retrieval into $Q_{\text{omi}}$, and unbiased consolidation replay. Portable across any base-model upgrade (`135M → 1.5B → 3B → 8B`).
 
 3. **Continuous-Time Timing & Semi-Markov 2-Mode Policy (`core/spacetime.py`, `core/mind.py`, `core/channel.py`)**  
    - Per-peer 3-component Log-Normal mixture over $h_{\text{ctx}}$ with analytical Mill's-ratio survival $S_Q(t)$ and exact tick-invariant prequential telescoping.
-   - Two symmetric outward modes (`hold_silence`, `express_outward`, neutral `50/50` birth on incoming turns; peer-adaptive continuous-time Poisson hazard $\hat{\lambda}_j$ on silence) trained with tick-invariant Semi-Markov differential TD ($\delta_k = r_k - \bar{J}\Delta t_k + e^{-\rho\Delta t_k}V(s_{k+1}) - V(s_k)$).
-   - Quiet idle consolidation runs inside `hold_silence` when spare energy exceeds the timing model's expected-wait reserve ($E > c_{\text{basal}}\mathbb{E}[\Delta t] + c_{\text{step}}$) and unprocessed episodes exist in $\mathcal{D}_i$ (burning real `update` cost, zero fake external MI).
+   - Two symmetric outward modes (`hold_silence`, `express_outward`, neutral `50/50` birth on incoming turns; peer-adaptive Poisson hazard $\hat{\lambda}_j$ on silence) trained with tick-invariant Semi-Markov differential TD ($\delta_k = r_k - \bar{J}\Delta t_k + e^{-\rho\Delta t_k}V(s_{k+1}) - V(s_k)$).
+   - Quiet idle consolidation runs inside `hold_silence` when spare energy exceeds net-drain wait reserve and unprocessed episodes exist in $\mathcal{D}_i$ (burning pure `update` cost, zero fake external MI).
 
-4. **Peer Network & Backward-Compatible Persistence (`core/portal.py`, `core/checkpoint.py`)**  
-   Independent agents with user-controlled peer connections, model-agnostic compatibility (realized pairwise MI blended with Information Bank overlap and cadence), and atomic checkpoints (`--state-path`).
+4. **Peer Network, Persistence & Portable Backups (`core/portal.py`, `core/checkpoint.py`)**  
+   Independent agents with user-controlled peer connections, model-agnostic compatibility, and atomic checkpoints (`runs/omi_state/portal.pt` by default) saving state, adapters, $\mathcal{D}_i$, and full settings with rolling `.bak` and downloadable `.pt` backups.
 
 ---
 
 ## Quick Start
 
+Requires [uv](https://docs.astral.sh/uv/) (Python `>=3.10`, pinned to `3.12`).
+
 ```bash
-pip install -r requirements.txt
+# Install dependencies and dev tooling (ruff, ty, pytest)
+uv sync
 
-# Launch the web interface (default: HuggingFaceTB/SmolLM2-135M-Instruct)
-python3 main.py serve --substrate hf_instruct --state-path runs/omi_state/portal.pt --port 8011
+# Launch the web interface & local API (auto-saves to runs/omi_state/portal.pt)
+uv run omi serve
 
-# Or pass a larger local open-weight model (auto selects CUDA / MPS / CPU)
-python3 main.py serve --substrate hf_instruct --model Qwen/Qwen2.5-1.5B-Instruct --device auto --state-path runs/omi_state/portal.pt
+# Use a larger local open-weight model (auto selects CUDA / MPS / CPU)
+uv run omi serve --model Qwen/Qwen2.5-1.5B-Instruct --device auto
 
-# Interactive terminal chat
-python3 main.py chat --substrate hf_instruct --state-path runs/omi_state/portal.pt
+# Interactive terminal chat (use --ephemeral to run without disk persistence)
+uv run omi chat
 
-# Verification suite (9 basis experiments), ablations, unit tests & fast UI smoke
-python3 main.py eval --substrate hf_instruct
-python3 main.py ablate --substrate hf_instruct
-pytest -v
-python3 eval/e2e_qa.py --spawn-micro
+# Verification suite, ablations, fast tests, lint & type check
+uv run omi eval --substrate hf_instruct --out runs/eval.json
+uv run omi ablate --substrate hf_instruct --out runs/ablate.json
+uv run pytest -m "not slow"
+uv run ruff check . && uv run ty check
+
+# Optional browser E2E smoke (uv sync --extra e2e && uv run playwright install chromium)
+uv run python eval/e2e_qa.py --spawn-micro
 ```
 
-### Docs & Colab
+### Docs & Remote GPU
 
-- **Architecture Presentation:** [`docs/architecture_presentation.html`](docs/architecture_presentation.html) — interactive architecture, math, and physics walkthrough (open directly in any browser).
-- **Research Roadmap & Playbook:** [`docs/colab_research_playbook.md`](docs/colab_research_playbook.md) — progressive research phases, hypotheses, and live GPU testing protocol.
-- **Google Colab GPU Launcher:** [`notebooks/omi_colab.ipynb`](notebooks/omi_colab.ipynb) ([Open in Colab](https://colab.research.google.com/github/Jawing/Omi/blob/main/notebooks/omi_colab.ipynb)) — run open-weight models on GPU with optional Google Drive checkpoint persistence.
+- **Interactive Architecture:** [`docs/architecture.html`](docs/architecture.html) — visual walkthrough of the objective, continuous-time lifecycle, and system map (open in any browser).
+- **Research & Playbook:** [`docs/research.md`](docs/research.md) — prioritized roadmap, axioms (`F1–F7`), ablations (`H1–H23`), and live GPU protocol.
+- **Google Colab GPU:** [`docs/colab.ipynb`](docs/colab.ipynb) ([Open in Colab](https://colab.research.google.com/github/Jawing/Omi/blob/main/docs/colab.ipynb)) — run `1.5B–7B` open weights on Colab GPUs via browser, `google-colab-cli`, or Antigravity IDE.

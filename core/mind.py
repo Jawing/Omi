@@ -14,8 +14,8 @@ Outward modes (symmetric):
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -278,7 +278,9 @@ class OmiChatMind(nn.Module):
         sc[8] = 0.0
         logits, _ = self.forward_heads(hc, sc, is_silence_beat=False)
         dist, _ = self.mode_distribution(logits, is_silence_beat=False, dt_beat=1.0)
-        return float(dist.probs[MODE_EXPRESS].item())
+        probs = dist.probs
+        assert isinstance(probs, torch.Tensor)
+        return float(probs[MODE_EXPRESS].item())
 
     @staticmethod
     def encode_mode_onehot(mode: int) -> torch.Tensor:
@@ -316,10 +318,12 @@ class OmiChatMind(nn.Module):
             init_logits, _ = self.forward_heads(hc, sc, is_silence_beat=True)
             r_exp = float(self._hazard_from_logits(init_logits, base_rate_hz=eff_base).item())
 
+        probs = mode_dist.probs
+        assert isinstance(probs, torch.Tensor)
         if force_mode is not None:
             mode_t = torch.tensor(int(np.clip(force_mode, 0, NUM_MODES - 1)), dtype=torch.long)
         elif deterministic:
-            mode_t = torch.argmax(mode_dist.probs)
+            mode_t = torch.argmax(probs)
         else:
             mode_t = mode_dist.sample()
         logp = float(mode_dist.log_prob(mode_t).item())
@@ -336,9 +340,9 @@ class OmiChatMind(nn.Module):
         mode_int = int(mode_t.item())
         oh = self.encode_mode_onehot(mode_int)
         self.last_mode_onehot = oh
-        self.last_mode_probs = [round(float(x), 4) for x in mode_dist.probs.tolist()]
+        self.last_mode_probs = [round(float(x), 4) for x in probs.tolist()]
         if not is_silence_beat:
-            self.last_incoming_speak_prob = float(mode_dist.probs[MODE_EXPRESS].item())
+            self.last_incoming_speak_prob = float(probs[MODE_EXPRESS].item())
         else:
             self.last_incoming_speak_prob = self.incoming_speak_prob(hc, sc)
         self.last_express_rate_hz = r_exp

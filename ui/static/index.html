@@ -599,8 +599,8 @@
           <span id="valStatus" class="status-tag st-active">active</span>
         </div>
         <div class="fuel-actions">
-          <button id="btnGrantEnergy" class="btn btn-sage" type="button" title="Add energy (activates inactive agent with state intact)">+1.0 E</button>
-          <button id="btnPause" class="btn" type="button" title="Pause compute at 0 W">Pause (0 W)</button>
+          <button id="btnGrantEnergy" class="btn btn-sage" type="button" title="Add user energy r_user(t) on top of baseline regeneration">+1.0 E</button>
+          <button id="btnPause" class="btn" type="button" title="0 W standby pause (stops basal drain & reasoning; baseline regen continues)">Pause (0 W)</button>
         </div>
         <div id="costGrid" class="cost-grid" title="Cumulative energy spent by physical category">
           <span title="Passive keepalive over time">idle <b>0.000</b></span>
@@ -680,7 +680,10 @@
           <span class="ins-title" title="Active base model, adapter Δψ, and episodic Information Bank">Model &amp; Adapter (Δψ)</span>
           <span style="display:flex;gap:5px;">
             <button id="btnReadapt" class="btn btn-xs" type="button" title="Re-adapt Δψ from Information Bank D_i">Re-adapt</button>
-            <button id="btnSave" class="btn btn-xs" type="button" title="Save checkpoint to disk">Save</button>
+            <button id="btnSave" class="btn btn-xs" type="button" title="Save checkpoint + settings to disk">Save</button>
+            <button id="btnBackup" class="btn btn-xs" type="button" title="Download portable backup (.pt with state, adapters, D_i & settings)">Backup</button>
+            <button id="btnRestore" class="btn btn-xs" type="button" title="Restore from a .pt backup file">Restore</button>
+            <input id="fileRestore" type="file" accept=".pt" style="display:none;" />
           </span>
         </div>
         <div id="modelMetaLine" class="model-meta-line" title="Active model identifier and compute device">HuggingFaceTB/SmolLM2-135M-Instruct · cpu</div>
@@ -1166,8 +1169,10 @@
 
       const en = Number(snap.energy ?? m.energy ?? 2.0);
       const emax = Number(snap.energy_max ?? m.energy_max ?? 6.0);
+      const rBase = Number(snap.energy_regen_per_sec ?? m.energy_regen_per_sec ?? 0.0);
       const epct = Math.max(0, Math.min(100, (en / Math.max(1e-6, emax)) * 100));
       $("badgeEnergy").textContent = `E ${en.toFixed(2)} / ${emax.toFixed(1)}`;
+      $("badgeEnergy").title = rBase > 0 ? `Baseline regen +${rBase.toFixed(4)}/s (up to E_max ${emax.toFixed(1)})` : "Zero-subsidy mode (r_base = 0)";
       $("barEnergy").style.width = `${epct}%`;
       $("barEnergy").style.background = !active ? "#9BA3C2" : (epct > 30 ? "#6EA89A" : (epct > 12 ? "#D6A44A" : "#D67A8C"));
 
@@ -1259,6 +1264,35 @@
       setBusy(true);
       try {
         renderSnapshot(await api("/api/save", { method: "POST", body: JSON.stringify({}) }));
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    $("btnBackup").onclick = () => {
+      if (state.busy) return;
+      window.location.href = "/api/backup/download";
+    };
+
+    $("btnRestore").onclick = () => {
+      if (state.busy) return;
+      $("fileRestore").value = "";
+      $("fileRestore").click();
+    };
+
+    $("fileRestore").onchange = async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file || state.busy) return;
+      setBusy(true);
+      try {
+        const form = new FormData();
+        form.append("file", file);
+        const res = await fetch("/api/backup/restore", { method: "POST", body: form });
+        const data = await res.json();
+        if (res.ok && data && !data.error) {
+          state.lastRenderedMsgIds = "";
+          renderSnapshot(data);
+        }
       } finally {
         setBusy(false);
       }

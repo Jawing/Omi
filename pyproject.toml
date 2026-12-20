@@ -21,8 +21,15 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+e2e = [
+    "playwright>=1.45",
+]
+
+[dependency-groups]
 dev = [
     "pytest>=8.0",
+    "ruff>=0.8",
+    "ty>=0.0.1",
 ]
 
 [project.scripts]
@@ -37,3 +44,23 @@ include = ["core*", "substrates*", "eval*", "ui*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+    "slow: real open-weight HuggingFace model tests (skip with -m 'not slow')",
+]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B"]
+ignore = ["B905"]
+
+[tool.ruff.lint.per-file-ignores]
+"docs/colab.ipynb" = ["E402"]
+
+[tool.ty.environment]
+python-version = "3.12"
+
+[tool.ty.src]
+exclude = ["docs/colab.ipynb"]

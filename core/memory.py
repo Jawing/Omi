@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
 import math
 import re
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 import numpy as np
-
 
 _WORD_RE = re.compile(r"\w+", flags=re.UNICODE)
 

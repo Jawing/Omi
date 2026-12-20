@@ -194,6 +194,7 @@ def test_modular_hotswap_preserves_layer1_and_readapts_cleanly() -> None:
 def test_fast_slow_continuous_time_ema_lora_and_legacy_checkpoint_compat() -> None:
     """Verify continuous-time Fast->Slow EMA alpha(dt)=1-exp(-dt/tau), spam damping, and legacy checkpoint restore."""
     import torch
+
     from substrates.hf_open import OmiLoRAAdapter
 
     specs = [(0, "q_proj", 32, 32), (0, "v_proj", 32, 32)]
@@ -231,6 +232,7 @@ def test_fast_slow_continuous_time_ema_lora_and_legacy_checkpoint_compat() -> No
 def test_model_size_invariant_energy_scaling_and_timing_reserve() -> None:
     """Verify compute cost scales consistently from 135M to 8B and idle consolidation respects E[dt] reserve."""
     import time
+
     from substrates.hf_open import HFOpenSubstrate
 
     t0 = time.perf_counter()
@@ -246,9 +248,9 @@ def test_model_size_invariant_energy_scaling_and_timing_reserve() -> None:
     assert abs(c_large.c_scalar - c_small.c_scalar) < 0.01
     assert c_large.c_scalar < 0.15  # 8B model never auto-pauses in 1-2 turns!
 
-    # Timing-derived idle consolidation reserve: consolidates when spare E > c_basal*E[dt], conserves on 3-day wait
+    # Timing-derived idle consolidation reserve (zero-subsidy): consolidates when spare E > net_basal*E[dt], conserves on 3-day wait
     room = OmiChatRoom(
-        physics=ChatPhysicsConfig(log_dir=None, energy_init=2.0, allow_auto_pause=False, idle_consolidate_interval_sec=5.0),
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=2.0, energy_regen_per_sec=0.0, allow_auto_pause=False, idle_consolidate_interval_sec=5.0),
         substrate_cfg=SubstrateConfig(active_substrate="micro"),
         rl_cfg=RLConfig(seed=7),
     )
@@ -271,6 +273,7 @@ def test_model_size_invariant_energy_scaling_and_timing_reserve() -> None:
 def test_decoupled_reply_vs_init_heads_rvi_centering_and_mixed_dt_zero_kl() -> None:
     """Verify decoupled Marked TPP heads (reply_head vs init_head), exact 0-KL across mixed dt_beat/dt_sec, and legacy migration."""
     import torch
+
     from core.mind import build_policy_scalars
 
     mind = OmiChatMind(ChatPhysicsConfig(), RLConfig(seed=13, lr_policy=2e-2), ctx_dim=32, seed=13)
@@ -500,6 +503,7 @@ def test_disconnected_peer_eviction_and_strict_prequential_retrieval() -> None:
 def test_hf_right_preserving_tokenization_fp16_guard_and_idle_ema_dt() -> None:
     """Verify B5 (long-context right-preserving LCP tokenization + NaN grad guard) and B7 (idle consolidation EMA dt)."""
     import torch
+
     from substrates.hf_open import HFOpenSubstrate, OmiLoRAAdapter
 
     class _FakeBpeTokenizer:
@@ -576,7 +580,7 @@ def test_server_rejects_nan_and_malformed_numeric_payloads() -> None:
 def test_operational_status_and_uncapped_realized_mi_compatibility() -> None:
     """Status reflects only physical state (active/paused/inactive), compat prior decays to 0, and B9 PG dt_peer."""
     portal = OmiPortal(
-        physics=ChatPhysicsConfig(log_dir=None, energy_init=2.0, allow_auto_pause=True),
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=2.0, energy_regen_per_sec=0.0, allow_auto_pause=True),
         substrate_cfg=SubstrateConfig(active_substrate="micro"),
         rl_cfg=RLConfig(seed=42),
     )

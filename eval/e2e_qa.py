@@ -103,25 +103,36 @@ def run_e2e(base_url: str, *, expect_model_substr: str | None = None, turn_timeo
         page.locator("button.friend-btn[data-node='peer-2'][data-action='add']").click()
         page.wait_for_function("() => document.getElementById('badgePortal').textContent.startsWith('2 peers')", timeout=10000)
 
-        # 5. Fast-forward +15m and +1d (inactive -> Grant +1.0 E -> Manual Pause 0W -> Reset)
+        # 5. Fast-forward +15m and +1d (baseline network funding regenerates smoothly toward E_max), +1.0 E, 0 W Standby Pause, Backup
         with page.expect_response(lambda r: "/api/advance_clock" in r.url and r.status == 200, timeout=max(90000, turn_timeout_ms)):
             page.locator("button.clock-step[data-sec='900']").click()
         page.wait_for_function("() => !document.getElementById('btnSend').disabled", timeout=30000)
 
-        page.locator("button.clock-step[data-sec='86400']").click()
-        page.wait_for_function("() => document.getElementById('valStatus').textContent === 'inactive'", timeout=max(90000, turn_timeout_ms))
+        with page.expect_response(lambda r: "/api/advance_clock" in r.url and r.status == 200, timeout=max(90000, turn_timeout_ms)):
+            page.locator("button.clock-step[data-sec='86400']").click()
+        page.wait_for_function(
+            "() => parseFloat((document.getElementById('badgeEnergy').textContent || '').replace('E', '').trim()) > 5.0",
+            timeout=15000,
+        )
 
         page.click("#btnGrantEnergy")
         page.wait_for_function("() => document.getElementById('valStatus').textContent === 'active'", timeout=10000)
 
+        # Manual Standby Pause: 0 W compute burn (cost grid unchanged), external r_base continues
         page.click("#btnPause")
         page.wait_for_function("() => document.getElementById('valStatus').textContent === 'paused'", timeout=10000)
-        e_p0 = page.text_content("#badgeEnergy")
-        page.locator("button.clock-step[data-sec='3600']").click()
-        page.wait_for_timeout(200)
-        e_p1 = page.text_content("#badgeEnergy")
+        cost_p0 = " ".join((page.text_content("#costGrid") or "").split())
+        with page.expect_response(lambda r: "/api/advance_clock" in r.url and r.status == 200, timeout=15000):
+            page.locator("button.clock-step[data-sec='3600']").click()
+        page.wait_for_timeout(150)
+        cost_p1 = " ".join((page.text_content("#costGrid") or "").split())
         page.click("#btnPause")
         page.wait_for_function("() => document.getElementById('valStatus').textContent === 'active'", timeout=10000)
+
+        # Verify portable backup endpoint succeeds
+        backup_ok = page.evaluate(
+            "async () => { const r = await fetch('/api/backup', { method: 'POST' }); const j = await r.json(); return Boolean(r.ok && j.saved && j.filename); }"
+        )
 
         page.click("#btnReset")
         page.wait_for_function("() => document.getElementById('badgeStep').textContent === 'step 0'", timeout=10000)
@@ -138,13 +149,15 @@ def run_e2e(base_url: str, *, expect_model_substr: str | None = None, turn_timeo
         "i_space": i_space,
         "kpi_consistent": kpi_consistent,
         "cost_grid": cost_grid,
-        "manual_pause_zero_burn": e_p0 == e_p1,
+        "manual_pause_zero_burn": cost_p0 == cost_p1,
+        "backup_ok": bool(backup_ok),
         "passed": (
             errors == []
             and default_collapsed
             and kpi_consistent
             and ("idle" in cost_grid and "compute" in cost_grid and "update" in cost_grid)
-            and (e_p0 == e_p1)
+            and (cost_p0 == cost_p1)
+            and bool(backup_ok)
             and (expect_model_substr is None or expect_model_substr in model_meta or expect_model_substr in model_badge)
         ),
     }
@@ -165,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
             base_url = f"http://127.0.0.1:{port}"
             env = {**os.environ, "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
             proc = subprocess.Popen(
-                [sys.executable, "main.py", "serve", "--host", "127.0.0.1", "--port", str(port), "--substrate", "micro", "--no-log"],
+                [sys.executable, "main.py", "serve", "--host", "127.0.0.1", "--port", str(port), "--substrate", "micro", "--ephemeral", "--no-log"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 env=env,

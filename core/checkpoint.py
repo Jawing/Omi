@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
-from typing import Any, TYPE_CHECKING
+import shutil
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING, Any
 
 import torch
 
@@ -11,21 +13,26 @@ if TYPE_CHECKING:
     from core.portal import OmiPortal
 
 
-CHECKPOINT_FORMAT_VERSION = 2
+CHECKPOINT_FORMAT_VERSION = 3
 
 
-def save_portal_checkpoint(portal: "OmiPortal", path: str) -> dict[str, Any]:
-    """Atomically save portal topology, pairwise MI, and every node's model-agnostic & model-keyed state."""
+def save_portal_checkpoint(portal: "OmiPortal", path: str, *, keep_backup: bool = True) -> dict[str, Any]:
+    """Atomically save portal topology, configs, pairwise MI, and every node's Layer 1 + Layer 2 state."""
     abs_path = os.path.abspath(path)
     parent = os.path.dirname(abs_path)
     if parent:
         os.makedirs(parent, exist_ok=True)
 
+    saved_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     with portal._lock:
         payload: dict[str, Any] = {
             "format_version": CHECKPOINT_FORMAT_VERSION,
+            "saved_at_utc": saved_at,
             "substrate_active": portal.shared_router.active_name,
             "active_model_id": str(getattr(portal.shared_router.get(), "model_id", "")),
+            "physics_cfg": portal.primary.physics.to_dict(),
+            "substrate_cfg": portal.primary.substrate_cfg.to_dict(),
+            "rl_cfg": portal.primary.rl_cfg.to_dict(),
             "friends": {k: sorted(v) for k, v in portal.friends.items()},
             "exchanges": [e.to_dict() for e in portal.exchanges],
             "pair_mi": {f"{a}\t{b}": float(v) for (a, b), v in getattr(portal, "pair_mi", {}).items()},
@@ -35,15 +42,45 @@ def save_portal_checkpoint(portal: "OmiPortal", path: str) -> dict[str, Any]:
             "nodes": {nid: node.export_state() for nid, node in portal.nodes.items()},
         }
 
+    backup_path: str | None = None
+    if keep_backup and os.path.exists(abs_path):
+        backup_path = f"{abs_path}.bak"
+        try:
+            shutil.copy2(abs_path, backup_path)
+        except OSError:
+            backup_path = None
+
     tmp_path = f"{abs_path}.tmp.{os.getpid()}"
     torch.save(payload, tmp_path)
     os.replace(tmp_path, abs_path)
     size_kb = os.path.getsize(abs_path) / 1024.0
-    return {"saved": True, "path": abs_path, "size_kb": round(size_kb, 1), "nodes": len(payload["nodes"])}
+    return {
+        "saved": True,
+        "path": abs_path,
+        "backup_path": backup_path,
+        "saved_at_utc": saved_at,
+        "size_kb": round(size_kb, 1),
+        "nodes": len(payload["nodes"]),
+        "format_version": CHECKPOINT_FORMAT_VERSION,
+    }
+
+
+def create_portal_backup(portal: "OmiPortal", backup_dir: str | None = None) -> dict[str, Any]:
+    """Write a timestamped, self-contained portable backup snapshot (state + settings + adapters + D_i)."""
+    base_dir = backup_dir
+    if not base_dir:
+        state_parent = os.path.dirname(os.path.abspath(portal.state_path or "runs/omi_state/portal.pt"))
+        base_dir = os.path.join(state_parent, "backups")
+    os.makedirs(base_dir, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    target = os.path.join(base_dir, f"omi_backup_{stamp}.pt")
+    info = save_portal_checkpoint(portal, target, keep_backup=False)
+    info["filename"] = os.path.basename(target)
+    return info
 
 
 def load_portal_checkpoint(portal: "OmiPortal", path: str, *, preserve_active_substrate: bool = True) -> dict[str, Any]:
-    """Restore a v1 or v2 OmiPortal checkpoint safely across same or upgraded world models."""
+    """Restore a v1, v2, or v3 OmiPortal checkpoint safely across same or upgraded world models."""
     abs_path = os.path.abspath(path)
     if not os.path.exists(abs_path):
         return {"loaded": False, "path": abs_path, "reason": "not_found"}
@@ -102,4 +139,5 @@ def load_portal_checkpoint(portal: "OmiPortal", path: str, *, preserve_active_su
         "path": abs_path,
         "nodes": len(payload.get("nodes") or {}),
         "format_version": int(payload.get("format_version", 1)),
+        "saved_at_utc": payload.get("saved_at_utc"),
     }

@@ -16,7 +16,6 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-
 _SQRT2 = math.sqrt(2.0)
 
 
@@ -238,6 +237,7 @@ class ContinuousTimeModel(nn.Module):
         # Distinct random hidden branches break symmetry immediately on step-1 backprop!
         self.out_heads = nn.ModuleList([nn.Linear(24, 3) for _ in range(self.n_components)])
         for head in self.out_heads:
+            assert isinstance(head, nn.Linear)
             nn.init.zeros_(head.weight)
             nn.init.zeros_(head.bias)
 

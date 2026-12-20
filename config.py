@@ -41,6 +41,9 @@ class SubstrateConfig:
         return asdict(self)
 
 
+DEFAULT_STATE_PATH = "runs/omi_state/portal.pt"
+
+
 @dataclass
 class ChatPhysicsConfig:
     """Continuous-time relational objective, episodic memory, and energy reservoir parameters."""
@@ -59,9 +62,11 @@ class ChatPhysicsConfig:
     learn_cost_per_mflop: float = 0.0002
     net_cost_per_msg: float = 0.003
 
-    # Finite energy reservoir E(t)
+    # Finite energy reservoir E(t) with universal baseline network funding r_base (> basal by default; 0.0 = zero-subsidy)
     energy_init: float = 2.0
     energy_max: float = 6.0
+    energy_regen_per_sec: float = 0.0012
+    energy_wake_threshold: float = 0.20
     allow_auto_pause: bool = True
 
     # Cold-start cadence prior before Turn 1 (adapts per peer thereafter) & memory settings

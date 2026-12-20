@@ -13,7 +13,7 @@ import numpy as np
 
 from config import ChatPhysicsConfig, RLConfig, SubstrateConfig
 from core.channel import OmiChatRoom, format_duration
-from core.checkpoint import load_portal_checkpoint, save_portal_checkpoint
+from core.checkpoint import create_portal_backup, load_portal_checkpoint, save_portal_checkpoint
 from substrates.router import SubstrateRouter
 
 
@@ -135,6 +135,10 @@ class OmiPortal:
         target = path or self.state_path or "runs/omi_state/portal.pt"
         info = save_portal_checkpoint(self, target)
         self.last_saved_info = info
+        return info
+
+    def create_backup(self, backup_dir: str | None = None) -> dict[str, Any]:
+        info = create_portal_backup(self, backup_dir=backup_dir)
         return info
 
     def load_state(self, path: str | None = None) -> dict[str, Any]:
@@ -356,6 +360,11 @@ class OmiPortal:
 
         for nid, node in items:
             if not node.is_active:
+                node.tick_continuous(
+                    dt_beat_override=dt_beat_override,
+                    allow_spontaneous_express=False,
+                    allow_idle_consolidate=False,
+                )
                 continue
             if nid == primary_id:
                 node.tick_continuous(
@@ -446,11 +455,14 @@ class OmiPortal:
         *,
         metabolic_beta: float | None = None,
         world_cadence_rate: float | None = None,
+        energy_regen_per_sec: float | None = None,
     ) -> dict[str, Any]:
         self.primary.update_physics(
             metabolic_beta=metabolic_beta,
             world_cadence_rate=world_cadence_rate,
+            energy_regen_per_sec=energy_regen_per_sec,
         )
+        self._maybe_autosave()
         return self.snapshot()
 
     def reset(self) -> dict[str, Any]:

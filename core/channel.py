@@ -13,10 +13,10 @@ Implements one agent instance with:
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass, field
 import math
 import threading
 import time
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -152,7 +152,6 @@ class OmiChatRoom:
         self._start_mono = time.monotonic()
         self.time_offset_sec = 0.0
         self.manual_paused: bool = False
-        self._pause_mono: float | None = None
 
         self.last_event_t = 0.0
         self.last_omi_speak_t = -60.0
@@ -166,6 +165,8 @@ class OmiChatRoom:
 
         self.energy = float(self.physics.energy_init)
         self.total_energy_granted = float(self.physics.energy_init)
+        self.total_energy_regen = 0.0
+        self.total_energy_user_granted = 0.0
         self.auto_paused: bool = False
         self.pause_reason: str = ""
         self.ema_external_mi: float = 0.0
@@ -222,6 +223,7 @@ class OmiChatRoom:
             "j_net": 0.0,
             "energy": round(self.energy, 4),
             "energy_max": round(float(self.physics.energy_max), 4),
+            "energy_regen_per_sec": round(float(self.physics.energy_regen_per_sec), 6),
             "beta": round(float(self.physics.metabolic_beta), 4),
             "active": True,
             "manual_paused": False,
@@ -285,8 +287,7 @@ class OmiChatRoom:
                 pass
 
     def now(self) -> float:
-        ref = self._pause_mono if (self.manual_paused and self._pause_mono is not None) else time.monotonic()
-        return (ref - self._start_mono) + self.time_offset_sec
+        return (time.monotonic() - self._start_mono) + self.time_offset_sec
 
     def peer_silence_elapsed(self, peer_id: str | None = None) -> float:
         pid = peer_id or self.owner_name
@@ -308,36 +309,124 @@ class OmiChatRoom:
                 ps.interval_forecast = None
                 ps.interval_credited_ratio = 0.0
 
-    def _burn_fuel(self, breakdown: dict[str, float], now_t: float, *, merge_last: bool = False) -> tuple[float, bool]:
-        """Exact 1:1 physical energy conservation: dE = -(idle + compute + update)."""
-        raw: dict[str, float] = {
-            k: max(0.0, float(breakdown.get(k, 0.0)))
-            for k in ("idle", "compute", "update")
-        }
-        c_raw = sum(raw.values())
+    def _regen_while_standby(self, dt_sec: float, now_t: float) -> tuple[float, bool]:
+        """Apply external baseline energy supply r_base at 0 W compute (manual pause or E=0 inactive)."""
+        dt = max(0.0, float(dt_sec))
+        r_base = max(0.0, float(self.physics.energy_regen_per_sec))
+        e_max = max(1e-6, float(self.physics.energy_max))
+        actual_regen = 0.0
+        woke = False
+
+        if dt > 0.0 and r_base > 0.0 and self.energy < e_max:
+            before = self.energy
+            self.energy = float(min(e_max, self.energy + r_base * dt))
+            actual_regen = max(0.0, self.energy - before)
+            self.total_energy_granted += actual_regen
+            self.total_energy_regen += actual_regen
+
+        wake_thresh = min(e_max, max(1e-6, float(self.physics.energy_wake_threshold)))
+        if self.auto_paused and (not self.manual_paused) and self.energy >= wake_thresh - 1e-9:
+            self.auto_paused = False
+            self.pause_reason = ""
+            self._update_status()
+            woke = True
+            self.logger.log(
+                "auto_wake_regen",
+                {
+                    "node_id": self.node_id,
+                    "step": self.step_count,
+                    "t_rel": round(now_t, 2),
+                    "energy": round(self.energy, 4),
+                },
+            )
+
+        self.last_metrics["energy"] = round(self.energy, 4)
+        self.last_metrics["energy_regen_per_sec"] = round(r_base, 6)
+        self.last_metrics["active"] = bool(self.is_active)
+        self.last_metrics["manual_paused"] = bool(self.manual_paused)
+        self.last_metrics["auto_paused"] = bool(self.auto_paused)
+        if woke and self.last_metrics.get("mode") in ("inactive", "auto_paused"):
+            self.last_metrics["mode"] = "hold_silence"
+        return actual_regen, woke
+
+    def _burn_fuel(
+        self,
+        breakdown: dict[str, float],
+        now_t: float,
+        *,
+        merge_last: bool = False,
+        dt_sec: float = 0.0,
+    ) -> tuple[float, bool]:
+        """Exact 1:1 physical energy conservation: dE/dt = r_base - c_basal over dt_sec, then impulse compute/update."""
+        c_idle = max(0.0, float(breakdown.get("idle", 0.0)))
+        c_comp = max(0.0, float(breakdown.get("compute", 0.0)))
+        c_upd = max(0.0, float(breakdown.get("update", 0.0)))
 
         if self.manual_paused or self.auto_paused:
             if not merge_last:
-                for k in raw:
+                for k in ("idle", "compute", "update"):
                     self.cost_breakdown_last[k] = 0.0
             return 0.0, False
 
-        scale = 1.0
-        newly_auto_paused = False
-        if self.physics.allow_auto_pause and c_raw >= max(0.0, self.energy - 1e-6):
-            scale = (self.energy / c_raw) if c_raw > 1e-12 else 0.0
-            c_burned = float(self.energy)
-            self.energy = 0.0
-            self.auto_paused = True
-            self.pause_reason = "energy_depleted"
-            self.status = "inactive"
-            newly_auto_paused = True
-        else:
-            c_burned = c_raw
-            self.energy = float(max(0.0, self.energy - c_burned))
+        r_base = max(0.0, float(self.physics.energy_regen_per_sec))
+        e_max = max(1e-6, float(self.physics.energy_max))
+        dt = max(0.0, float(dt_sec))
 
-        for k, v in raw.items():
-            vb = v * scale
+        idle_burned = 0.0
+        comp_burned = 0.0
+        upd_burned = 0.0
+        newly_auto_paused = False
+
+        # Phase 1: Simultaneous continuous baseline supply r_base and basal cost over [0, dt]
+        regen_raw = r_base * dt if dt > 0.0 else 0.0
+        net_cont = regen_raw - c_idle
+        if net_cont >= 0.0:
+            e_next = float(min(e_max, self.energy + net_cont))
+            idle_burned = c_idle
+            actual_regen = max(0.0, (e_next - self.energy) + idle_burned)
+            self.energy = e_next
+            self.total_energy_granted += actual_regen
+            self.total_energy_regen += actual_regen
+        else:
+            drain_cont = c_idle - regen_raw
+            if self.physics.allow_auto_pause and drain_cont >= max(0.0, self.energy - 1e-9):
+                frac = (self.energy / drain_cont) if drain_cont > 1e-12 else 0.0
+                actual_regen = regen_raw * frac
+                idle_burned = c_idle * frac
+                self.total_energy_granted += actual_regen
+                self.total_energy_regen += actual_regen
+                self.energy = 0.0
+                self.auto_paused = True
+                self.pause_reason = "energy_depleted"
+                self.status = "inactive"
+                newly_auto_paused = True
+            else:
+                actual_regen = regen_raw
+                idle_burned = c_idle
+                self.total_energy_granted += actual_regen
+                self.total_energy_regen += actual_regen
+                self.energy = float(max(0.0, self.energy - drain_cont))
+
+        # Phase 2: Instantaneous compute + update impulse
+        c_imp = c_comp + c_upd
+        if (not newly_auto_paused) and c_imp > 0.0:
+            if self.physics.allow_auto_pause and c_imp >= max(0.0, self.energy - 1e-6):
+                scale = (self.energy / c_imp) if c_imp > 1e-12 else 0.0
+                comp_burned = c_comp * scale
+                upd_burned = c_upd * scale
+                self.energy = 0.0
+                self.auto_paused = True
+                self.pause_reason = "energy_depleted"
+                self.status = "inactive"
+                newly_auto_paused = True
+            else:
+                comp_burned = c_comp
+                upd_burned = c_upd
+                self.energy = float(max(0.0, self.energy - c_imp))
+
+        burned_map = {"idle": idle_burned, "compute": comp_burned, "update": upd_burned}
+        c_burned = idle_burned + comp_burned + upd_burned
+        for k, vb in burned_map.items():
             if merge_last:
                 self.cost_breakdown_last[k] = round(self.cost_breakdown_last.get(k, 0.0) + vb, 5)
             else:
@@ -357,7 +446,7 @@ class OmiChatRoom:
         return c_burned, newly_auto_paused
 
     def grant_energy(self, amount: float) -> dict[str, Any]:
-        """External supporter supplies energy r(t) > 0, activating an inactive agent with memory intact."""
+        """External supporter supplies energy r_user(t) > 0, activating an inactive agent with memory intact."""
         with self._lock:
             add = max(0.0, float(amount))
             if add > 0.0:
@@ -365,6 +454,7 @@ class OmiChatRoom:
                 self.energy = float(min(float(self.physics.energy_max), self.energy + add))
                 actual_added = self.energy - before
                 self.total_energy_granted += actual_added
+                self.total_energy_user_granted += actual_added
                 if self.auto_paused and self.energy > 1e-6:
                     self.auto_paused = False
                     self.pause_reason = ""
@@ -382,23 +472,27 @@ class OmiChatRoom:
             return self.snapshot()
 
     def set_paused(self, paused: bool) -> dict[str, Any]:
-        """Manual Pause / Resume: 0.000 W burn, clock frozen, preserving E(t) and memory."""
+        """Manual Standby Pause / Resume: 0.000 W compute (stops basal drain & reasoning); external r_base continues."""
         with self._lock:
             want = bool(paused)
+            now_t = self.now()
             if want and not self.manual_paused:
                 self.manual_paused = True
-                self._pause_mono = time.monotonic()
+                self.last_beat_t = now_t
                 self.pause_reason = "manual_pause"
                 self.status = "paused"
             elif (not want) and self.manual_paused:
-                if self._pause_mono is not None:
-                    frozen_sec = max(0.0, time.monotonic() - self._pause_mono)
-                    self._start_mono += frozen_sec
-                self._pause_mono = None
+                dt_paused = max(0.0, now_t - self.last_beat_t)
+                self.last_beat_t = now_t
+                self._regen_while_standby(dt_paused, now_t)
                 self.manual_paused = False
+                if self.auto_paused and self.energy > 1e-6:
+                    wake_thresh = min(float(self.physics.energy_max), max(1e-6, float(self.physics.energy_wake_threshold)))
+                    if self.energy >= wake_thresh - 1e-9 or self.physics.energy_regen_per_sec <= 0.0:
+                        self.auto_paused = False
                 self.pause_reason = "energy_depleted" if self.auto_paused else ""
-                self.last_beat_t = self.now()
                 self._update_status()
+            self.last_metrics["energy"] = round(self.energy, 4)
             self.last_metrics["active"] = bool(self.is_active)
             self.last_metrics["manual_paused"] = bool(self.manual_paused)
             self.last_metrics["auto_paused"] = bool(self.auto_paused)
@@ -502,7 +596,7 @@ class OmiChatRoom:
         )
         mflops = float(info.get("mflops", 0.0))
         u_cost = float(info.get("update_cost", 0.0004 * (mflops / 1000.0)))
-        return float(self.physics.consolidate_cost * 0.5 + u_cost)
+        return max(0.0, u_cost)
 
     def consolidate_step(self) -> dict[str, Any]:
         """Run one explicit energy-metered consolidation step from InformationBank D_i (zero fake external MI)."""
@@ -572,8 +666,8 @@ class OmiChatRoom:
         recorded_step: bool = True,
         dt_step: float = 0.0,
     ) -> dict[str, Any]:
-        """Unified step finalizer: exact energy burn + Semi-Markov differential PPO + telemetry."""
-        total_c, newly_paused = self._burn_fuel(breakdown, now_t, merge_last=False)
+        """Unified step finalizer: exact energy conservation + Semi-Markov differential PPO + telemetry."""
+        total_c, newly_paused = self._burn_fuel(breakdown, now_t, merge_last=False, dt_sec=dt_step)
         beta_now = float(self.physics.metabolic_beta)
 
         if recorded_step:
@@ -666,6 +760,7 @@ class OmiChatRoom:
             "j_net": round(j_net, 4),
             "energy": round(self.energy, 4),
             "energy_max": round(float(self.physics.energy_max), 4),
+            "energy_regen_per_sec": round(float(self.physics.energy_regen_per_sec), 6),
             "beta": round(beta_now, 4),
             "active": bool(self.is_active),
             "manual_paused": bool(self.manual_paused),
@@ -973,6 +1068,7 @@ class OmiChatRoom:
                 pub_sig_display=owner_ps.pub_sigma_t,
                 last_scalars=scalars,
                 retrieved_count=len(reply_mems) if action.mode == MODE_EXPRESS else len(score_mems),
+                dt_step=dt_since_beat,
             )
 
             self.logger.log(
@@ -1023,9 +1119,15 @@ class OmiChatRoom:
         allow_idle_consolidate: bool = True,
         record_rl: bool | None = None,
     ) -> dict[str, Any]:
-        """Autonomous continuous-time heartbeat using cached h_ctx (<0.5ms on passive rest)."""
+        """Autonomous continuous-time heartbeat using cached h_ctx (<0.5ms on passive rest; 0 W on standby)."""
         with self._lock:
             if not self.is_active:
+                if dt_beat_override is not None and dt_beat_override > 0:
+                    self.time_offset_sec += float(dt_beat_override)
+                now_t = self.now()
+                dt_off = float(dt_beat_override) if dt_beat_override is not None else max(0.0, now_t - self.last_beat_t)
+                self.last_beat_t = now_t
+                self._regen_while_standby(dt_off, now_t)
                 return self.snapshot()
 
             if dt_beat_override is not None and dt_beat_override > 0:
@@ -1106,6 +1208,7 @@ class OmiChatRoom:
             omi_cost_obj = MetabolicCost(substrate="idle")
             ret_mems: list[str] = []
 
+            net_basal = max(0.0, float(self.physics.basal_cost_per_sec) - max(0.0, float(self.physics.energy_regen_per_sec)))
             if act.mode == MODE_EXPRESS and allow_spontaneous_express:
                 ctx_before_reply = list(self.context[-self.physics.max_context_turns :])
                 last_q = str(ctx_before_reply[-1].get("text", "")) if ctx_before_reply else ""
@@ -1147,10 +1250,10 @@ class OmiChatRoom:
             elif (
                 allow_idle_consolidate
                 and self.memory.unconsolidated_count > 0
-                and self.energy > (float(self.physics.basal_cost_per_sec) * min(86400.0, float(est.expected_wait_sec)) + float(self.physics.consolidate_cost))
+                and self.energy > (net_basal * min(86400.0, float(est.expected_wait_sec)) + float(self.physics.consolidate_cost))
                 and (now_t - self._last_consolidate_t) >= float(self.physics.idle_consolidate_interval_sec)
             ):
-                # Quiet internal consolidation inside hold_silence when spare energy exceeds expected wait reserve
+                # Quiet internal consolidation inside hold_silence when spare energy exceeds net-drain wait reserve
                 c_update += self._run_consolidate(now_t)
                 omi_sub_name = "consolidate"
 
@@ -1209,13 +1312,39 @@ class OmiChatRoom:
         total_sec = max(1.0, float(seconds))
         with self._lock:
             if self.manual_paused:
-                return self.snapshot()
-            if self.auto_paused:
                 self.time_offset_sec += total_sec
+                now_t = self.now()
+                self.last_beat_t = now_t
+                self._regen_while_standby(total_sec, now_t)
                 return self.snapshot()
+
+            remaining = total_sec
+            r_base = max(0.0, float(self.physics.energy_regen_per_sec))
+            e_max = max(1e-6, float(self.physics.energy_max))
+            if self.auto_paused:
+                if r_base <= 0.0:
+                    self.time_offset_sec += remaining
+                    self.last_beat_t = self.now()
+                    return self.snapshot()
+                wake_thresh = min(e_max, max(1e-6, float(self.physics.energy_wake_threshold)))
+                dt_wake = max(0.0, (wake_thresh - self.energy) / r_base)
+                if remaining < dt_wake - 1e-6:
+                    self.time_offset_sec += remaining
+                    now_t = self.now()
+                    self.last_beat_t = now_t
+                    self._regen_while_standby(remaining, now_t)
+                    return self.snapshot()
+                self.time_offset_sec += dt_wake
+                now_t = self.now()
+                self.last_beat_t = now_t
+                self._regen_while_standby(dt_wake, now_t)
+                remaining -= dt_wake
+                if remaining <= 1e-3:
+                    return self.snapshot()
+
             if not simulate:
                 return self.tick_continuous(
-                    dt_beat_override=total_sec,
+                    dt_beat_override=remaining,
                     force_mode=MODE_SILENCE,
                     allow_spontaneous_express=False,
                     allow_idle_consolidate=False,
@@ -1227,9 +1356,9 @@ class OmiChatRoom:
             express_cap = int(max_express) if max_express is not None else (6 if is_fast else 2)
 
             checkpoints = (15.0, 60.0, 300.0, 900.0, 3600.0, 21600.0, 86400.0, 259200.0)
-            remaining = total_sec
             n_exp = 0
             max_iters = 48
+            net_drain = float(self.physics.basal_cost_per_sec) - r_base
 
             for _ in range(max_iters):
                 if remaining <= 1e-3 or not self.is_active:
@@ -1252,8 +1381,8 @@ class OmiChatRoom:
                         dt_cp = cp - elapsed_owner
                         break
 
-                if self.physics.allow_auto_pause and self.physics.basal_cost_per_sec > 0.0:
-                    dt_empty = (self.energy / self.physics.basal_cost_per_sec) + 0.05
+                if self.physics.allow_auto_pause and net_drain > 1e-12:
+                    dt_empty = (self.energy / net_drain) + 0.05
                 else:
                     dt_empty = float("inf")
 
@@ -1291,6 +1420,9 @@ class OmiChatRoom:
                     )
                 elif self.auto_paused:
                     self.time_offset_sec += remaining
+                    now_t = self.now()
+                    self.last_beat_t = now_t
+                    self._regen_while_standby(remaining, now_t)
             return self.snapshot()
 
     def _stash_active_adapter(self) -> None:
@@ -1365,6 +1497,7 @@ class OmiChatRoom:
         *,
         metabolic_beta: float | None = None,
         world_cadence_rate: float | None = None,
+        energy_regen_per_sec: float | None = None,
     ) -> dict[str, Any]:
         with self._lock:
             if metabolic_beta is not None:
@@ -1375,11 +1508,14 @@ class OmiChatRoom:
                 rate = float(np.clip(world_cadence_rate, 1e-4, 1.0))
                 self.physics.world_cadence_rate = rate
                 self.spacetime.reset_world_cadence(rate)
+            if energy_regen_per_sec is not None:
+                self.physics.energy_regen_per_sec = float(max(0.0, min(1.0, energy_regen_per_sec)))
             self.last_metrics["beta"] = round(float(self.physics.metabolic_beta), 4)
+            self.last_metrics["energy_regen_per_sec"] = round(float(self.physics.energy_regen_per_sec), 6)
             return self.snapshot()
 
     def export_state(self) -> dict[str, Any]:
-        """Serialize model-agnostic Layer 1 (InformationBank, timing, energy) + model-keyed Layer 2 (adapters, heads)."""
+        """Serialize model-agnostic Layer 1 (InformationBank, timing, energy, settings) + model-keyed Layer 2."""
         with self._lock:
             self._stash_active_adapter()
             sub = self.router.get()
@@ -1389,6 +1525,9 @@ class OmiChatRoom:
                 "owner_name": self.owner_name,
                 "substrate_active": self.router.active_name,
                 "active_model_id": active_mid,
+                "physics_cfg": self.physics.to_dict(),
+                "substrate_cfg": self.substrate_cfg.to_dict(),
+                "rl_cfg": self.rl_cfg.to_dict(),
                 "adapter_state": self._adapters_by_model.get(active_mid, {}),
                 "adapters_by_model": dict(self._adapters_by_model),
                 "memory_bank": self.memory.export_state(),
@@ -1407,6 +1546,8 @@ class OmiChatRoom:
                 "peer_msg_count": dict(self.peer_msg_count),
                 "energy": self.energy,
                 "total_energy_granted": self.total_energy_granted,
+                "total_energy_regen": self.total_energy_regen,
+                "total_energy_user_granted": self.total_energy_user_granted,
                 "metabolic_beta": self.physics.metabolic_beta,
                 "ema_external_mi": self.ema_external_mi,
                 "ema_cost": self.ema_cost,
@@ -1432,12 +1573,52 @@ class OmiChatRoom:
             }
 
     def load_state(self, st: dict[str, Any]) -> None:
-        """Backward-compatible restore across model swaps and v1/v2 checkpoints (never crashes on shape mismatch)."""
+        """Backward-compatible restore across model swaps and v1/v2/v3 checkpoints (never crashes on shape mismatch)."""
         if not st:
             return
         with self._lock:
             sub = self.router.get()
             active_mid = str(getattr(sub, "model_id", sub.name) or sub.name)
+
+            # 0. Restore saved physics & RL settings (preserving current runtime paths and active model selection)
+            saved_phy = st.get("physics_cfg")
+            if isinstance(saved_phy, dict):
+                for key in (
+                    "metabolic_beta",
+                    "beta_min",
+                    "beta_max",
+                    "basal_cost_per_sec",
+                    "consolidate_cost",
+                    "learn_cost_per_mflop",
+                    "net_cost_per_msg",
+                    "energy_init",
+                    "energy_max",
+                    "energy_regen_per_sec",
+                    "energy_wake_threshold",
+                    "allow_auto_pause",
+                    "world_cadence_rate",
+                    "heartbeat_sec",
+                    "max_context_turns",
+                    "memory_max_records",
+                    "memory_top_k",
+                    "idle_consolidate_interval_sec",
+                ):
+                    if key in saved_phy and hasattr(self.physics, key):
+                        setattr(self.physics, key, saved_phy[key])
+            saved_rl = st.get("rl_cfg")
+            if isinstance(saved_rl, dict):
+                for key in (
+                    "lr_policy",
+                    "lr_predictor",
+                    "td_rho_per_sec",
+                    "avg_j_tau_sec",
+                    "clip_eps",
+                    "value_coef",
+                    "max_grad_norm",
+                    "online_update_every",
+                ):
+                    if key in saved_rl and hasattr(self.rl_cfg, key):
+                        setattr(self.rl_cfg, key, saved_rl[key])
 
             # 1. Restore model-keyed adapter table (with v1 single adapter_state migration)
             self._adapters_by_model = {}
@@ -1475,7 +1656,6 @@ class OmiChatRoom:
             self._start_mono = time.monotonic()
             self.time_offset_sec = float(st.get("t_rel_saved", 0.0))
             self.manual_paused = bool(st.get("manual_paused", False))
-            self._pause_mono = self._start_mono if self.manual_paused else None
             self.auto_paused = bool(st.get("auto_paused", False))
             self.pause_reason = str(st.get("pause_reason", ""))
             self.last_event_t = float(st.get("last_event_t", 0.0))
@@ -1483,13 +1663,15 @@ class OmiChatRoom:
             self.last_beat_t = float(st.get("last_beat_t", 0.0))
             self._last_consolidate_t = float(st.get("last_consolidate_t", -60.0))
             self.peer_last_t = {str(k): float(v) for k, v in (st.get("peer_last_t") or {self.owner_name: 0.0}).items()}
-            self.peer_msg_count = {str(k): int(v) for k, v in (st.get("peer_msg_count") or {self.owner_name: 0}).items()}
+            self.peer_msg_count = {str(k): int(v) for k, v in (st.get("peer_msg_count") or {self.owner_name: 0.0}).items()}
             self.peer_last_h_ctx = {pid: self.cached_h_ctx.copy() for pid in self.peer_last_t}
             self.peer_last_mode_oh = {pid: self.mind.last_mode_onehot.clone() for pid in self.peer_last_t}
             self._pending_speech = {}
 
             self.energy = float(st.get("energy", self.physics.energy_init))
             self.total_energy_granted = float(st.get("total_energy_granted", self.energy))
+            self.total_energy_regen = float(st.get("total_energy_regen", 0.0))
+            self.total_energy_user_granted = float(st.get("total_energy_user_granted", 0.0))
             self.physics.metabolic_beta = float(st.get("metabolic_beta", self.physics.metabolic_beta))
             self.ema_external_mi = float(st.get("ema_external_mi", 0.0))
             self.ema_cost = float(st.get("ema_cost", 0.0))
@@ -1531,6 +1713,7 @@ class OmiChatRoom:
             if st.get("last_metrics"):
                 self.last_metrics.update(dict(st["last_metrics"]))
                 self.last_metrics["incoming_speak_prob"] = round(float(self.mind.last_incoming_speak_prob), 4)
+            self.last_metrics["energy_regen_per_sec"] = round(float(self.physics.energy_regen_per_sec), 6)
             self._update_status()
 
     def node_summary(self) -> dict[str, Any]:
@@ -1609,7 +1792,10 @@ class OmiChatRoom:
                 "energy": round(self.energy, 4),
                 "energy_max": round(float(self.physics.energy_max), 4),
                 "energy_pct": round(100.0 * self.energy / max(1e-6, float(self.physics.energy_max)), 1),
+                "energy_regen_per_sec": round(float(self.physics.energy_regen_per_sec), 6),
                 "total_energy_granted": round(self.total_energy_granted, 4),
+                "total_energy_regen": round(self.total_energy_regen, 4),
+                "total_energy_user_granted": round(self.total_energy_user_granted, 4),
                 "silence_elapsed_sec": round(elapsed_owner, 2),
                 "silence_elapsed_label": format_duration(elapsed_owner),
                 "live_sq": round(live_sq_val, 4),

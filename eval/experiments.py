@@ -343,7 +343,6 @@ def exp_idle_consolidation_and_drift_recovery(
 
     # 1. Verify quiet idle consolidation triggers INSIDE hold_silence when energy & unprocessed memories allow
     agent_a.spacetime.begin_interval(agent_a.cached_h_ctx, agent_a.mind.last_mode_onehot, peer_id="You")
-    e_before = agent_a.energy
     upd_before = agent_a.cost_breakdown_cum["update"]
     con_before = agent_a.consolidate_steps
     ctx_len_before = len(agent_a.context)
@@ -351,9 +350,10 @@ def exp_idle_consolidation_and_drift_recovery(
     s_idle = agent_a.tick_continuous(
         dt_beat_override=20.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False, allow_idle_consolidate=True
     )
+    conserved_idle = abs((agent_a.total_energy_granted - agent_a.energy) - sum(agent_a.cost_breakdown_cum.values())) < 1e-4
     idle_consolidated = (
         agent_a.consolidate_steps == con_before + 1
-        and agent_a.energy < e_before
+        and conserved_idle
         and agent_a.cost_breakdown_cum["update"] > upd_before
         and s_idle["metrics"]["mode"] == "hold_silence"
         and s_idle["metrics"]["i_space"] == 0.0
@@ -519,16 +519,24 @@ def exp_silence_respect_fuel_autopause_and_manual_pause(
     early_rate = float(np.mean(rates[:q]))
     late_rate = float(np.mean(rates[-q:]))
 
-    # Exact linear basal tick-rate invariance (60 x 60s === 1 x 3600s)
-    phy_inv = ChatPhysicsConfig(
-        log_dir=None, metabolic_beta=0.35, basal_cost_per_sec=0.0006, learn_cost_per_mflop=0.0, energy_init=4.0, energy_max=6.0
-    )
-    r_many = OmiChatRoom(physics=phy_inv, substrate_cfg=sub_cfg, rl_cfg=RLConfig(seed=seed))
-    r_jump = OmiChatRoom(physics=phy_inv, substrate_cfg=sub_cfg, rl_cfg=RLConfig(seed=seed))
-    for _ in range(60):
-        r_many.tick_continuous(dt_beat_override=60.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False, allow_idle_consolidate=False)
-    r_jump.tick_continuous(dt_beat_override=3600.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False, allow_idle_consolidate=False)
-    basal_tick_err = abs(r_many.energy - r_jump.energy)
+    # Exact continuous-time tick-rate invariance (60 x 60s === 1 x 3600s) under BOTH zero-subsidy drain & baseline regen
+    basal_tick_err = 0.0
+    for regen_val in (0.0, 0.0012):
+        phy_inv = ChatPhysicsConfig(
+            log_dir=None,
+            metabolic_beta=0.35,
+            basal_cost_per_sec=0.0006,
+            energy_regen_per_sec=regen_val,
+            learn_cost_per_mflop=0.0,
+            energy_init=4.0,
+            energy_max=6.0,
+        )
+        r_many = OmiChatRoom(physics=phy_inv, substrate_cfg=sub_cfg, rl_cfg=RLConfig(seed=seed))
+        r_jump = OmiChatRoom(physics=phy_inv, substrate_cfg=sub_cfg, rl_cfg=RLConfig(seed=seed))
+        for _ in range(60):
+            r_many.tick_continuous(dt_beat_override=60.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False, allow_idle_consolidate=False)
+        r_jump.tick_continuous(dt_beat_override=3600.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False, allow_idle_consolidate=False)
+        basal_tick_err = max(basal_tick_err, abs(r_many.energy - r_jump.energy))
 
     # Exact Semi-Markov continuous-time differential TD tick-invariance (10 x 6s === 1 x 60s when rho=0)
     r_td = OmiChatRoom(
@@ -554,9 +562,9 @@ def exp_silence_respect_fuel_autopause_and_manual_pause(
     cad_slow = r_cad.spacetime.peer_cadence_rate("slow_peer")
     cadence_adapts = cad_fast > cad_slow * 5.0
 
-    # E = 0 Auto-Pause & External Resupply Wake
+    # Zero-subsidy E = 0 Inactive & External Resupply Wake
     room_ap = OmiChatRoom(
-        physics=ChatPhysicsConfig(log_dir=None, energy_init=2.0, energy_max=6.0, allow_auto_pause=True),
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=2.0, energy_max=6.0, energy_regen_per_sec=0.0, allow_auto_pause=True),
         substrate_cfg=sub_cfg,
         rl_cfg=RLConfig(seed=seed),
     )
@@ -578,19 +586,40 @@ def exp_silence_respect_fuel_autopause_and_manual_pause(
         and steps_at_pause > steps_before_pause
     )
 
-    # Manual Pause = 0.000 W & frozen clock
-    e_before_mp = room_ap.energy
-    room_ap.set_paused(True)
-    t_at_pause = room_ap.now()
-    room_ap.tick_continuous(dt_beat_override=3600.0, force_mode=MODE_EXPRESS)
-    room_ap.send_message("You", "Testing zero burn while manually paused.")
-    manual_pause_zero_burn = (
-        (abs(room_ap.energy - e_before_mp) < 1e-9)
-        and (abs(room_ap.now() - t_at_pause) < 1e-9)
-        and room_ap.manual_paused
+    # Subsidized baseline regeneration: E=0 auto-wakes over quiet time & 0 W Standby Pause stops burn while recharging to E_max
+    room_reg = OmiChatRoom(
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=0.05, energy_max=6.0, energy_regen_per_sec=0.0012, energy_wake_threshold=0.20, allow_auto_pause=True),
+        substrate_cfg=sub_cfg,
+        rl_cfg=RLConfig(seed=seed),
     )
-    room_ap.set_paused(False)
-    manual_resumed = room_ap.is_active
+    for idx in range(6):
+        if room_reg.auto_paused:
+            break
+        room_reg.send_message("You", f"Burst spend {idx} to hit inactive then auto-regenerate.", dt_override=0.5, force_mode=MODE_EXPRESS)
+    hit_empty_on_burst = room_reg.auto_paused and room_reg.energy == 0.0
+    room_reg.advance_clock(600.0, simulate=False)
+    auto_woke_and_conserved = (
+        room_reg.is_active
+        and room_reg.energy >= 0.20
+        and abs((room_reg.total_energy_granted - room_reg.energy) - sum(room_reg.cost_breakdown_cum.values())) < 1e-4
+    )
+
+    # Manual Standby Pause = 0.000 W compute burn (stops basal drain & reasoning) while external r_base refills toward E_max
+    burn_before_mp = sum(room_reg.cost_breakdown_cum.values())
+    e_before_mp = room_reg.energy
+    steps_before_mp = room_reg.step_count
+    room_reg.set_paused(True)
+    room_reg.advance_clock(3600.0)
+    room_reg.send_message("You", "Testing zero compute burn while in 0 W standby pause.")
+    burn_after_mp = sum(room_reg.cost_breakdown_cum.values())
+    manual_pause_zero_burn = (
+        abs(burn_after_mp - burn_before_mp) < 1e-9
+        and room_reg.step_count == steps_before_mp
+        and room_reg.energy > e_before_mp
+        and room_reg.manual_paused
+    )
+    room_reg.set_paused(False)
+    manual_resumed = room_reg.is_active
 
     passed = (
         room_alone.is_active
@@ -602,6 +631,8 @@ def exp_silence_respect_fuel_autopause_and_manual_pause(
         and stayed_auto_paused
         and zero_compute_while_auto_paused
         and woke_with_memory
+        and hit_empty_on_burst
+        and auto_woke_and_conserved
         and manual_pause_zero_burn
         and manual_resumed
     )
@@ -613,6 +644,7 @@ def exp_silence_respect_fuel_autopause_and_manual_pause(
         "semimarkov_td_tick_err": round(float(sm_td_err), 8),
         "peer_cadence_fast_vs_slow": [round(cad_fast, 5), round(cad_slow, 5)],
         "auto_pause_and_wake_ok": bool(stayed_auto_paused and zero_compute_while_auto_paused and woke_with_memory),
+        "baseline_regen_auto_wake_ok": bool(hit_empty_on_burst and auto_woke_and_conserved),
         "manual_pause_zero_watts_ok": bool(manual_pause_zero_burn and manual_resumed),
     }
 
