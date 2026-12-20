@@ -7,36 +7,40 @@
   <title>Omi — Architecture &amp; Interactive Exploration</title>
   <style>
     /* =========================================================================
-       OMI EDITORIAL DESIGN SYSTEM — Warm Mineral Paper & Living Space (Ma)
+       OMI SOFT PERIWINKLE DESIGN SYSTEM — Light Mist & Twilight Dark
        100% self-contained offline HTML (zero external fonts or CDN scripts)
        ========================================================================= */
     :root {
       color-scheme: light;
-      --bg: #f6f4ef;
-      --bg-subtle: #eeebe3;
+      --bg: #eef0fa;
+      --bg-subtle: #e3e7f6;
       --surface: #ffffff;
-      --surface-tint: #faf9f5;
-      --border: #e3dfd4;
-      --border-strong: #cfc9ba;
-      --ink: #1a1e24;
-      --ink-soft: #4e5663;
-      --ink-muted: #767d89;
-      --code-bg: #f0ede5;
-      --code-ink: #2c3440;
+      --surface-tint: #f7f8fd;
+      --border: #d4daf0;
+      --border-strong: #b6c0e3;
+      --ink: #2c3149;
+      --ink-soft: #565f82;
+      --ink-muted: #7b83a4;
+      --code-bg: #eaedf9;
+      --code-ink: #38416c;
 
-      /* Organic mineral accents — Space (Cobalt), Time (Sage), Energy (Amber), Tension (Clay) */
-      --space: #285284;
-      --space-soft: #eaf0f8;
-      --time: #236859;
-      --time-soft: #e6f2ef;
-      --energy: #b06024;
-      --energy-soft: #f8eee6;
-      --clay: #a54343;
-      --clay-soft: #f8ebeb;
+      /* Omi Soft Periwinkle Split-Complementary Accents */
+      --omi-brand: #7d8ae0;
+      --omi-on-brand: #ffffff;
+      --space: #5866c2;
+      --space-soft: #eceffd;
+      --time: #3b7c6e;
+      --time-brand: #6ea89a;
+      --time-soft: #ebf6f2;
+      --energy: #b07d27;
+      --energy-brand: #d6a44a;
+      --energy-soft: #fbf4e4;
+      --clay: #b8586a;
+      --clay-soft: #faedf0;
 
-      --shadow-sm: 0 1px 2px rgba(26, 30, 36, 0.04), 0 4px 12px rgba(26, 30, 36, 0.03);
-      --shadow-md: 0 6px 24px rgba(26, 30, 36, 0.07);
-      --shadow-drawer: -12px 0 40px rgba(20, 24, 31, 0.14);
+      --shadow-sm: 0 1px 2px rgba(44, 49, 73, 0.04), 0 4px 14px rgba(44, 49, 73, 0.04);
+      --shadow-md: 0 6px 24px rgba(44, 49, 73, 0.08);
+      --shadow-drawer: -12px 0 40px rgba(32, 37, 58, 0.14);
 
       --font-serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, Cambria, serif;
       --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -45,30 +49,34 @@
 
     :root[data-theme="dark"] {
       color-scheme: dark;
-      --bg: #12151a;
-      --bg-subtle: #181c23;
-      --surface: #1b2028;
-      --surface-tint: #161a21;
-      --border: #282f3b;
-      --border-strong: #394252;
-      --ink: #eceae4;
-      --ink-soft: #aeb6c2;
-      --ink-muted: #7e8796;
-      --code-bg: #222833;
-      --code-ink: #d5dce6;
+      --bg: #171a28;
+      --bg-subtle: #1f2336;
+      --surface: #22273b;
+      --surface-tint: #1b1f30;
+      --border: #313854;
+      --border-strong: #465075;
+      --ink: #e6e9fb;
+      --ink-soft: #b2bada;
+      --ink-muted: #828bae;
+      --code-bg: #292f47;
+      --code-ink: #d8def7;
 
-      --space: #74a6de;
-      --space-soft: #1d2a3a;
-      --time: #62bfa8;
-      --time-soft: #192d29;
-      --energy: #e29b63;
-      --energy-soft: #2e241c;
-      --clay: #df7d7d;
-      --clay-soft: #311f21;
+      --omi-brand: #a8b3fa;
+      --omi-on-brand: #171a28;
+      --space: #a8b3fa;
+      --space-soft: #282f4e;
+      --time: #8ac3b5;
+      --time-brand: #8ac3b5;
+      --time-soft: #1d312e;
+      --energy: #ebc574;
+      --energy-brand: #ebc574;
+      --energy-soft: #332b1d;
+      --clay: #e895a5;
+      --clay-soft: #362129;
 
-      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.22), 0 4px 14px rgba(0, 0, 0, 0.18);
-      --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.35);
-      --shadow-drawer: -14px 0 44px rgba(0, 0, 0, 0.55);
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.24), 0 4px 14px rgba(0, 0, 0, 0.20);
+      --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.36);
+      --shadow-drawer: -14px 0 44px rgba(0, 0, 0, 0.56);
     }
 
     *, *::before, *::after { box-sizing: border-box; }
@@ -176,7 +184,7 @@
       width: 11px;
       height: 11px;
       border-radius: 50%;
-      background: var(--space);
+      background: var(--omi-brand);
       box-shadow: 0 0 0 4px var(--space-soft);
       animation: omiBreathe 4.6s ease-in-out infinite;
     }
@@ -203,7 +211,7 @@
       transition: color 0.16s ease, background-color 0.16s ease;
     }
     .nav-link:hover { color: var(--ink); background: var(--bg-subtle); }
-    .nav-link.active { color: var(--ink); background: var(--surface); box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+    .nav-link.active { color: var(--ink); background: var(--surface); box-shadow: 0 1px 3px rgba(44, 49, 73, 0.08); }
 
     .topbar-actions {
       display: flex;
@@ -228,19 +236,22 @@
       white-space: nowrap;
     }
     .btn-pill:hover {
-      border-color: var(--border-strong);
+      border-color: var(--omi-brand);
       background: var(--surface-tint);
     }
     .btn-pill.active {
-      background: var(--ink);
-      color: var(--bg);
-      border-color: var(--ink);
+      background: var(--omi-brand);
+      color: var(--omi-on-brand);
+      border-color: var(--omi-brand);
+    }
+    .btn-pill.active:hover {
+      filter: brightness(0.95);
     }
 
     .term-ref {
       display: inline;
       padding: 0 2px;
-      border-bottom: 1.5px dotted var(--space);
+      border-bottom: 1.5px dotted var(--omi-brand);
       color: var(--space);
       font-weight: 500;
       transition: background-color 0.14s ease;
@@ -261,7 +272,7 @@
       transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
     }
     .term-chip:hover {
-      border-color: var(--space);
+      border-color: var(--omi-brand);
       background: var(--space-soft);
       color: var(--space);
     }
@@ -293,7 +304,7 @@
     }
     .hero-grid {
       display: grid;
-      grid-template-columns: 1.15fr 0.85fr;
+      grid-template-columns: 1.12fr 0.88fr;
       gap: 44px;
       align-items: center;
     }
@@ -309,14 +320,20 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 20px;
-      padding: 20px;
+      padding: 18px;
       box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
     }
-    .hero-visual canvas {
+    .presence-stage {
       display: block;
       width: 100%;
-      height: 280px;
-      border-radius: 12px;
+      height: auto;
+      aspect-ratio: 460 / 210;
+      border-radius: 14px;
+      background: var(--surface-tint);
+      border: 1px solid var(--border);
     }
     .visual-caption {
       display: flex;
@@ -461,11 +478,11 @@
       color: var(--ink-soft);
       transition: all 0.15s ease;
     }
-    .seg-btn:hover { color: var(--ink); border-color: var(--border-strong); }
+    .seg-btn:hover { color: var(--ink); border-color: var(--omi-brand); }
     .seg-btn.active {
-      background: var(--ink);
-      color: var(--bg);
-      border-color: var(--ink);
+      background: var(--omi-brand);
+      color: var(--omi-on-brand);
+      border-color: var(--omi-brand);
     }
 
     .slider-row {
@@ -951,17 +968,52 @@
         </div>
 
         <div class="hero-visual">
-          <canvas id="presenceCanvas" width="480" height="254" aria-label="Continuous autonomous animation between You and Omi showing messages, silence, random self-sends, finite energy, and baseline auto-regeneration"></canvas>
-          <div style="display: flex; align-items: flex-start; gap: 8px; min-height: 36px; padding-top: 2px;">
-            <span id="presenceDot" style="width: 8px; height: 8px; border-radius: 50%; background: var(--time); margin-top: 5px; flex-shrink: 0;"></span>
+          <svg id="presenceSvg" class="presence-stage" viewBox="0 0 460 210" role="img" aria-label="Continuous autonomous animation between You and Omi">
+            <!-- Subtle center boundary -->
+            <path id="heroDivider" d="M 230 22 Q 230 105 230 188" fill="none" stroke="var(--border-strong)" stroke-width="1.2" stroke-dasharray="4 5" opacity="0.65" />
+
+            <!-- Living continuous-time wave -->
+            <path id="heroWave" d="" fill="none" stroke="var(--time-brand)" stroke-width="1.7" stroke-linecap="round" opacity="0.48" />
+
+            <!-- Traveling vector pulses -->
+            <g id="heroPulses"></g>
+
+            <!-- Left Node: You (Honey Gold) -->
+            <g id="heroYou">
+              <circle id="youHalo" cx="96" cy="105" r="38" fill="var(--energy-soft)" />
+              <circle cx="96" cy="105" r="28" fill="var(--surface)" stroke="var(--energy-brand)" stroke-width="1.8" />
+              <text x="96" y="110" text-anchor="middle" font-size="13.5" font-weight="600" fill="var(--ink)">You</text>
+            </g>
+
+            <!-- Right Node: Omi (Soft Periwinkle) + Energy Ring -->
+            <g id="heroOmi">
+              <circle id="omiHalo" cx="364" cy="105" r="44" fill="var(--space-soft)" />
+              <circle id="omiShimmer" cx="364" cy="105" r="42" fill="none" stroke="var(--time-brand)" stroke-width="1.5" stroke-dasharray="5 5" opacity="0" />
+              <circle cx="364" cy="105" r="34" fill="var(--surface)" stroke="var(--border)" stroke-width="3.2" />
+              <circle
+                id="omiEnergyArc"
+                cx="364" cy="105" r="34"
+                fill="none"
+                stroke="var(--omi-brand)"
+                stroke-width="3.2"
+                stroke-linecap="round"
+                transform="rotate(-90 364 105)"
+                stroke-dasharray="213.63"
+                stroke-dashoffset="51.27"
+              />
+              <text id="omiTitle" x="364" y="103" text-anchor="middle" font-size="13.5" font-weight="600" fill="var(--ink)">Omi</text>
+              <text id="omiPct" x="364" y="119" text-anchor="middle" font-size="10.5" font-weight="600" font-family="var(--font-mono)" fill="var(--ink-muted)">76%</text>
+            </g>
+          </svg>
+
+          <div style="display: flex; align-items: flex-start; gap: 8px; min-height: 36px;">
+            <span id="presenceDot" style="width: 8px; height: 8px; border-radius: 50%; background: var(--time-brand); margin-top: 5px; flex-shrink: 0;"></span>
             <span id="presenceStatus" style="font-size: 12.5px; line-height: 1.45; color: var(--ink-soft);">Resting in silence — energy refills steadily; send a message or wait for Omi to reach out on its own.</span>
           </div>
-          <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border);">
-            <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-              <button id="presenceSendBtn" class="btn-pill active" style="padding: 5px 13px; font-size: 12px;">Send Message</button>
-              <button id="presenceChargeBtn" class="btn-pill" style="padding: 5px 13px; font-size: 12px;">Charge to Full</button>
-            </div>
-            <span id="presenceEnergyTag" class="mono" style="font-size: 11.5px; color: var(--ink-muted);">E 76% · active</span>
+
+          <div style="display: flex; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border);">
+            <button id="presenceSendBtn" class="btn-pill active" style="padding: 5px 14px; font-size: 12px;">Send</button>
+            <button id="presenceChargeBtn" class="btn-pill" style="padding: 5px 14px; font-size: 12px;">Charge</button>
           </div>
         </div>
       </div>
@@ -1527,10 +1579,9 @@
 
           <g class="svg-node selected" data-node="channel" transform="translate(515, 28)">
             <rect class="node-box" width="200" height="98" rx="14" fill="var(--space-soft)" stroke="var(--space)" stroke-width="2" />
-            <text x="16" y="28" font-size="13.5" font-weight="600" fill="var(--ink)">OmiChatRoom Core</text>
-            <text x="16" y="48" font-size="11" fill="var(--ink-soft)">core/channel.py</text>
-            <text x="16" y="68" font-size="11" fill="var(--ink-soft)">Path 1 + Path 2 Loop</text>
-            <text x="16" y="86" font-size="10.5" font-weight="600" fill="var(--space)">Click any node to inspect ↗</text>
+            <text x="16" y="30" font-size="13.5" font-weight="600" fill="var(--ink)">OmiChatRoom Core</text>
+            <text x="16" y="52" font-size="11" fill="var(--ink-soft)">core/channel.py</text>
+            <text x="16" y="76" font-size="10.5" font-weight="500" fill="var(--space)">Incoming &amp; Silence Loops</text>
           </g>
 
           <g class="svg-node" data-node="memory" transform="translate(795, 28)">
@@ -1758,22 +1809,32 @@
     }
 
     // =========================================================================
-    // 2. HERO LIVING PRESENCE VISUAL (Minimal Autonomous Continuous Simulation)
+    // 2. HERO LIVING PRESENCE VISUAL (Crisp Vector SVG · Autonomous Continuous)
     // =========================================================================
-    const presenceCanvas = document.getElementById("presenceCanvas");
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const presenceSvg = document.getElementById("presenceSvg");
+    const heroDivider = document.getElementById("heroDivider");
+    const heroWave = document.getElementById("heroWave");
+    const heroPulses = document.getElementById("heroPulses");
+    const youHalo = document.getElementById("youHalo");
+    const omiHalo = document.getElementById("omiHalo");
+    const omiShimmer = document.getElementById("omiShimmer");
+    const omiEnergyArc = document.getElementById("omiEnergyArc");
+    const omiTitle = document.getElementById("omiTitle");
+    const omiPct = document.getElementById("omiPct");
     const presenceStatus = document.getElementById("presenceStatus");
     const presenceDot = document.getElementById("presenceDot");
-    const presenceEnergyTag = document.getElementById("presenceEnergyTag");
     const presenceSendBtn = document.getElementById("presenceSendBtn");
     const presenceChargeBtn = document.getElementById("presenceChargeBtn");
 
-    const WAKE_LEVEL = 0.20;
-    const SELF_SEND_LAMBDA = 0.24; // Memoryless Poisson rate (per second) for random Omi self-sends
-    const CONSOL_LAMBDA = 0.12;    // Memoryless Poisson rate (per second) for calm idle consolidation
+    const RING_CIRC = 2 * Math.PI * 34; // exact circumference for r=34
+    const SELF_SEND_LAMBDA = 0.24;      // memoryless Poisson rate (per second) for random Omi self-sends
+    const CONSOL_LAMBDA = 0.12;         // memoryless Poisson rate (per second) for calm idle consolidation
 
     let pulses = [];
     let energyLevel = 0.76;
-    let isInactive = false;
+    let isResting = false;
+    let restPauseSec = 0;
     let consolGlow = 0;
     let memGlow = 0;
     let chargeGlow = 0;
@@ -1782,16 +1843,16 @@
     let quietCaptionTimer = 0;
 
     function setEventCaption(colorVar, text) {
-      presenceDot.style.background = cssVar(colorVar);
+      presenceDot.style.background = `var(${colorVar})`;
       presenceStatus.textContent = text;
       quietCaptionTimer = 0;
     }
 
     function fitCanvas(canvas, cssHeight) {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
       const rect = canvas.getBoundingClientRect();
       const w = Math.max(260, Math.round(rect.width || 480));
-      const h = Math.round(cssHeight || rect.height || 240);
+      const h = Math.round(cssHeight || rect.height || 230);
       if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
         canvas.width = Math.round(w * dpr);
         canvas.height = Math.round(h * dpr);
@@ -1801,25 +1862,46 @@
       return { ctx, w, h };
     }
 
+    function createPulseElements(kind) {
+      const g = document.createElementNS(SVG_NS, "g");
+      const outer = document.createElementNS(SVG_NS, "circle");
+      const inner = document.createElementNS(SVG_NS, "circle");
+      const softVar = kind === "user" ? "--energy-soft" : (kind === "self" ? "--time-soft" : "--space-soft");
+      const coreVar = kind === "user" ? "--energy-brand" : (kind === "self" ? "--time-brand" : "--omi-brand");
+      outer.setAttribute("r", "11");
+      outer.setAttribute("fill", `var(${softVar})`);
+      inner.setAttribute("r", "4.8");
+      inner.setAttribute("fill", `var(${coreVar})`);
+      g.appendChild(outer);
+      g.appendChild(inner);
+      heroPulses.appendChild(g);
+      return { g, outer, inner };
+    }
+
+    function spawnPulse(dir, kind) {
+      pulses.push({ dir, t: 0, kind, els: createPulseElements(kind) });
+    }
+
     function sendUserMessage() {
-      pulses.push({ dir: 1, t: 0, kind: "user" });
-      if (isInactive) {
-        setEventCaption("--ink-muted", "You sent a message while Omi is inactive (0 W) — memories stay intact as energy refills.");
+      spawnPulse(1, "user");
+      if (isResting) {
+        setEventCaption("--ink-muted", "You sent a message while Omi is at 0 W — memories stay intact as energy refills.");
       } else {
-        setEventCaption("--energy", "You sent a message — crossing into Omi to update memory and gauge understanding.");
+        setEventCaption("--energy-brand", "You sent a message — crossing to Omi to update memory and gauge understanding.");
       }
     }
 
     function chargeToFull() {
-      const wasInactive = isInactive;
+      const wasResting = isResting;
       energyLevel = 1.0;
-      isInactive = false;
+      isResting = false;
+      restPauseSec = 0;
       chargeGlow = 1.0;
       setEventCaption(
-        "--time",
-        wasInactive
+        "--time-brand",
+        wasResting
           ? "Charged to 100% — Omi woke immediately with every memory intact."
-          : "Charged to 100% — Omi's energy tank is full and ready."
+          : "Charged to 100% — Omi's energy is full."
       );
     }
 
@@ -1827,64 +1909,51 @@
     presenceChargeBtn.addEventListener("click", chargeToFull);
 
     function drawPresence(nowTs) {
-      if (!presenceCanvas) return;
+      if (!presenceSvg) return;
       const dt = lastFrameTs === null ? 0.016 : Math.min(0.05, Math.max(0.001, (nowTs - lastFrameTs) / 1000));
       lastFrameTs = nowTs;
 
-      const { ctx, w, h } = fitCanvas(presenceCanvas, 254);
-      ctx.clearRect(0, 0, w, h);
-
-      const bgTint = cssVar("--surface-tint");
-      const border = cssVar("--border");
-      const ink = cssVar("--ink");
-      const muted = cssVar("--ink-muted");
-      const spaceC = cssVar("--space");
-      const spaceSoft = cssVar("--space-soft");
-      const timeC = cssVar("--time");
-      const timeSoft = cssVar("--time-soft");
-      const energyC = cssVar("--energy");
-      const energySoft = cssVar("--energy-soft");
-
-      ctx.fillStyle = bgTint;
-      ctx.fillRect(0, 0, w, h);
-
-      breathPhase += (isInactive ? 0.45 : 1.35) * dt;
+      breathPhase += (isResting ? 0.45 : 1.35) * dt;
       consolGlow = Math.max(0, consolGlow - 0.55 * dt);
       memGlow = Math.max(0, memGlow - 0.9 * dt);
       chargeGlow = Math.max(0, chargeGlow - 0.95 * dt);
       quietCaptionTimer += dt;
 
-      // 1. Continuous baseline energy auto-regeneration (r_base > basal)
-      if (isInactive) {
-        energyLevel = Math.min(1.0, energyLevel + 0.055 * dt);
-        if (energyLevel >= WAKE_LEVEL) {
-          isInactive = false;
-          chargeGlow = 0.7;
-          setEventCaption("--time", "Energy regenerated past the wake level — Omi is active again with all memories intact.");
+      // 1. Continuous baseline auto-regeneration (wakes smoothly as soon as energy rises above 0)
+      if (isResting) {
+        restPauseSec += dt;
+        if (restPauseSec > 0.7) {
+          energyLevel = Math.min(1.0, energyLevel + 0.052 * dt);
+          if (energyLevel > 0.01) {
+            isResting = false;
+            restPauseSec = 0;
+            setEventCaption("--time-brand", "Baseline energy refilled above 0% — Omi is active again with all memories intact.");
+          }
         }
       } else if (pulses.length === 0 && energyLevel < 1.0) {
-        energyLevel = Math.min(1.0, energyLevel + 0.042 * dt);
+        energyLevel = Math.min(1.0, energyLevel + 0.045 * dt);
       }
 
-      // 2. Complete random model (memoryless Poisson) for spontaneous Omi self-send & calm consolidation
-      if (!isInactive && pulses.length === 0) {
-        if (energyLevel >= 0.16 && Math.random() < SELF_SEND_LAMBDA * dt) {
+      // 2. Complete random model (memoryless Poisson) for spontaneous Omi self-send & quiet consolidation
+      if (!isResting && pulses.length === 0) {
+        if (energyLevel >= 0.20 && Math.random() < SELF_SEND_LAMBDA * dt) {
           energyLevel = Math.max(0.0, energyLevel - 0.21);
-          pulses.push({ dir: -1, t: 0, kind: "self" });
+          spawnPulse(-1, "self");
           if (energyLevel <= 0.001) {
             energyLevel = 0.0;
-            isInactive = true;
-            setEventCaption("--ink-muted", "Omi reached out on its own and hit 0% energy — entering 0 W inactive rest while regenerating.");
+            isResting = true;
+            restPauseSec = 0;
+            setEventCaption("--ink-muted", "Omi reached out on its own and hit 0% — resting at 0 W while energy refills.");
           } else {
-            setEventCaption("--time", "Omi reached out on its own — spontaneously initiating during silence and spending energy.");
+            setEventCaption("--time-brand", "Omi reached out on its own — initiating spontaneously during silence and spending energy.");
           }
         } else if (energyLevel >= 0.35 && consolGlow <= 0 && Math.random() < CONSOL_LAMBDA * dt) {
           energyLevel = Math.max(0.05, energyLevel - 0.025);
           consolGlow = 1.0;
-          setEventCaption("--time", "Quiet consolidation — Omi is folding past notes into long-term memory during calm silence.");
+          setEventCaption("--time-brand", "Quiet consolidation — Omi is folding past notes into long-term memory during calm silence.");
         } else if (quietCaptionTimer > 6.5) {
           setEventCaption(
-            "--time",
+            "--time-brand",
             energyLevel < 0.99
               ? "Resting in silence — baseline energy is regenerating smoothly toward 100%."
               : "Resting in silence at 100% energy — listening calmly or waiting to reach out."
@@ -1892,173 +1961,95 @@
         }
       }
 
-      const cy = h * 0.49;
-      const lx = w * 0.21;
-      const rx = w * 0.79;
-      const mx = w * 0.5;
+      // Update divider curve gently
+      const dx = Math.sin(breathPhase * 0.7) * 3.5;
+      heroDivider.setAttribute("d", `M 230 22 Q ${(230 + dx).toFixed(1)} 105 230 188`);
 
-      // Subtle Markov Blanket vertical curve
-      ctx.save();
-      ctx.strokeStyle = border;
-      ctx.lineWidth = 1.3;
-      ctx.setLineDash([5, 5]);
-      ctx.beginPath();
-      ctx.moveTo(mx, 28);
-      ctx.quadraticCurveTo(mx + Math.sin(breathPhase * 0.7) * 4, cy, mx, h - 22);
-      ctx.stroke();
-      ctx.restore();
-
-      ctx.fillStyle = muted;
-      ctx.font = "10.5px " + cssVar("--font-sans");
-      ctx.textAlign = "center";
-      ctx.fillText("Markov Blanket", mx, 22);
-
-      // Living Continuous-Time Wave Ribbon (flattens calmly at 0 W inactive)
-      ctx.save();
-      ctx.strokeStyle = isInactive ? muted : timeC;
-      ctx.globalAlpha = isInactive ? 0.20 : 0.42;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      const amp = isInactive ? 1.0 : 7.5;
-      for (let x = lx + 36; x <= rx - 36; x += 3) {
-        const u = (x - (lx + 36)) / Math.max(1, rx - lx - 72);
+      // Update living continuous-time wave (vector path between You=128 and Omi=326)
+      const amp = isResting ? 0.9 : 7.0;
+      let waveD = "";
+      for (let i = 0; i <= 48; i++) {
+        const u = i / 48;
+        const x = 128 + u * 198;
         const env = Math.sin(u * Math.PI);
-        const y = cy + Math.sin(u * 10 - breathPhase * 1.5) * amp * env;
-        if (x === lx + 36) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        const y = 105 + Math.sin(u * 9.5 - breathPhase * 1.5) * amp * env;
+        waveD += (i === 0 ? "M " : " L ") + x.toFixed(1) + " " + y.toFixed(1);
       }
-      ctx.stroke();
-      ctx.restore();
+      heroWave.setAttribute("d", waveD);
+      heroWave.setAttribute("stroke", isResting ? "var(--ink-muted)" : "var(--time-brand)");
+      heroWave.setAttribute("opacity", isResting ? "0.22" : "0.48");
 
-      // Update & draw traveling message pulses
+      // Update traveling vector pulses
       for (let i = pulses.length - 1; i >= 0; i--) {
         const p = pulses[i];
-        p.t += 1.05 * dt;
+        p.t += 1.08 * dt;
         if (p.t >= 1) {
+          p.els.g.remove();
           if (p.dir === 1) {
-            if (isInactive) {
-              setEventCaption("--ink-muted", "Omi is inactive at 0 W — memories stay safe while energy refills, or click Charge to Full.");
+            if (isResting) {
+              setEventCaption("--ink-muted", "Omi is at 0 W — memories stay intact as energy refills, or click Charge.");
             } else {
               memGlow = 1.0;
               energyLevel = Math.max(0.0, energyLevel - 0.06);
               if (energyLevel <= 0.001) {
                 energyLevel = 0.0;
-                isInactive = true;
-                setEventCaption("--ink-muted", "Energy reached 0% — Omi entered 0 W inactive rest with all memories preserved.");
-              } else if (Math.random() < 0.72) {
+                isResting = true;
+                restPauseSec = 0;
+                setEventCaption("--ink-muted", "Energy reached 0% — Omi paused at 0 W with all memories intact.");
+              } else if (energyLevel >= 0.18 && Math.random() < 0.72) {
                 energyLevel = Math.max(0.0, energyLevel - 0.22);
-                pulses.push({ dir: -1, t: 0, kind: "reply" });
+                spawnPulse(-1, "reply");
                 if (energyLevel <= 0.001) {
                   energyLevel = 0.0;
-                  isInactive = true;
-                  setEventCaption("--ink-muted", "Omi replied and reached 0% energy — entering 0 W inactive rest to recharge.");
+                  isResting = true;
+                  restPauseSec = 0;
+                  setEventCaption("--ink-muted", "Omi replied and reached 0% — resting at 0 W while energy refills.");
                 } else {
-                  setEventCaption("--space", "Omi replied — mutual understanding justified the energy spent.");
+                  setEventCaption("--omi-brand", "Omi replied — mutual understanding justified the energy spent.");
                 }
               } else {
-                setEventCaption("--time", "Omi chose silence — remembering your message without spending extra energy to reply.");
+                setEventCaption("--time-brand", "Omi held silence — remembering your message without spending extra energy to reply.");
               }
             }
           }
           pulses.splice(i, 1);
           continue;
         }
-        const px = p.dir === 1 ? lx + 36 + p.t * (rx - lx - 72) : rx - 36 - p.t * (rx - lx - 72);
-        const arc = p.dir === 1 ? -20 : (p.kind === "self" ? 24 : 16);
-        const py = cy + Math.sin(p.t * Math.PI) * arc;
-        const pSoft = p.dir === 1 ? energySoft : (p.kind === "self" ? timeSoft : spaceSoft);
-        const pCol = p.dir === 1 ? energyC : (p.kind === "self" ? timeC : spaceC);
-        ctx.save();
-        ctx.fillStyle = pSoft;
-        ctx.beginPath();
-        ctx.arc(px, py, 12, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = pCol;
-        ctx.beginPath();
-        ctx.arc(px, py, 5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        const px = p.dir === 1 ? 128 + p.t * 198 : 326 - p.t * 198;
+        const arc = p.dir === 1 ? -20 : (p.kind === "self" ? 22 : 16);
+        const py = 105 + Math.sin(p.t * Math.PI) * arc;
+        p.els.outer.setAttribute("cx", px.toFixed(1));
+        p.els.outer.setAttribute("cy", py.toFixed(1));
+        p.els.inner.setAttribute("cx", px.toFixed(1));
+        p.els.inner.setAttribute("cy", py.toFixed(1));
       }
 
-      // Left Node: You
-      const hHalo = 34 + Math.sin(breathPhase) * 2.2;
-      ctx.fillStyle = energySoft;
-      ctx.beginPath();
-      ctx.arc(lx, cy, hHalo, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = energyC;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.arc(lx, cy, 25, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = ink;
-      ctx.font = "600 13px " + cssVar("--font-sans");
-      ctx.fillText("You", lx, cy + 4);
-      ctx.fillStyle = muted;
-      ctx.font = "11px " + cssVar("--font-sans");
-      ctx.fillText("External Partner", lx, cy + 54);
+      // Breathing halos & shimmer
+      youHalo.setAttribute("r", (37 + Math.sin(breathPhase) * 2.2).toFixed(2));
+      const oHaloR = (isResting ? 38 : 44) + Math.sin(breathPhase + 1.2) * (isResting ? 0.5 : 2.6) + chargeGlow * 7;
+      omiHalo.setAttribute("r", oHaloR.toFixed(2));
+      omiHalo.setAttribute("fill", chargeGlow > 0.1 ? "var(--time-soft)" : (isResting ? "var(--border)" : "var(--space-soft)"));
+      omiHalo.setAttribute("opacity", isResting ? "0.45" : "1");
 
-      // Right Node: Omi with Finite Energy Ring + Regen / Consolidation Aura
-      const oHalo = (isInactive ? 31 : 38) + Math.sin(breathPhase + 1.2) * (isInactive ? 0.5 : 2.8) + chargeGlow * 8;
-      ctx.fillStyle = chargeGlow > 0.1 ? timeSoft : (isInactive ? border : spaceSoft);
-      ctx.globalAlpha = isInactive ? 0.42 : 1.0;
-      ctx.beginPath();
-      ctx.arc(rx, cy, oHalo, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 1.0;
-
-      // Subtle orbiting ring during learning or quiet consolidation
-      if (consolGlow > 0.05 || memGlow > 0.05) {
-        const g = Math.max(consolGlow, memGlow);
-        ctx.save();
-        ctx.strokeStyle = timeC;
-        ctx.globalAlpha = g * 0.72;
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([4, 4]);
-        ctx.beginPath();
-        ctx.arc(rx, cy, 37, breathPhase * 1.4, breathPhase * 1.4 + Math.PI * 1.4);
-        ctx.stroke();
-        ctx.restore();
+      const shimmer = Math.max(consolGlow, memGlow);
+      omiShimmer.setAttribute("opacity", (shimmer * 0.78).toFixed(2));
+      if (shimmer > 0.02) {
+        omiShimmer.setAttribute("transform", `rotate(${(breathPhase * 42).toFixed(1)} 364 105)`);
       }
 
-      // Battery track ring
-      ctx.strokeStyle = border;
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.arc(rx, cy, 29, 0, Math.PI * 2);
-      ctx.stroke();
+      // Crisp SVG energy arc
+      const clampedE = Math.max(0, Math.min(1, energyLevel));
+      omiEnergyArc.setAttribute("stroke-dashoffset", (RING_CIRC * (1 - clampedE)).toFixed(2));
+      omiEnergyArc.setAttribute("opacity", clampedE > 0.005 ? "1" : "0");
+      omiEnergyArc.setAttribute(
+        "stroke",
+        clampedE < 0.20 ? "var(--energy-brand)" : "var(--omi-brand)"
+      );
 
-      // Wake threshold tick at 20%
-      const wakeAng = -Math.PI / 2 + Math.PI * 2 * WAKE_LEVEL;
-      ctx.strokeStyle = muted;
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(rx + Math.cos(wakeAng) * 25, cy + Math.sin(wakeAng) * 25);
-      ctx.lineTo(rx + Math.cos(wakeAng) * 33, cy + Math.sin(wakeAng) * 33);
-      ctx.stroke();
-
-      // Energy conservation arc E(t)
-      if (energyLevel > 0.005) {
-        ctx.strokeStyle = isInactive ? timeC : (energyLevel < WAKE_LEVEL + 0.04 ? energyC : spaceC);
-        ctx.lineWidth = 3.2;
-        ctx.lineCap = "round";
-        ctx.beginPath();
-        ctx.arc(rx, cy, 29, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * energyLevel);
-        ctx.stroke();
-      }
-
-      const pct = Math.round(energyLevel * 100);
-      ctx.fillStyle = isInactive ? muted : ink;
-      ctx.font = "600 13px " + cssVar("--font-sans");
-      ctx.fillText("Omi", rx, cy + 2);
-      ctx.fillStyle = isInactive ? timeC : muted;
-      ctx.font = "600 9.5px " + cssVar("--font-mono");
-      ctx.fillText(isInactive ? (pct > 0 ? `regen ${pct}%` : "0 W rest") : `E ${pct}%`, rx, cy + 16);
-
-      ctx.fillStyle = muted;
-      ctx.font = "11px " + cssVar("--font-sans");
-      ctx.fillText(isInactive ? "Memories intact" : "Memory · E(t)", rx, cy + 54);
-
-      presenceEnergyTag.textContent = isInactive ? `E ${pct}% · 0 W inactive` : `E ${pct}% · active`;
+      const pct = Math.round(clampedE * 100);
+      omiTitle.setAttribute("fill", isResting ? "var(--ink-muted)" : "var(--ink)");
+      omiPct.setAttribute("fill", isResting ? "var(--energy)" : "var(--ink-muted)");
+      omiPct.textContent = isResting ? "0 W" : `${pct}%`;
 
       requestAnimationFrame(drawPresence);
     }

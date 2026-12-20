@@ -14,7 +14,7 @@
    - **`H15`** (Defensive mixture — removes `W8` and all post-hoc `±2.5 / ±3` clips analytically).
    - **`H22 + F5`** (Minimal 4-primitive interoception + homeostatic $\beta(E)$ alongside baseline funding $r_{\text{base}}$).
    - **`F3 + F1`** (50+ turn voice fidelity, worldview unification, and anti-manipulation limits).
-3. **Tier B — Trigger-Driven Polish (Phase 2B — ONLY when trigger fires in §3B):** `H2–H4`, `H6`, `H9–H14`, `H16–H17`, `H20–H21`, `F6`, `F7-solo`.
+3. **Tier B — Trigger-Driven Polish (Phase 2B — ONLY when trigger fires in Section 3B):** `H2–H4`, `H6`, `H9–H14`, `H16–H17`, `H20–H21`, `F6`, `F7-solo`.
 4. **Tier C — Multi-Agent & Optional Edges (Phases 3–4 — strictly after 1-on-1 exit gate):** `H18–H19`, `W2`, `F2`, `F4`, `F7-net`, Phase 4 optional edges.
 
 ---
@@ -25,14 +25,15 @@
 ### Phase 1 — 1-on-1 Live GPU Baseline (`User ↔ Omi`, `Qwen2.5-1.5B` & `3B`) — NEXT
 > Establish real-weight ground truth on 1-on-1 human–Omi dialogue before adding complexity.
 - [ ] Run [`docs/colab.ipynb`](colab.ipynb) **Cells 1–3** (or via `google-colab-cli` / Antigravity IDE Colab extension) with `Qwen/Qwen2.5-1.5B-Instruct`: verify `uv run pytest -m "not slow"`, `9/9` `omi eval --out ...`, and `omi ablate --out ...` on GPU.
-- [ ] Run **Cell 4** and execute **1-on-1 Live Checks `1–8`** (§5), logging both Glass-Box numbers and actual generated language in §6 *(Check `9` Peer Network is an optional Phase 3 preview)*.
+- [ ] Run **Cell 4** and execute **1-on-1 Live Checks `1–8`** (Section 5), logging both Glass-Box numbers and actual generated language in Section 6 *(Check `9` Peer Network is an optional Phase 3 preview)*.
 - [ ] Hotswap `MODEL = "Qwen/Qwen2.5-3B-Instruct"` in **Cell 2** → re-run **Cell 4** → click **Re-adapt** → confirm zero-crash hotswap, recall survival, and size-invariant `c_burn`.
 - [ ] *(Optional)* Run **Cell 5** (`python3 eval/e2e_qa.py --url http://127.0.0.1:8011 --expect-model "$MODEL"`).
 
 ### Phase 2 — 1-on-1 Foundation Hardening (`User ↔ Omi` Stability, Fidelity & Sovereignty)
-> Make single-user Omi self-adapting (readapting only shortcuts whose trigger fires in §3B), state-aware, energy-fair, and superior to stateless/engagement baselines before scaling to peers.
-- [ ] **2A. Tier A Core Ablations:** Run `H8` (Speech PG), 3-Regime memory + basis-learned retrieval/eviction/replay (`H1 + H5 + H23` vs. `H7`), `H15` (Defensive Mixture), `H22 + F5` (4-primitive interoception + homeostatic $\beta(E)$), and `F1 + F3` (50+ turn voice/agency stress test).
+> Make single-user Omi self-adapting (readapting only shortcuts whose trigger fires in Section 3B), state-aware, energy-fair, and superior to stateless/engagement baselines before scaling to peers.
+- [ ] **2A. Tier A Core Ablations:** Run `H8` (Speech PG), 3-Regime memory + basis-learned retrieval/eviction/replay (`H1 + H5 + H23` vs. `H7`), `H15` (Defensive Mixture), `H22 + F5` (4-primitive interoception + homeostatic $\beta(E)$ + evaluate dropping `energy_wake_threshold` to `0` with strict per-turn affordability), and `F1 + F3` (50+ turn voice/agency stress test).
 - [ ] **2B. Tier B Trigger-Driven Unification (`H2–H4`, `H6`, `H9–H14`, `H16–H17`, `H20–H21`, `W1`, `W4–W5`, `F6`, `F7-solo`):** Readapt only shortcuts whose trigger fires; unify duplicated turn storage (`messages`/`context`/`memory`) and share one `h_ctx` trunk across `spacetime` & `mind` (Marked TPP).
+- [ ] **2C. Engineering & Pre-Deployment Hardening (after 2A settles active modules):** Split large modules (`core/channel.py`, `substrates/hf_open.py`), log unexpected background heartbeat exceptions to `TraceLogger`, and before any non-localhost deployment replace pickle `torch.load` checkpoints with `safetensors` + JSON, restrict restore paths, add auth, and serve via `gunicorn`/`waitress`.
 - [ ] **Exit Gate:** Beats stateless LLM and engagement-bot baselines on human-rated quality per Joule (`F7-solo`), with zero coercive/parrot collapse and zero hardcoded wall-clock stopwatches.
 
 ### Phase 3 — Multi-Agent Generalization (`Omi ↔ Peer Omi` → `1-on-Many Groups`)
