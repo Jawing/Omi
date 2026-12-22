@@ -630,3 +630,90 @@ def test_operational_status_and_uncapped_realized_mi_compatibility() -> None:
     portal.pair_mi[pk] = 4.0  # mi_score = sigmoid(6.0) ~= 0.9975
     compat = portal.compute_compatibility("local", "peer-1")
     assert compat > 0.98, f"Expected realized MI to dominate without 0.85 cap, got {compat}"
+
+
+def test_ctx_proj_model_id_hotswap_and_lazy_restore() -> None:
+    """Verify B10: same-d_model model swaps reset ctx_proj & h_ctx, while lazy unloaded same-model restores preserve them."""
+    import torch
+
+    from substrates.hf_open import HFOpenSubstrate
+    from substrates.micro import MicroStatisticalSubstrate
+    from substrates.router import SubstrateRouter
+
+    # 1. Live same-d_model hotswap (both d=64, different model_id) must reset ctx_proj & peer_last_h_ctx
+    router = SubstrateRouter(SubstrateConfig(active_substrate="micro"))
+    sub_b = MicroStatisticalSubstrate(name="micro_b")
+    sub_b.model_id = "micro-model-b"
+    router.register(sub_b)
+
+    room = OmiChatRoom(
+        physics=ChatPhysicsConfig(log_dir=None),
+        substrate_cfg=SubstrateConfig(active_substrate="micro"),
+        rl_cfg=RLConfig(seed=42),
+        router=router,
+    )
+    m_lin = room.mind.ctx_proj[1]
+    s_lin = room.spacetime.ctx_proj[1]
+    assert isinstance(m_lin, torch.nn.Linear) and isinstance(s_lin, torch.nn.Linear)
+    with torch.no_grad():
+        m_lin.weight.fill_(0.1234)
+        s_lin.weight.fill_(0.4321)
+    room.cached_h_ctx = np.ones(64, dtype=np.float32)
+    room.peer_last_h_ctx[room.owner_name] = np.ones(64, dtype=np.float32)
+
+    exported_a = room.export_state()
+    room.set_substrate("micro_b")
+    m_lin2 = room.mind.ctx_proj[1]
+    s_lin2 = room.spacetime.ctx_proj[1]
+    assert isinstance(m_lin2, torch.nn.Linear) and isinstance(s_lin2, torch.nn.Linear)
+    assert not torch.allclose(m_lin2.weight, torch.full_like(m_lin2.weight, 0.1234))
+    assert not torch.allclose(s_lin2.weight, torch.full_like(s_lin2.weight, 0.4321))
+    assert np.allclose(room.cached_h_ctx, 0.0) and np.allclose(room.peer_last_h_ctx[room.owner_name], 0.0)
+
+    # Loading Model A's checkpoint into same-width Model B must also reset ctx_proj & zero cached_h_ctx
+    room.load_state(exported_a)
+    m_lin3 = room.mind.ctx_proj[1]
+    s_lin3 = room.spacetime.ctx_proj[1]
+    assert isinstance(m_lin3, torch.nn.Linear) and isinstance(s_lin3, torch.nn.Linear)
+    assert not torch.allclose(m_lin3.weight, torch.full_like(m_lin3.weight, 0.1234))
+    assert not torch.allclose(s_lin3.weight, torch.full_like(s_lin3.weight, 0.4321))
+    assert np.allclose(room.cached_h_ctx, 0.0)
+
+    # 2. Same-model restore into a lazy (unloaded) HFOpenSubstrate must preserve 1536-d ctx_proj & cached_h_ctx
+    qwen_mid = "Qwen/Qwen2.5-1.5B-Instruct"
+    router_lazy = SubstrateRouter(SubstrateConfig(active_substrate="hf_instruct", hf_instruct_model=qwen_mid))
+    lazy_sub = router_lazy.get("hf_instruct")
+    assert isinstance(lazy_sub, HFOpenSubstrate) and not lazy_sub._loaded and lazy_sub.hidden_size == 576
+
+    room_src = OmiChatRoom(
+        physics=ChatPhysicsConfig(log_dir=None),
+        substrate_cfg=SubstrateConfig(active_substrate="hf_instruct", hf_instruct_model=qwen_mid),
+        rl_cfg=RLConfig(seed=42),
+        router=router_lazy,
+    )
+    room_src._sync_ctx_dim(1536, model_id=qwen_mid)
+    src_m = room_src.mind.ctx_proj[1]
+    src_s = room_src.spacetime.ctx_proj[1]
+    assert isinstance(src_m, torch.nn.Linear) and isinstance(src_s, torch.nn.Linear)
+    with torch.no_grad():
+        src_m.weight.fill_(0.2222)
+        src_s.weight.fill_(0.3333)
+    saved_vec = np.linspace(0.01, 0.5, 1536, dtype=np.float32)
+    room_src.cached_h_ctx = saved_vec.copy()
+    ckpt_qwen = room_src.export_state()
+
+    room_dst = OmiChatRoom(
+        physics=ChatPhysicsConfig(log_dir=None),
+        substrate_cfg=SubstrateConfig(active_substrate="hf_instruct", hf_instruct_model=qwen_mid),
+        rl_cfg=RLConfig(seed=42),
+        router=router_lazy,
+    )
+    room_dst.load_state(ckpt_qwen)
+    dst_m = room_dst.mind.ctx_proj[1]
+    dst_s = room_dst.spacetime.ctx_proj[1]
+    assert isinstance(dst_m, torch.nn.Linear) and isinstance(dst_s, torch.nn.Linear)
+    assert room_dst.mind.ctx_dim == 1536 and room_dst.spacetime.ctx_dim == 1536
+    assert torch.allclose(dst_m.weight, torch.full((room_dst.mind.hidden_dim, 1536), 0.2222))
+    assert torch.allclose(dst_s.weight, torch.full((room_dst.spacetime.hidden_dim, 1536), 0.3333))
+    assert room_dst.cached_h_ctx.shape == (1536,) and np.allclose(room_dst.cached_h_ctx, saved_vec)
+

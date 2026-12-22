@@ -253,8 +253,8 @@ class ContinuousTimeModel(nn.Module):
             lr=self.lr,
         )
 
-    def resize_ctx_dim(self, new_ctx_dim: int) -> None:
-        if int(new_ctx_dim) == self.ctx_dim:
+    def resize_ctx_dim(self, new_ctx_dim: int, *, force: bool = False) -> None:
+        if int(new_ctx_dim) == self.ctx_dim and not force:
             return
         self.ctx_dim = int(new_ctx_dim)
         self.ctx_proj = nn.Sequential(

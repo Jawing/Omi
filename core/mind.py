@@ -171,9 +171,9 @@ class OmiChatMind(nn.Module):
             eps=1e-3,
         )
 
-    def resize_ctx_dim(self, new_ctx_dim: int) -> None:
-        """Re-initialize only ctx_proj when switching world-model hidden sizes; preserve trunk, heads, and J_bar."""
-        if int(new_ctx_dim) == self.ctx_dim:
+    def resize_ctx_dim(self, new_ctx_dim: int, *, force: bool = False) -> None:
+        """Re-initialize only ctx_proj when switching world models or hidden sizes; preserve trunk, heads, and J_bar."""
+        if int(new_ctx_dim) == self.ctx_dim and not force:
             return
         self.ctx_dim = int(new_ctx_dim)
         self.ctx_proj = nn.Sequential(

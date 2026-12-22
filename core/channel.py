@@ -148,6 +148,8 @@ class OmiChatRoom:
 
         self.memory = InformationBank(max_records=int(self.physics.memory_max_records))
         self._adapters_by_model: dict[str, dict[str, Any]] = {}
+        active_sub = self.router.get()
+        self._ctx_model_id: str = str(getattr(active_sub, "model_id", active_sub.name) or active_sub.name)
         self.cached_h_ctx = np.zeros(ctx_dim, dtype=np.float32)
 
         self._start_mono = time.monotonic()
@@ -234,18 +236,23 @@ class OmiChatRoom:
             "cost_breakdown": dict(self.cost_breakdown_last),
         }
 
-    def _sync_ctx_dim(self, new_dim: int) -> None:
+    def _sync_ctx_dim(self, new_dim: int, *, model_id: str | None = None, force: bool = False) -> None:
         d = int(new_dim)
-        if d != self.mind.ctx_dim:
-            self.mind.resize_ctx_dim(d)
+        mid = str(model_id) if model_id is not None else self._ctx_model_id
+        model_changed = bool(mid and self._ctx_model_id and mid != self._ctx_model_id)
+        reset = bool(force or model_changed)
+        if mid:
+            self._ctx_model_id = mid
+        if reset or d != self.mind.ctx_dim:
+            self.mind.resize_ctx_dim(d, force=reset)
             self._n_params_mind = sum(p.numel() for p in self.mind.parameters())
-        if d != self.spacetime.ctx_dim:
-            self.spacetime.resize_ctx_dim(d)
+        if reset or d != self.spacetime.ctx_dim:
+            self.spacetime.resize_ctx_dim(d, force=reset)
             self._n_params_st = sum(p.numel() for p in self.spacetime.parameters())
-        if self.cached_h_ctx.shape[0] != d:
+        if reset or self.cached_h_ctx.shape[0] != d:
             self.cached_h_ctx = np.zeros(d, dtype=np.float32)
         for pid, vec in list(self.peer_last_h_ctx.items()):
-            if vec.shape[0] != d:
+            if reset or vec.shape[0] != d:
                 self.peer_last_h_ctx[pid] = np.zeros(d, dtype=np.float32)
 
     @property
@@ -492,7 +499,7 @@ class OmiChatRoom:
             ema_dt_sec=idle_dt,
             sender=rec.sender,
         )
-        self._sync_ctx_dim(sub.hidden_size)
+        self._sync_ctx_dim(sub.hidden_size, model_id=str(getattr(sub, "model_id", sub.name) or sub.name))
         owner = self.owner_name
         self.cached_h_ctx = sub.encode_context(
             self.context[-self.physics.max_context_turns :],
@@ -536,7 +543,7 @@ class OmiChatRoom:
                 node_id=self.node_id,
                 retrieved_memories=retrieved_memories,
             )
-            self._sync_ctx_dim(sub_gen.hidden_size)
+            self._sync_ctx_dim(sub_gen.hidden_size, model_id=str(getattr(sub_gen, "model_id", sub_gen.name) or sub_gen.name))
             self.cached_h_ctx = h_ctx.copy()
             self.router.record_cost(gen_cost)
             return omi_text, h_ctx, {**gen_meta, "substrate": sub_gen.name, "tier": sub_gen.tier}, gen_cost
@@ -766,7 +773,7 @@ class OmiChatRoom:
                 retrieved_memories=score_mems,
                 sender=clean_sender,
             )
-            self._sync_ctx_dim(sub_eval.hidden_size)
+            self._sync_ctx_dim(sub_eval.hidden_size, model_id=str(getattr(sub_eval, "model_id", sub_eval.name) or sub_eval.name))
             self.router.record_cost(ts.cost)
 
             prev_h_ctx = self.peer_last_h_ctx.get(
@@ -1351,7 +1358,9 @@ class OmiChatRoom:
             if not self.is_active:
                 return self.snapshot()
             sub = self.router.get()
-            self._sync_ctx_dim(sub.hidden_size)
+            target_mid = str(getattr(sub, "model_id", sub.name) or sub.name)
+            if bool(getattr(sub, "_loaded", True)) or target_mid != self._ctx_model_id:
+                self._sync_ctx_dim(sub.hidden_size, model_id=target_mid)
             n_run = min(max(0, int(steps)), len(self.memory))
             now_t = self.now()
             total_upd = 0.0
@@ -1366,12 +1375,15 @@ class OmiChatRoom:
                     self.cum_j -= float(self.physics.metabolic_beta) * burned
             if n_run == 0 and self.context:
                 owner = self.owner_name
-                self.cached_h_ctx = sub.encode_context(
+                h_enc = sub.encode_context(
                     self.context[-self.physics.max_context_turns :],
                     dt_peer_sec=max(0.5, now_t - self.peer_last_t.get(owner, 0.0)),
                     dt_omi_sec=max(0.5, now_t - self.last_omi_speak_t),
                     node_id=self.node_id,
                 )
+                self._sync_ctx_dim(sub.hidden_size, model_id=target_mid)
+                self.cached_h_ctx = h_enc
+                self.peer_last_h_ctx[owner] = h_enc.copy()
             self._stash_active_adapter()
             self.last_metrics["energy"] = round(self.energy, 4)
             self.logger.log("readapt", {"node_id": self.node_id, "model_id": sub.model_id, "steps": n_run})
@@ -1380,25 +1392,33 @@ class OmiChatRoom:
     def set_substrate(self, name: str, *, readapt_steps: int = 0) -> dict[str, Any]:
         """Hotswap world model cleanly: stash outgoing adapter, restore target adapter if stored, and optionally re-adapt."""
         with self._lock:
-            if self.router.active_name != name:
+            switched = self.router.active_name != name
+            if switched:
                 self._stash_active_adapter()
                 self.router.set_active(name)
             sub = self.router.get()
-            self._sync_ctx_dim(sub.hidden_size)
-
             target_mid = str(getattr(sub, "model_id", sub.name) or sub.name)
-            saved = self._adapters_by_model.get(target_mid)
-            if saved:
-                sub.load_adapter(self.node_id, saved)
+            if switched or bool(getattr(sub, "_loaded", True)) or target_mid != self._ctx_model_id:
+                self._sync_ctx_dim(sub.hidden_size, model_id=target_mid)
+
+            if switched:
+                saved = self._adapters_by_model.get(target_mid)
+                if saved:
+                    sub.load_adapter(self.node_id, saved)
+                else:
+                    sub.reset_adapter(self.node_id)
             if self.context and self.is_active:
                 now_t = self.now()
                 owner = self.owner_name
-                self.cached_h_ctx = sub.encode_context(
+                h_enc = sub.encode_context(
                     self.context[-self.physics.max_context_turns :],
                     dt_peer_sec=max(0.5, now_t - self.peer_last_t.get(owner, 0.0)),
                     dt_omi_sec=max(0.5, now_t - self.last_omi_speak_t),
                     node_id=self.node_id,
                 )
+                self._sync_ctx_dim(sub.hidden_size, model_id=target_mid)
+                self.cached_h_ctx = h_enc
+                self.peer_last_h_ctx[owner] = h_enc.copy()
             if readapt_steps > 0 and len(self.memory) > 0:
                 self.readapt_to_substrate(steps=readapt_steps)
             self.logger.log("substrate_switch", {"active": self.router.active_name, "model_id": target_mid})
@@ -1512,21 +1532,31 @@ class OmiChatRoom:
                 loaded_ok = sub.load_adapter(self.node_id, candidate_ad)
                 if not loaded_ok:
                     sub.reset_adapter(self.node_id)
+            else:
+                sub.reset_adapter(self.node_id)
 
-            # 2. Restore policy & timing heads safely, then sync ctx_dim to the active substrate
+            # 2. Restore policy & timing heads safely, keyed by model_id (preserving lazy unloaded checkpoints)
             if st.get("mind_state"):
                 self.mind.load_state(st["mind_state"])
             if st.get("spacetime_state"):
                 self.spacetime.load_state(st["spacetime_state"])
-            if st.get("cached_h_ctx") is not None:
+            saved_mid = str(st.get("active_model_id") or "")
+            sub_loaded = bool(getattr(sub, "_loaded", True))
+            same_model = (not saved_mid) or (saved_mid == active_mid)
+            if same_model and st.get("cached_h_ctx") is not None:
                 arr = np.asarray(st["cached_h_ctx"], dtype=np.float32)
-                if arr.shape[0] == sub.hidden_size:
-                    self._sync_ctx_dim(arr.shape[0])
+                if (not sub_loaded) or (arr.shape[0] == sub.hidden_size):
+                    self._ctx_model_id = active_mid
+                    self._sync_ctx_dim(arr.shape[0], model_id=active_mid)
                     self.cached_h_ctx = arr.copy()
                 else:
-                    self._sync_ctx_dim(sub.hidden_size)
+                    self._sync_ctx_dim(sub.hidden_size, model_id=active_mid, force=True)
+            elif same_model:
+                target_dim = self.mind.ctx_dim if not sub_loaded else sub.hidden_size
+                self._ctx_model_id = active_mid
+                self._sync_ctx_dim(target_dim, model_id=active_mid)
             else:
-                self._sync_ctx_dim(sub.hidden_size)
+                self._sync_ctx_dim(sub.hidden_size, model_id=active_mid, force=True)
 
             # 3. Restore model-agnostic Layer 1: clocks, energy, messages, context, and InformationBank
             self._start_mono = time.monotonic()
