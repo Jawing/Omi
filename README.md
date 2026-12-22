@@ -31,7 +31,7 @@ $$\frac{dE}{dt} \;=\; r_{\text{supply}}(t) - c(t), \qquad r_{\text{supply}}(t) =
 2. **Model-Agnostic Information Bank (`core/memory.py`)**  
    Persistent, lossless episodic store ($\mathcal{D}_i$) of lived user turns and user-approved peer exchanges with speaker provenance tags, retrieval into $Q_{\text{omi}}$, and unbiased consolidation replay. Portable across any base-model upgrade (`135M → 1.5B → 3B → 8B`).
 
-3. **Continuous-Time Timing & Semi-Markov 2-Mode Policy (`core/spacetime.py`, `core/mind.py`, `core/channel.py`)**  
+3. **Continuous-Time Timing, Policy & Energy Conservation (`core/spacetime.py`, `core/mind.py`, `core/energy.py`, `core/channel.py`)**  
    - Per-peer 3-component Log-Normal mixture over $h_{\text{ctx}}$ with analytical Mill's-ratio survival $S_Q(t)$ and exact tick-invariant prequential telescoping.
    - Two symmetric outward modes (`hold_silence`, `express_outward`, neutral `50/50` birth on incoming turns; peer-adaptive Poisson hazard $\hat{\lambda}_j$ on silence) trained with tick-invariant Semi-Markov differential TD ($\delta_k = r_k - \bar{J}\Delta t_k + e^{-\rho\Delta t_k}V(s_{k+1}) - V(s_k)$).
    - Quiet idle consolidation runs inside `hold_silence` when spare energy exceeds net-drain wait reserve and unprocessed episodes exist in $\mathcal{D}_i$ (burning pure `update` cost, zero fake external MI).

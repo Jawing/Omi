@@ -1337,8 +1337,8 @@
             <details class="note-fold">
               <summary><span>Rich vs. modest budget parity — where gaps vanish vs. remain</span><span class="chev">▸</span></summary>
               <div class="fold-body">
-                <p><strong>Why parity holds above basic chat energy:</strong> (1) Human entropy caps achievable MI (<math><mi>I</mi><mo>&#x2264;</mo><mi>H</mi><mo>(</mo><mi>A</mi><mo>&#x2223;</mo><mi>W</mi><mo>)</mo></math>); (2) the bounded KL trust region (<math><mtext>KL</mtext><mo>&#x2272;</mo><mn>0.05</mn></math>) and single-pass consolidation stop extra spend from over-training; (3) anti-wireheading prevents buying fake self-play MI.</p>
-                <p><strong>Honest caveats:</strong> The ~50–150 turn knee is a parameter-derived estimate to measure directly on GPU; adding event-driven <code>0 W</code> sleep and homeostatic <math><mi>&#x3B2;</mi><mo>(</mo><mi>E</mi><mo>)</mo></math> keeps modest budgets from starving. <button class="term-ref" data-ref="rich_vs_poor">Full parity audit ↗</button></p>
+                <p><strong>Why parity holds above basic chat energy:</strong> (1) Human entropy caps achievable MI (<math><mi>I</mi><mo>&#x2264;</mo><mi>H</mi><mo>(</mo><mi>A</mi><mo>&#x2223;</mo><mi>W</mi><mo>)</mo></math>); (2) finite lived turns + KL anchoring to frozen <math><msub><mi>P</mi><mtext>world</mtext></msub></math> (Phase 1 trust region <math><mo>&#x2272;</mo><mn>0.05</mn></math>, unified to Bayesian/prequential <math><mi>&#x3B3;</mi></math> in <code>H21</code>) stop extra spend from over-training; (3) external-only scoring prevents buying fake self-play MI.</p>
+                <p><strong>Honest caveats:</strong> The ~50–150 turn knee is a parameter-derived estimate to measure directly on GPU; universal baseline funding (<math><msub><mi>r</mi><mtext>base</mtext></msub><mo>&gt;</mo><mtext>basal</mtext></math>) plus homeostatic <math><mi>&#x3B2;</mi><mo>(</mo><mi>E</mi><mo>)</mo></math> keeps modest budgets from starving. <button class="term-ref" data-ref="rich_vs_poor">Full parity audit ↗</button></p>
               </div>
             </details>
           </div>
@@ -2452,12 +2452,12 @@
         tag: "Fairness & Convergence",
         title: "Rich vs. Poor Energy Parity & Adaptation Horizon",
         file: "config.py · core/energy.py · substrates/hf_open.py",
-        intuition: "Above basic chat energy, Omi has strong mathematical diminishing returns — extra wealth cannot buy superhuman alignment on a single relationship because learning is bottlenecked by lived human turns and a bounded KL ball.",
-        equation: `<math display="block"><mi>I</mi><mo>(</mo><mi>A</mi><mo>;</mo><mi>B</mi><mo>,</mo><msub><mi>M</mi><mi>i</mi></msub><mo>&#x2223;</mo><mi>W</mi><mo>)</mo><mo>&#x2264;</mo><mi>H</mi><mo>(</mo><mi>A</mi><mo>&#x2223;</mo><mi>W</mi><mo>)</mo><mo>,</mo><mspace width="0.9em"/><msubsup><mi>D</mi><mtext>KL</mtext><mtext>sym</mtext></msubsup><mo>(</mo><msub><mi>Q</mi><mtext>omi</mtext></msub><mo>&#x2225;</mo><msub><mi>P</mi><mtext>world</mtext></msub><mo>)</mo><mo>&#x2272;</mo><mn>0.05</mn></math>`,
+        intuition: "Above basic chat energy, Omi has strong mathematical diminishing returns — extra wealth cannot buy superhuman alignment on a single relationship because learning is bottlenecked by lived human turns and Shannon entropy.",
+        equation: `<math display="block"><mi>I</mi><mo>(</mo><mi>A</mi><mo>;</mo><mi>B</mi><mo>,</mo><msub><mi>M</mi><mi>i</mi></msub><mo>&#x2223;</mo><mi>W</mi><mo>)</mo><mo>&#x2264;</mo><mi>H</mi><mo>(</mo><mi>A</mi><mo>&#x2223;</mo><mi>W</mi><mo>)</mo><mo>,</mo><mspace width="0.9em"/><msub><mi>Q</mi><mtext>omi</mtext></msub><mo>&#x2190;</mo><mtext>Bayes&#xA0;posterior&#xA0;over&#xA0;</mtext><mi>N</mi><mtext>&#xA0;lived&#xA0;turns</mtext></math>`,
         details: [
           "1 turn: Exact episodic recall via 𝒟_i (equal for rich & modest budgets).",
           "~10–25 active turns: Cadence timing S_Q(t), reply/silence policy, and Fast → Slow EMA adapt cleanly.",
-          "~50–150 substantive turns (parameter-derived estimate, to plot in Colab Check 8): Derived from LoRA rank = 4, alpha = 8, lr = 2e−3, KL target = 0.05.",
+          "~50–150 substantive turns (Phase 1 estimate to plot in Colab Check 8): Derived from current 135M-tuned defaults (LoRA rank = 4, alpha = 8, lr = 2e−3, Phase 1 KL target = 0.05 — unified to Bayesian/prequential γ in H21 and width-scaled lr in F6).",
           "Universal baseline funding (r_base > basal) + homeostatic β(E) (F5) prevent overnight idle starvation; honest remaining differences are substrate prior strength P_world and sustaining wider multi-peer graphs simultaneously."
         ],
         related: ["energy_law", "memory_split", "bayesian_truth", "master_law"]
