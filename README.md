@@ -71,5 +71,5 @@ uv run python eval/e2e_qa.py --spawn-micro
 ### Docs & Remote GPU
 
 - **Interactive Architecture:** [`docs/architecture.html`](docs/architecture.html) — visual walkthrough of the objective, continuous-time lifecycle, and system map (open in any browser).
-- **Research & Playbook:** [`docs/research.md`](docs/research.md) — prioritized roadmap, axioms (`F1–F7`), ablations (`H1–H23`), and live GPU protocol.
+- **Research & Playbook:** [`docs/research.md`](docs/research.md) — prioritized roadmap, axioms (`F1–F7`), ablations (`H1–H24`), and live GPU protocol.
 - **Google Colab GPU:** [`docs/colab.ipynb`](docs/colab.ipynb) ([Open in Colab](https://colab.research.google.com/github/Jawing/Omi/blob/main/docs/colab.ipynb)) — run `1.5B–7B` open weights on Colab GPUs via browser, `google-colab-cli`, or Antigravity IDE.

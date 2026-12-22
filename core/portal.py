@@ -12,7 +12,7 @@ from typing import Any
 
 import numpy as np
 
-from config import ChatPhysicsConfig, RLConfig, SubstrateConfig
+from config import DEFAULT_STATE_PATH, ChatPhysicsConfig, RLConfig, SubstrateConfig
 from core.channel import OmiChatRoom, format_duration
 from core.checkpoint import create_portal_backup, load_portal_checkpoint, save_portal_checkpoint
 from substrates.router import SubstrateRouter
@@ -45,6 +45,28 @@ class PortalExchange:
 
 class OmiPortal:
     """Peer network of independent agents with user-controlled connections, compatibility scoring, and persistence."""
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        substrate: str = "hf_instruct",
+        hf_model: str | None = None,
+        device: str = "auto",
+        log_dir: str | None = "runs/omi_chat",
+        state_path: str | None = None,
+        enable_heartbeat: bool = False,
+    ) -> OmiPortal:
+        """Build a configured OmiPortal from CLI/server startup arguments."""
+        sub_cfg = SubstrateConfig(active_substrate=substrate, device=device)
+        sub_cfg.apply_model_override(hf_model)
+        return cls(
+            physics=ChatPhysicsConfig(log_dir=log_dir, state_path=state_path),
+            substrate_cfg=sub_cfg,
+            rl_cfg=RLConfig(),
+            enable_heartbeat=enable_heartbeat,
+            state_path=state_path,
+        )
 
     def __init__(
         self,
@@ -135,7 +157,7 @@ class OmiPortal:
         self._maybe_autosave()
 
     def save_state(self, path: str | None = None) -> dict[str, Any]:
-        target = path or self.state_path or "runs/omi_state/portal.pt"
+        target = path or self.state_path or DEFAULT_STATE_PATH
         info = save_portal_checkpoint(self, target)
         self.last_saved_info = info
         return info
@@ -145,7 +167,7 @@ class OmiPortal:
         return info
 
     def load_state(self, path: str | None = None) -> dict[str, Any]:
-        target = path or self.state_path or "runs/omi_state/portal.pt"
+        target = path or self.state_path or DEFAULT_STATE_PATH
         return load_portal_checkpoint(self, target)
 
     def register_node(
@@ -247,8 +269,10 @@ class OmiPortal:
 
     def _heartbeat_loop(self) -> None:
         while not self._stop_evt.wait(timeout=max(0.5, float(self.primary.physics.heartbeat_sec))):
-            with suppress(Exception):
+            try:
                 self.tick_network()
+            except Exception as exc:
+                self.primary.logger.log("portal_heartbeat_error", {"error": f"{type(exc).__name__}: {exc}"})
 
     def _record_exchange(
         self, from_omi: str, to_omi: str, text: str, t_rel: float, i_rel: float, mode: str

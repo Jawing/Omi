@@ -10,6 +10,7 @@ Runs in two modes:
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import os
 import socket
@@ -40,7 +41,12 @@ def _wait_health(base_url: str, timeout_sec: float = 45.0) -> dict[str, Any]:
 
 
 def run_e2e(base_url: str, *, expect_model_substr: str | None = None, turn_timeout_ms: int = 60000) -> dict[str, Any]:
-    from playwright.sync_api import sync_playwright
+    try:
+        sync_playwright = importlib.import_module("playwright.sync_api").sync_playwright
+    except ImportError as exc:
+        raise RuntimeError(
+            "Playwright is an optional dependency; install with `uv sync --extra e2e && uv run playwright install chromium`."
+        ) from exc
 
     health = _wait_health(base_url)
     with sync_playwright() as p:

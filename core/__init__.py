@@ -2,6 +2,7 @@
 
 from core.channel import ChatMessage, OmiChatRoom
 from core.checkpoint import load_portal_checkpoint, save_portal_checkpoint
+from core.energy import EnergyReservoir
 from core.memory import InformationBank, MemoryRecord
 from core.mind import (
     MODE_EXPRESS,
@@ -29,6 +30,7 @@ __all__ = [
     "NUM_MODES",
     "ChatMessage",
     "ContinuousTimeModel",
+    "EnergyReservoir",
     "InformationBank",
     "MemoryRecord",
     "MindAction",

@@ -973,8 +973,8 @@
       const pct = Math.max(0, Math.min(100, Number(n.energy_pct || 0)));
       const isAct = n.active !== false;
       const col = !isAct ? "#9BA3C2" : (pct > 30 ? "#6EA89A" : (pct > 12 ? "#D6A44A" : "#D67A8C"));
-      const stLabel = n.status === "auto_paused" ? "inactive" : n.status;
-      const stClass = n.status === "auto_paused" ? "inactive" : n.status;
+      const stLabel = n.status;
+      const stClass = n.status;
       const matchPct = Math.round(Number(n.compatibility || 0) * 100);
 
       let btnHtml = "";

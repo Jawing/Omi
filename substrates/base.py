@@ -18,7 +18,6 @@ class MetabolicCost:
     tokens_in: int = 0
     tokens_out: int = 0
     flops_m: float = 0.0
-    cost_usd: float = 0.0
     c_scalar: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:

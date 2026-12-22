@@ -9,7 +9,6 @@ from typing import Any
 
 from flask import Flask, jsonify, request, send_file, send_from_directory
 
-from config import ChatPhysicsConfig, RLConfig, SubstrateConfig
 from core.portal import OmiPortal
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -45,14 +44,13 @@ def create_app(
     enable_heartbeat: bool = False,
 ) -> Flask:
     app = Flask(__name__, static_folder=STATIC_DIR)
-    sub_cfg = SubstrateConfig(active_substrate=default_substrate, device=device)
-    sub_cfg.apply_model_override(hf_model)
-    active_portal = portal or OmiPortal(
-        physics=ChatPhysicsConfig(log_dir=log_dir, state_path=state_path),
-        substrate_cfg=sub_cfg,
-        rl_cfg=RLConfig(),
-        enable_heartbeat=enable_heartbeat,
+    active_portal = portal or OmiPortal.create(
+        substrate=default_substrate,
+        hf_model=hf_model,
+        device=device,
+        log_dir=log_dir,
         state_path=state_path,
+        enable_heartbeat=enable_heartbeat,
     )
     app.config["OMI_PORTAL"] = active_portal
     app.config["OMI_ROOM"] = active_portal.primary

@@ -560,7 +560,6 @@ class HFOpenSubstrate(WorldNormSubstrate):
             tokens_in=int(tok_in),
             tokens_out=int(tok_out),
             flops_m=flops_m,
-            cost_usd=0.0,
             c_scalar=float(max(1e-4, c_scalar)),
         )
 

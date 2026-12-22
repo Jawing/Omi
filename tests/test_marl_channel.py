@@ -161,3 +161,30 @@ def test_all_nine_basis_experiments_pass() -> None:
     res = run_all_experiments(substrate="micro", seed=42)
     assert res["passed_count"] == 9, [r for r in res["results"] if not r["passed"]]
     assert res["all_passed"] is True
+
+
+def test_portal_factory_clean_schema_and_error_logging() -> None:
+    portal = OmiPortal.create(substrate="micro", log_dir=None, state_path=None, enable_heartbeat=False)
+    snap = portal.send_user_message("Checking factory and schema cleanliness.", force_mode=MODE_EXPRESS)
+    assert "substrate_active" in snap and "substrate_resolved" not in snap
+    assert "cost_usd" not in snap["last_cost"]
+
+    # Generation error falls back safely AND logs generate_fallback to TraceLogger
+    room = portal.primary
+    orig_gen = room.router.get().generate
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("simulated_cuda_oom")
+
+    room.router.get().generate = _boom  # type: ignore[method-assign]
+    try:
+        try:
+            room._express_outward(dt_peer_sec=10.0, dt_omi_sec=10.0)
+        except RuntimeError:
+            pass
+    finally:
+        room.router.get().generate = orig_gen  # type: ignore[method-assign]
+
+    events = [e["event"] for e in room.logger.tail(10)]
+    assert "generate_fallback" in events
+

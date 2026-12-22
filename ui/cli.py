@@ -5,7 +5,6 @@ from __future__ import annotations
 import threading
 import time
 
-from config import ChatPhysicsConfig, RLConfig, SubstrateConfig
 from core.portal import OmiPortal
 
 
@@ -16,12 +15,10 @@ def run_cli_chat(
     device: str = "auto",
     state_path: str | None = None,
 ) -> None:
-    sub_cfg = SubstrateConfig(active_substrate=substrate, device=device)
-    sub_cfg.apply_model_override(hf_model)
-    portal = OmiPortal(
-        physics=ChatPhysicsConfig(state_path=state_path),
-        substrate_cfg=sub_cfg,
-        rl_cfg=RLConfig(),
+    portal = OmiPortal.create(
+        substrate=substrate,
+        hf_model=hf_model,
+        device=device,
         enable_heartbeat=True,
         state_path=state_path,
     )

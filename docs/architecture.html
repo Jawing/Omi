@@ -1730,7 +1730,7 @@
         <div style="max-width: 640px;">
           <h3 class="sub-title" style="font-size: 1.05rem;">Source Code, Research Playbook &amp; Colab GPU</h3>
           <p style="font-size: 13.5px; color: var(--ink-soft); margin-top: 4px;">
-            Explore the open-source codebase on GitHub, read the complete prioritized roadmap and ablation plan (<code>H1–H23</code>, <code>F1–F7</code>), or launch live <code>1.5B–7B</code> experiments directly on Colab GPUs.
+            Explore the open-source codebase on GitHub, read the complete prioritized roadmap and ablation plan (<code>H1–H24</code>, <code>F1–F7</code>), or launch live <code>1.5B–7B</code> experiments directly on Colab GPUs.
           </p>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
@@ -2464,9 +2464,9 @@
       },
       markov_sym: {
         tag: "Network Symmetry",
-        title: "Local Markov-Blanket Anti-Wireheading = Global Symmetry",
+        title: "External-Only Boundary = Global Symmetry",
         file: "core/portal.py:exchange_portal_turn",
-        intuition: "Each agent scores ONLY external messages arriving across its own Markov blanket — never its own self-talk. When two Omis talk, summing their two local laws yields exact symmetric mutual information.",
+        intuition: "Each agent scores ONLY external messages arriving from outside — never its own self-talk. When two Omis talk, summing their two local laws yields exact symmetric mutual information.",
         equation: `<math display="block"><mi>I</mi><mo>(</mo><msub><mi>B</mi><mi>i</mi></msub><mo>&#x2192;</mo><msub><mi>A</mi><mi>j</mi></msub><mo>&#x2223;</mo><mi>W</mi><mo>)</mo><mo>+</mo><mi>I</mi><mo>(</mo><msub><mi>A</mi><mi>j</mi></msub><mo>&#x2192;</mo><msub><mi>B</mi><mi>i</mi></msub><mo>&#x2223;</mo><mi>W</mi><mo>)</mo><mo>=</mo><mi>I</mi><mo>(</mo><msub><mi>A</mi><mi>j</mi></msub><mo>;</mo><mspace width="0.15em"/><msub><mi>B</mi><mi>i</mi></msub><mo>&#x2223;</mo><mi>W</mi><mo>)</mo></math>`,
         details: [
           "Prevents self-echo loops (talking to yourself yields 0 external MI while burning real battery).",

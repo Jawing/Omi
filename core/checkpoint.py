@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 
+from config import DEFAULT_STATE_PATH
+
 if TYPE_CHECKING:
     from core.portal import OmiPortal
 
@@ -71,7 +73,7 @@ def create_portal_backup(portal: OmiPortal, backup_dir: str | None = None) -> di
     """Write a timestamped, self-contained portable backup snapshot (state + settings + adapters + D_i)."""
     base_dir = backup_dir
     if not base_dir:
-        state_parent = os.path.dirname(os.path.abspath(portal.state_path or "runs/omi_state/portal.pt"))
+        state_parent = os.path.dirname(os.path.abspath(portal.state_path or DEFAULT_STATE_PATH))
         base_dir = os.path.join(state_parent, "backups")
     os.makedirs(base_dir, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
