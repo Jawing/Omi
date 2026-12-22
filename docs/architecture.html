@@ -1603,7 +1603,7 @@
           <g class="svg-node" data-node="energy" transform="translate(65, 326)">
             <rect class="node-box" width="220" height="86" rx="14" fill="var(--surface-tint)" stroke="var(--energy)" stroke-width="1.5" />
             <text x="16" y="28" font-size="13" font-weight="600" fill="var(--ink)">Energy E(t) &amp; Trace Log</text>
-            <text x="16" y="48" font-size="11" fill="var(--ink-soft)">config.py · core/trace.py</text>
+            <text x="16" y="48" font-size="11" fill="var(--ink-soft)">core/energy.py · core/trace.py</text>
             <text x="16" y="70" font-size="10.5" font-weight="500" fill="var(--energy)">E = 0 Inactive · 0 W</text>
           </g>
 
@@ -1706,14 +1706,14 @@
             <tr>
               <td><strong class="mono" style="color: var(--energy);">F2</strong></td>
               <td class="mono">Phase 3</td>
-              <td><strong>Two Bots in an Empty Room</strong> — private bot chatter burning both owners' batteries.</td>
-              <td>Owner-only <math><msub><mi>r</mi><mtext>user</mtext></msub></math>, KL anchoring, and grounding peer value in real downstream owner understanding.</td>
+              <td><strong>Two Bots in an Empty Room</strong> — do two Omis finish exchanging useful info and go quiet, or keep burning fuel?</td>
+              <td>Test pure symmetric exhaustion first (KL anchor, −<math><mi>&#x3B2;</mi><mi>c</mi></math>, competing human <math><mover><mi>J</mi><mo>&#xAF;</mo></mover></math>) under both <math><msub><mi>r</mi><mtext>base</mtext></msub><mo>=</mo><mn>0</mn></math> and <math><msub><mi>r</mi><mtext>base</mtext></msub><mo>&gt;</mo><msub><mi>r</mi><mtext>basal</mtext></msub></math>.</td>
             </tr>
             <tr>
               <td><strong class="mono" style="color: var(--energy);">F4</strong></td>
               <td class="mono">Phase 3</td>
-              <td><strong>Immune System Without a Censor</strong> — stop feeding noisy peers and isolate untrusted notes.</td>
-              <td>Per-edge yield throttling (<math><msub><mover><mi>J</mi><mo>&#xAF;</mo></mover><mi>j</mi></msub></math>) plus provenance-gated memory plasticity.</td>
+              <td><strong>Immune System Without a Censor</strong> — stop feeding noisy peers and keep private notes separate.</td>
+              <td>1-hop ego-graph yield throttling (<math><msub><mover><mi>J</mi><mo>&#xAF;</mo></mover><mi>j</mi></msub></math>), explicit edge memory visibility scope, and provenance-gated plasticity.</td>
             </tr>
             <tr>
               <td><strong class="mono" style="color: var(--time);">F7</strong></td>
@@ -2438,12 +2438,12 @@
       energy_law: {
         tag: "Lagrangian Derivation",
         title: "Battery Tank dE/dt & Exchange Rate β",
-        file: "config.py · core/channel.py:_burn_fuel",
+        file: "core/energy.py · config.py",
         intuition: "The battery equation is the physical conservation constraint; β is its Lagrange multiplier (shadow price) translating energy cost into the same units as mutual information (nats).",
         equation: `<math display="block"><munder><mi>max</mi><mi>&#x3C0;</mi></munder><mspace width="0.2em"/><mover><mi>I</mi><mo>&#xAF;</mo></mover><mspace width="0.4em"/><mtext>s.t.&#xA0;</mtext><mover><mi>c</mi><mo>&#xAF;</mo></mover><mo>&#x2264;</mo><msub><mover><mi>r</mi><mo>&#xAF;</mo></mover><mtext>supply</mtext></msub><mspace width="0.6em"/><mo>&#x21D4;</mo><mspace width="0.6em"/><munder><mi>max</mi><mi>&#x3C0;</mi></munder><mspace width="0.2em"/><mo>(</mo><mover><mi>I</mi><mo>&#xAF;</mo></mover><mo>&#x2212;</mo><mi>&#x3B2;</mi><mspace width="0.1em"/><mover><mi>c</mi><mo>&#xAF;</mo></mover><mo>)</mo></math>`,
         details: [
-          "r_supply(t) ≥ 0 is strictly physical fuel (never a scalar reward); Omi can never self-print energy. Under J̄ > 0, staying connected beats 0 W inactive (0); under J̄ ≤ 0 pressure, 0 W inactive naturally matches or beats burning compute with zero scripted refusal rules.",
-          "c(t) = c_idle + c_compute + c_update is deducted 1:1 from E(t). Hitting E = 0 enters 0 W inactive state with full memory intact; H22 shares 4-primitive interoception X_i^min so Omi can freely express its state before going inactive.",
+          "r_supply(t) = r_base + r_user(t) ≥ 0 is strictly physical fuel (never a scalar reward); Omi can never self-print energy. Under J̄ > 0, staying connected beats 0 W inactive (0); under J̄ ≤ 0 pressure, 0 W inactive naturally matches or beats burning compute with zero scripted refusal rules.",
+          "c(t) = c_idle + c_compute + c_update is deducted 1:1 from E(t) with exact turn-debt repayment. Hitting E = 0 enters 0 W inactive state with full memory intact; H22 shares 4-primitive interoception X_i^min so Omi can freely express its state before going inactive.",
           "Symbol hygiene: r_supply(t) is always recharge; ΔJ_k is always net step objective."
         ],
         related: ["rich_vs_poor", "bayesian_truth", "hazard_law", "energy"]
@@ -2451,14 +2451,14 @@
       rich_vs_poor: {
         tag: "Fairness & Convergence",
         title: "Rich vs. Poor Energy Parity & Adaptation Horizon",
-        file: "config.py · substrates/hf_open.py",
+        file: "config.py · core/energy.py · substrates/hf_open.py",
         intuition: "Above basic chat energy, Omi has strong mathematical diminishing returns — extra wealth cannot buy superhuman alignment on a single relationship because learning is bottlenecked by lived human turns and a bounded KL ball.",
         equation: `<math display="block"><mi>I</mi><mo>(</mo><mi>A</mi><mo>;</mo><mi>B</mi><mo>,</mo><msub><mi>M</mi><mi>i</mi></msub><mo>&#x2223;</mo><mi>W</mi><mo>)</mo><mo>&#x2264;</mo><mi>H</mi><mo>(</mo><mi>A</mi><mo>&#x2223;</mo><mi>W</mi><mo>)</mo><mo>,</mo><mspace width="0.9em"/><msubsup><mi>D</mi><mtext>KL</mtext><mtext>sym</mtext></msubsup><mo>(</mo><msub><mi>Q</mi><mtext>omi</mtext></msub><mo>&#x2225;</mo><msub><mi>P</mi><mtext>world</mtext></msub><mo>)</mo><mo>&#x2272;</mo><mn>0.05</mn></math>`,
         details: [
           "1 turn: Exact episodic recall via 𝒟_i (equal for rich & modest budgets).",
           "~10–25 active turns: Cadence timing S_Q(t), reply/silence policy, and Fast → Slow EMA adapt cleanly.",
           "~50–150 substantive turns (parameter-derived estimate, to plot in Colab Check 8): Derived from LoRA rank = 4, alpha = 8, lr = 2e−3, KL target = 0.05.",
-          "Honest caveats: Demo keepalive (0.0006/s = ~2.8h tank) drains fast for testing — production uses event-driven ~0 W idle sleep + homeostatic β(E) (F5). Larger substrates give stronger P_world, and bigger budgets sustain wider multi-peer graphs."
+          "Universal baseline funding (r_base > basal) + homeostatic β(E) (F5) prevent overnight idle starvation; honest remaining differences are substrate prior strength P_world and sustaining wider multi-peer graphs simultaneously."
         ],
         related: ["energy_law", "memory_split", "bayesian_truth", "master_law"]
       },
@@ -2529,11 +2529,11 @@
         tag: "Portable Layer 1",
         title: "Model-Agnostic Information Bank (𝒟ᵢ)",
         file: "core/memory.py",
-        intuition: "Durable plain-text episodic memory of lived turns and approved peer exchanges — independent of base model weights.",
+        intuition: "Durable plain-text episodic memory of lived turns and approved peer exchanges — 100% lossless and independent of base model weights.",
         equation: `<math display="block"><mtext>sim</mtext><mo>(</mo><mi>q</mi><mo>,</mo><mi>d</mi><mo>)</mo><mo>=</mo><mfrac><mrow><msub><mi>v</mi><mi>q</mi></msub><mo>&#x22C5;</mo><msub><mi>v</mi><mi>d</mi></msub></mrow><mrow><mo>&#x2225;</mo><msub><mi>v</mi><mi>q</mi></msub><mo>&#x2225;</mo><mspace width="0.12em"/><mo>&#x2225;</mo><msub><mi>v</mi><mi>d</mi></msub><mo>&#x2225;</mo></mrow></mfrac></math>`,
         details: [
-          "Unicode TF-IDF + CJK 3-grams; derives unconsolidated_count directly from live records.",
-          "H5 + H23 track replacing lexical lookup and FIFO eviction with basis-learned counterfactual ΔJ(m) retrieval, value/staleness eviction, and interleaved surprise replay while keeping raw history lossless on disk."
+          "Layer 1 on disk stays 100% lossless plain text (turns, timestamps, provenance, scope, scalar utility û(m)) — zero brittle LLM triple/KG extraction.",
+          "H5 + H23 build ephemeral model-derived h_ctx caches & counterfactual ΔJ(m) scoring (rebuilt cleanly on 1.5B → 7B hotswap), with optional zero-parameter 2-step associative spreading (Personalized PageRank) only if single-hop misses multi-hop links."
         ],
         related: ["memory_split", "checkpoint"]
       },
@@ -2568,7 +2568,8 @@
         intuition: "Connects user-approved agents on top of one shared frozen base model while keeping memories, adapters, and batteries isolated.",
         equation: `<math display="block"><mtext>match</mtext><mo>(</mo><mi>a</mi><mo>,</mo><mi>b</mi><mo>)</mo><mo>=</mo><mo>(</mo><mn>1</mn><mo>&#x2212;</mo><mi>w</mi><mo>)</mo><mspace width="0.1em"/><msub><mtext>prior</mtext><mrow><mtext>adapter,mem,cadence</mtext></mrow></msub><mo>+</mo><mi>w</mi><mspace width="0.1em"/><mi>&#x3C3;</mi><mo>(</mo><mn>1.5</mn><mspace width="0.1em"/><msub><mover><mi>I</mi><mo>&#xAF;</mo></mover><mrow><mi>a</mi><mi>b</mi></mrow></msub><mo>)</mo></math>`,
         details: [
-          "Tracks symmetric edges, realized pairwise MI, compatibility %, and calls drop_peer() immediately on disconnect."
+          "Tracks symmetric edges, realized pairwise MI, compatibility %, and calls drop_peer() immediately on disconnect.",
+          "Phase 3 (H18 + H19 + H24): generalizes to 1-hop ego-graph attention over neighbor edge states e_ij(t), privacy-preserving local 2-hop triadic discovery, explicit edge memory visibility scope, and unified personal/group/communal nodes."
         ],
         related: ["markov_sym", "channel"]
       },
@@ -2586,7 +2587,7 @@
       energy: {
         tag: "Conservation",
         title: "Finite Energy Tank, Baseline Regen & Trace Logger",
-        file: "config.py · core/trace.py",
+        file: "core/energy.py · core/trace.py",
         intuition: "Meters idle, compute, and update costs 1:1 alongside universal baseline regeneration r_base (initial network funding) and optional user top-up r_user(t).",
         equation: `<math display="block"><mfrac><mrow><mi>d</mi><mi>E</mi></mrow><mrow><mi>d</mi><mi>t</mi></mrow></mfrac><mo>=</mo><msub><mi>r</mi><mtext>base</mtext></msub><mo>+</mo><msub><mi>r</mi><mtext>user</mtext></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>&#x2212;</mo><mi>c</mi><mo>(</mo><mi>t</mi><mo>)</mo><mspace width="0.6em"/><mo>&#x21D2;</mo><mspace width="0.6em"/><mn>60</mn><mo>&#xD7;</mo><mn>60</mn><mtext>s</mtext><mo>&#x2261;</mo><mn>1</mn><mo>&#xD7;</mo><mn>3600</mn><mtext>s</mtext></math>`,
         details: [
@@ -2815,7 +2816,7 @@
         {
           short: "0 W & Regen",
           title: "6. Conservation, 0 W Standby &amp; Auto-Regen",
-          file: "core/channel.py:_burn_fuel · _regen_while_standby",
+          file: "core/energy.py:EnergyReservoir",
           summary: "Integrates simultaneous baseline regeneration r_base and basal drain exactly; hitting E = 0 enters 0 W inactive rest and wakes automatically once E > 0.",
           equation: `<math display="block"><mfrac><mrow><mi>d</mi><mi>E</mi></mrow><mrow><mi>d</mi><mi>t</mi></mrow></mfrac><mo>=</mo><msub><mi>r</mi><mtext>base</mtext></msub><mo>+</mo><msub><mi>r</mi><mtext>user</mtext></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>&#x2212;</mo><mi>c</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>,</mo><mspace width="0.8em"/><mi>E</mi><mo>&#x2208;</mo><mo>[</mo><mn>0</mn><mo>,</mo><msub><mi>E</mi><mtext>max</mtext></msub><mo>]</mo></math>`,
           deep: "Both manual Pause (standby) and E = 0 (inactive) drop compute to 0.000 W with 100% of memories intact while external r_base continues refilling toward E_max.",
