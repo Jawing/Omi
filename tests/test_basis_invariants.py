@@ -660,6 +660,8 @@ def test_ctx_proj_model_id_hotswap_and_lazy_restore() -> None:
         s_lin.weight.fill_(0.4321)
     room.cached_h_ctx = np.ones(64, dtype=np.float32)
     room.peer_last_h_ctx[room.owner_name] = np.ones(64, dtype=np.float32)
+    router.get("micro").learn_read_step("mountain barometer calibration", [], node_id=room.node_id)
+    assert router.get("micro").adapter_stats(room.node_id)["delta_norm"] > 0.0
 
     exported_a = room.export_state()
     room.set_substrate("micro_b")
@@ -670,7 +672,7 @@ def test_ctx_proj_model_id_hotswap_and_lazy_restore() -> None:
     assert not torch.allclose(s_lin2.weight, torch.full_like(s_lin2.weight, 0.4321))
     assert np.allclose(room.cached_h_ctx, 0.0) and np.allclose(room.peer_last_h_ctx[room.owner_name], 0.0)
 
-    # Loading Model A's checkpoint into same-width Model B must also reset ctx_proj & zero cached_h_ctx
+    # Loading Model A's checkpoint into same-width Model B must also reset ctx_proj, zero cached_h_ctx, and skip foreign adapter
     room.load_state(exported_a)
     m_lin3 = room.mind.ctx_proj[1]
     s_lin3 = room.spacetime.ctx_proj[1]
@@ -678,6 +680,7 @@ def test_ctx_proj_model_id_hotswap_and_lazy_restore() -> None:
     assert not torch.allclose(m_lin3.weight, torch.full_like(m_lin3.weight, 0.1234))
     assert not torch.allclose(s_lin3.weight, torch.full_like(s_lin3.weight, 0.4321))
     assert np.allclose(room.cached_h_ctx, 0.0)
+    assert router.get("micro_b").adapter_stats(room.node_id)["delta_norm"] == 0.0
 
     # 2. Same-model restore into a lazy (unloaded) HFOpenSubstrate must preserve 1536-d ctx_proj & cached_h_ctx
     qwen_mid = "Qwen/Qwen2.5-1.5B-Instruct"
@@ -716,4 +719,35 @@ def test_ctx_proj_model_id_hotswap_and_lazy_restore() -> None:
     assert torch.allclose(dst_m.weight, torch.full((room_dst.mind.hidden_dim, 1536), 0.2222))
     assert torch.allclose(dst_s.weight, torch.full((room_dst.spacetime.hidden_dim, 1536), 0.3333))
     assert room_dst.cached_h_ctx.shape == (1536,) and np.allclose(room_dst.cached_h_ctx, saved_vec)
+
+    # 3. OmiPortal.set_substrate flips shared_router BEFORE node.set_substrate -> must still restore/reset adapters!
+    portal = OmiPortal(
+        physics=ChatPhysicsConfig(log_dir=None),
+        substrate_cfg=SubstrateConfig(active_substrate="micro"),
+        rl_cfg=RLConfig(seed=42),
+    )
+    sub_pb = MicroStatisticalSubstrate(name="micro_b")
+    sub_pb.model_id = "micro-portal-b"
+    portal.shared_router.register(sub_pb)
+    primary = portal.primary
+    portal.send_user_message("Alpine barometer calibration on the north mast", node_id="local", dt_override=12.0)
+    norm_a = portal.shared_router.get("micro").adapter_stats(primary.node_id)["delta_norm"]
+    assert norm_a > 0.0
+
+    # Swap A -> B via OmiPortal: B must start clean (zero norm), while A's adapter stays stashed
+    portal.set_substrate("micro_b")
+    assert portal.shared_router.get("micro_b").adapter_stats(primary.node_id)["delta_norm"] == 0.0
+    # Clear A's live adapter in-memory on substrate A to prove swap-back genuinely restores from _adapters_by_model
+    portal.shared_router.get("micro").reset_adapter(primary.node_id)
+    assert portal.shared_router.get("micro").adapter_stats(primary.node_id)["delta_norm"] == 0.0
+
+    # Swap B -> A via OmiPortal: must restore stashed A adapter cleanly
+    portal.set_substrate("micro")
+    restored_norm_a = portal.shared_router.get("micro").adapter_stats(primary.node_id)["delta_norm"]
+    assert math.isclose(restored_norm_a, norm_a, rel_tol=1e-4), f"Expected restored norm {norm_a}, got {restored_norm_a}"
+
+    # No-op swap to current substrate must leave live adapter untouched
+    portal.set_substrate("micro")
+    assert math.isclose(portal.shared_router.get("micro").adapter_stats(primary.node_id)["delta_norm"], norm_a, rel_tol=1e-4)
+
 

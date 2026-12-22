@@ -150,6 +150,7 @@ class OmiChatRoom:
         self._adapters_by_model: dict[str, dict[str, Any]] = {}
         active_sub = self.router.get()
         self._ctx_model_id: str = str(getattr(active_sub, "model_id", active_sub.name) or active_sub.name)
+        self._ctx_substrate_name: str = str(active_sub.name)
         self.cached_h_ctx = np.zeros(ctx_dim, dtype=np.float32)
 
         self._start_mono = time.monotonic()
@@ -1398,10 +1399,12 @@ class OmiChatRoom:
                 self.router.set_active(name)
             sub = self.router.get()
             target_mid = str(getattr(sub, "model_id", sub.name) or sub.name)
-            if switched or bool(getattr(sub, "_loaded", True)) or target_mid != self._ctx_model_id:
+            model_switched = switched or (target_mid != self._ctx_model_id) or (sub.name != self._ctx_substrate_name)
+            self._ctx_substrate_name = str(sub.name)
+            if model_switched or bool(getattr(sub, "_loaded", True)):
                 self._sync_ctx_dim(sub.hidden_size, model_id=target_mid)
 
-            if switched:
+            if model_switched:
                 saved = self._adapters_by_model.get(target_mid)
                 if saved:
                     sub.load_adapter(self.node_id, saved)
@@ -1526,14 +1529,15 @@ class OmiChatRoom:
                 leg_mid = str(legacy_ad.get("model_id") or st.get("active_model_id") or active_mid)
                 self._adapters_by_model.setdefault(leg_mid, legacy_ad)
 
-            # Load matching adapter for the CURRENT active substrate (gracefully skip foreign shapes)
-            candidate_ad = self._adapters_by_model.get(active_mid) or (legacy_ad if isinstance(legacy_ad, dict) else None)
+            # Load matching adapter for the CURRENT active substrate (gracefully skip foreign models/shapes)
+            candidate_ad = self._adapters_by_model.get(active_mid)
             if candidate_ad:
                 loaded_ok = sub.load_adapter(self.node_id, candidate_ad)
                 if not loaded_ok:
                     sub.reset_adapter(self.node_id)
             else:
                 sub.reset_adapter(self.node_id)
+            self._ctx_substrate_name = str(sub.name)
 
             # 2. Restore policy & timing heads safely, keyed by model_id (preserving lazy unloaded checkpoints)
             if st.get("mind_state"):
