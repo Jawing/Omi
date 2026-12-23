@@ -1,4 +1,4 @@
-"""Omi Chat CLI entry point: serve | chat | eval | ablate | view."""
+"""Omi Chat CLI entry point: serve | chat | eval | ablate | diff | track."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import sys
 from config import DEFAULT_STATE_PATH
 from eval.ablations import run_ablations
 from eval.experiments import run_all_experiments
-from eval.viewer import build_report_html, load_artifacts
+from eval.report import format_diff, sync_trackio
 from ui.cli import run_cli_chat
 from ui.server import run_server
 
@@ -69,18 +69,15 @@ def main(argv: list[str] | None = None) -> int:
     p_abl.add_argument("--seed", type=int, default=42)
     p_abl.add_argument("--out", default=None, help="Optional JSON path to save ablation report")
 
-    p_view = sub.add_parser(
-        "view",
-        help="Build a self-contained local HTML diff & transcript report from eval/ablate JSONs and TraceLogger JSONLs",
-    )
-    p_view.add_argument(
-        "paths",
-        nargs="*",
-        default=["runs"],
-        help="Files or directories to scan for .json/.jsonl artifacts (default: runs)",
-    )
-    p_view.add_argument("--out", default="runs/report.html", help="Output HTML path (default: runs/report.html)")
-    p_view.add_argument("--title", default="Omi — Experiment & Trace Viewer", help="Optional HTML report title")
+    p_diff = sub.add_parser("diff", help="Print Markdown/terminal diff over eval/ablate JSONs and TraceLogger JSONLs")
+    p_diff.add_argument("paths", nargs="*", default=["runs"], help="Files or directories to scan (default: runs)")
+    p_diff.add_argument("--tail", type=int, default=0, help="Include last N trace transcript events per session")
+
+    p_track = sub.add_parser("track", help="Sync eval/ablate JSONs and TraceLogger JSONLs into local Trackio")
+    p_track.add_argument("paths", nargs="*", default=["runs"], help="Files or directories to scan (default: runs)")
+    p_track.add_argument("--project", default="omi", help="Trackio project name (default: omi)")
+    p_track.add_argument("--space-id", default=None, help="Optional Hugging Face Space ID to sync to")
+    p_track.add_argument("--show", action="store_true", help="Launch Trackio dashboard after syncing")
 
     args = parser.parse_args(argv)
     cmd = args.cmd or "serve"
@@ -130,14 +127,17 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(res, indent=2))
         return 0
 
-    if cmd == "view":
+    if cmd == "diff":
         scan_paths = list(args.paths) if args.paths else ["runs"]
-        bundle = load_artifacts(scan_paths)
-        build_report_html(scan_paths, out_path=args.out, title=args.title)
-        abs_out = os.path.abspath(args.out)
+        print(format_diff(scan_paths, tail=int(args.tail)))
+        return 0
+
+    if cmd == "track":
+        scan_paths = list(args.paths) if args.paths else ["runs"]
+        counts = sync_trackio(scan_paths, project=args.project, space_id=args.space_id, show=bool(args.show))
         print(
-            f"Built Omi report -> {abs_out} "
-            f"({len(bundle['evals'])} eval, {len(bundle['ablations'])} ablation, {len(bundle['sessions'])} session trace)"
+            f"Synced to Trackio project '{args.project}' "
+            f"({counts['evals']} eval, {counts['ablations']} ablation, {counts['sessions']} session trace)"
         )
         return 0
 

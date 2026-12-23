@@ -21,6 +21,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+eval = [
+    "trackio>=0.20",
+]
 e2e = [
     "playwright>=1.45",
 ]
