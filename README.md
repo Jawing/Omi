@@ -25,18 +25,18 @@ $$\frac{dE}{dt} \;=\; r_{\text{supply}}(t) - c(t), \qquad r_{\text{supply}}(t) =
 
 ## Architecture
 
-1. **Unified Language Model & Safe Model Hotswap (`substrates/hf_open.py`)**  
+1. **Unified Language Model & Safe Model Hotswap ([`substrates/hf_open.py`](substrates/hf_open.py))**  
    One frozen open-weight base model $P_{\text{world}}$ shared across agents, paired with isolated per-agent zero-initialized top-$K$ LoRA adapters and continuous-time embeddings ($Q_{\text{omi}} = P_{\text{world}} + \Delta_\psi$). Online updates train a fast adapter anchored to same-context $P_{\text{world}}(a_k \mid a_{<k}, b_{<k})$ via adaptive symmetric KL + AdamW weight decay, consolidating continuously into a slow inference adapter via $\alpha(\Delta t) = 1 - e^{-\Delta t / \tau_{\text{slow}}}$. Adapters are keyed by `model_id` and shape-checked so world models can be hotswapped and re-adapted without losing history.
 
-2. **Model-Agnostic Information Bank (`core/memory.py`)**  
+2. **Model-Agnostic Information Bank ([`core/memory.py`](core/memory.py))**  
    Persistent, lossless episodic store ($\mathcal{D}_i$) of lived owner turns and approved peer-Omi exchanges with speaker provenance tags, retrieval into $Q_{\text{omi}}$, and unbiased consolidation replay. Portable across any base-model upgrade (`135M → 1.5B → 3B → 8B`).
 
-3. **Continuous-Time Timing, Policy & Energy Conservation (`core/spacetime.py`, `core/mind.py`, `core/energy.py`, `core/channel.py`)**  
+3. **Continuous-Time Timing, Policy & Energy Conservation ([`core/spacetime.py`](core/spacetime.py), [`core/mind.py`](core/mind.py), [`core/energy.py`](core/energy.py), [`core/channel.py`](core/channel.py))**  
    - Per-partner 3-component Log-Normal mixture over $h_{\text{ctx}}$ with analytical Mill's-ratio survival $S_Q(t)$ and exact tick-invariant prequential telescoping.
    - Two symmetric outward modes (`hold_silence`, `express_outward`, neutral `50/50` birth on incoming turns; partner-adaptive Poisson hazard $\hat{\lambda}_j$ on silence) trained with tick-invariant Semi-Markov differential TD ($\delta_k = r_k - \bar{J}\Delta t_k + e^{-\rho\Delta t_k}V(s_{k+1}) - V(s_k)$).
    - Quiet idle consolidation runs inside `hold_silence` when spare energy exceeds net-drain wait reserve and unprocessed episodes exist in $\mathcal{D}_i$ (burning pure `update` cost, zero fake external MI).
 
-4. **Peer-Omi Network, Persistence & Portable Backups (`core/portal.py`, `core/checkpoint.py`)**  
+4. **Peer-Omi Network, Persistence & Portable Backups ([`core/portal.py`](core/portal.py), [`core/checkpoint.py`](core/checkpoint.py))**  
    Independent agents with owner-controlled peer-Omi connections, model-agnostic compatibility, and atomic v3 checkpoints (`runs/omi_state/portal.pt` by default) saving state, adapters, $\mathcal{D}_i$, and full settings with rolling `.bak` and downloadable `.pt` backups.
 
 ---
@@ -73,5 +73,5 @@ uv run python eval/e2e_qa.py --spawn-micro
 ### Docs & Remote GPU
 
 - **Interactive Architecture:** [`docs/architecture.html`](docs/architecture.html) — visual walkthrough of the objective, continuous-time lifecycle, and system map (open in any browser).
-- **Research & Playbook:** [`docs/research.md`](docs/research.md) — prioritized roadmap, axioms (`F1–F7`), ablations (`H1–H24`), and live GPU protocol.
+- **Research & Playbook:** [`docs/research.md`](docs/research.md) — [Roadmap](docs/research.md#roadmap), [Axioms (`F1–F7`)](docs/research.md#axioms), [Ablations (`H1–H24`)](docs/research.md#ablations), and [GPU Verification & Live Checks](docs/research.md#verification).
 - **Google Colab GPU:** [`docs/colab.ipynb`](docs/colab.ipynb) ([Open in Colab](https://colab.research.google.com/github/Jawing/Omi/blob/main/docs/colab.ipynb)) — run `1.5B–7B` open weights on Colab GPUs via browser, `google-colab-cli`, or Antigravity IDE.
