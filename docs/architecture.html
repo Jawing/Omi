@@ -2520,7 +2520,7 @@
         intuition: "Shares one frozen pretrained base model P_world across all agents while giving each Omi an isolated, KL-anchored personal LoRA adapter.",
         equation: `<math display="block"><mi>&#x2112;</mi><mo>=</mo><mo>&#x2212;</mo><mi>log</mi><msub><mi>Q</mi><mtext>omi</mtext></msub><mo>(</mo><msub><mi>a</mi><mi>k</mi></msub><mo>)</mo><mo>+</mo><mi>&#x3B3;</mi><mspace width="0.12em"/><msubsup><mi>D</mi><mtext>KL</mtext><mtext>sym</mtext></msubsup><mo>(</mo><msub><mi>Q</mi><mtext>omi</mtext></msub><mo>&#x2225;</mo><msub><mi>P</mi><mtext>world</mtext></msub><mo>)</mo></math>`,
         details: [
-          "Right-preserving LCP tokenization past 384 tokens + 256× CUDA fp16 loss scaling & NaN guard (B5).",
+          "Right-preserving LCP tokenization past 384 tokens + 256× CUDA fp16 loss scaling & NaN guard.",
           "Continuous Fast → Slow EMA filters rapid spam bursts while preserving steady adaptation.",
           "Honest interoception gap (H22): Q_omi (cortex) currently receives only [dt_peer, dt_omi] via time_mlp and is blind to E(t), r̂_supply, β, and J̄ — H22 shares the 4-primitive basis bus X_i^min(t) across cortex and subcortical trunk so Omi can freely express its state before E = 0 inactive state."
         ],
@@ -2581,7 +2581,7 @@
         intuition: "Saves portable Layer 1 identity, full physics/RL settings, and model-keyed Layer 2 adapters via atomic rename + rolling .bak and downloadable .pt backups so upgrades (1.5B → 7B) never lose history.",
         equation: `<math display="block"><msub><mi>P</mi><mtext>world</mtext></msub><mo>:</mo><mspace width="0.15em"/><mn>1.5</mn><mtext>B</mtext><mo>&#x2192;</mo><mn>7</mn><mtext>B</mtext><mspace width="0.5em"/><mo>&#x21D2;</mo><mspace width="0.5em"/><msub><mi>&#x1D49F;</mi><mi>i</mi></msub><mtext>&#xA0;intact</mtext><mo>,</mo><mspace width="0.35em"/><msub><mi>&#x394;</mi><mi>&#x3C8;</mi></msub><mo>[</mo><mn>7</mn><mtext>B</mtext><mo>]</mo><mo>=</mo><mn>0</mn></math>`,
         details: [
-          "Writes to .tmp.&lt;pid&gt; inside portal._lock, keeps automatic .bak backup, commits with os.replace(), preserves lazy-loaded checkpoints and resets ctx_proj cleanly by model_id on same-width swaps (B10–B11), and supports atomic v3 restore plus /api/backup download & upload (Phase 2C moves Layer 1 to local embedded SQLite WAL + FTS5 and Layer 2 to per-model safetensors)."
+          "Writes to .tmp.&lt;pid&gt; inside portal._lock, keeps automatic .bak backup, commits with os.replace(), preserves lazy-loaded checkpoints and resets ctx_proj cleanly by model_id on same-width swaps, and supports atomic v3 restore plus /api/backup download & upload (Phase 2 moves Layer 1 to local embedded SQLite WAL + FTS5 and Layer 2 to per-model safetensors)."
         ],
         related: ["memory_split", "memory"]
       },
@@ -2603,7 +2603,7 @@
         intuition: "Calm chat window by default with a collapsible Glass-Box Inspector exposing live MI, survival curves, battery breakdown, adapter KL, and peers.",
         equation: `<math display="block"><mo>&#x2200;</mo><mi>x</mi><mo>&#x2208;</mo><mtext>API payload</mtext><mo>:</mo><mspace width="0.2em"/><mtext>isfinite</mtext><mo>(</mo><mi>x</mi><mo>)</mo><mo>&#x21D2;</mo><mn>200</mn><mtext> (else 400)</mtext></math>`,
         details: [
-          "Diff-checked polling preserves scroll; strict finite numeric validation rejects NaN/Infinity (B8)."
+          "Diff-checked polling preserves scroll; strict finite numeric validation rejects NaN/Infinity."
         ],
         related: ["portal", "channel"]
       },
@@ -2775,7 +2775,7 @@
           file: "core/channel.py:tick_continuous",
           summary: "Streams the live silence slice ΔI_sil across every active neighbor edge using each edge's own frozen forecast.",
           equation: `<math display="block"><mi>&#x394;</mi><msub><mi>I</mi><mtext>sil</mtext></msub><mo>=</mo><munder><mo>&#x2211;</mo><mrow><mi>j</mi><mo>&#x2208;</mo><mi>&#x1D4A9;</mi><mo>(</mo><mi>i</mi><mo>)</mo></mrow></munder><mrow><mo>[</mo><mi>log</mi><mfrac><mrow><msub><mi>S</mi><mrow><mi>Q</mi><mo>,</mo><mi>j</mi></mrow></msub><mo>(</mo><msub><mi>t</mi><mtext>now</mtext></msub><mo>)</mo></mrow><mrow><msub><mi>S</mi><mrow><mi>P</mi><mo>,</mo><mi>j</mi></mrow></msub><mo>(</mo><msub><mi>t</mi><mtext>now</mtext></msub><mo>)</mo></mrow></mfrac><mo>&#x2212;</mo><msub><mi>R</mi><mrow><mtext>credited</mtext><mo>,</mo><mi>j</mi></mrow></msub><mo>]</mo></mrow></math>`,
-          deep: "Disconnected peers are evicted immediately via drop_peer() (B3). All increments telescope cleanly into I_time when the neighbor returns.",
+          deep: "Disconnected peers are evicted immediately via drop_peer(). All increments telescope cleanly into I_time when the neighbor returns.",
           refs: ["i_sil", "spacetime"]
         },
         {
