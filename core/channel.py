@@ -959,15 +959,22 @@ class OmiChatRoom:
                 dt_step=dt_since_beat,
             )
 
+            ad_now = sub_eval.adapter_stats(self.node_id)
             self.logger.log(
                 "turn",
                 {
                     "node_id": self.node_id,
                     "step": self.step_count,
+                    "t_rel": round(now_t, 2),
+                    "model_id": str(getattr(sub_eval, "model_id", sub_eval.name)),
                     "sender": clean_sender,
                     "is_portal_omi": is_portal_omi,
                     "dt_sec": round(dt_sec, 3),
                     "omi_mode": metrics["mode"],
+                    "text": clean_text,
+                    "reply": reply_text or "",
+                    "retrieved_memories": list(reply_mems if action.mode == MODE_EXPRESS else score_mems),
+                    "delta_norm": round(float(ad_now.get("delta_norm", 0.0)), 5),
                     "metrics": metrics,
                 },
             )
@@ -1095,6 +1102,7 @@ class OmiChatRoom:
             omi_sub_name = "idle"
             omi_cost_obj = MetabolicCost(substrate="idle")
             ret_mems: list[str] = []
+            spont_text = ""
 
             net_basal = max(0.0, float(self.physics.basal_cost_per_sec) - max(0.0, float(self.physics.energy_regen_per_sec)))
             est_speak_cost = float(self.router.ema_cost.get(self.router.active_name, self.router.get().nominal_cost))
@@ -1113,6 +1121,7 @@ class OmiChatRoom:
                 omi_sub_name = gen_cost.substrate
                 omi_cost_obj = gen_cost
                 if omi_text.strip():
+                    spont_text = omi_text
                     now_after = self.now()
                     omi_msg = ChatMessage(
                         id=self._next_id,
@@ -1152,7 +1161,7 @@ class OmiChatRoom:
                 "compute": c_compute,
                 "update": c_update,
             }
-            self._commit_step(
+            metrics = self._commit_step(
                 est=est,
                 action=act,
                 breakdown=breakdown,
@@ -1169,6 +1178,23 @@ class OmiChatRoom:
                 recorded_step=record_step,
                 dt_step=dt_beat,
             )
+            if spont_text or omi_sub_name == "consolidate":
+                sub_now = self.router.get()
+                ad_now = sub_now.adapter_stats(self.node_id)
+                evt_name = "spontaneous" if spont_text else "consolidate"
+                self.logger.log(
+                    evt_name,
+                    {
+                        "node_id": self.node_id,
+                        "step": self.step_count,
+                        "t_rel": round(now_t, 2),
+                        "model_id": str(getattr(sub_now, "model_id", sub_now.name)),
+                        "reply": spont_text,
+                        "retrieved_memories": list(ret_mems),
+                        "delta_norm": round(float(ad_now.get("delta_norm", 0.0)), 5),
+                        "metrics": metrics,
+                    },
+                )
             return self.snapshot()
 
     def _current_silence_hazard(self) -> float:

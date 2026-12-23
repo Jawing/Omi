@@ -100,8 +100,17 @@ def run_ablations(
             }
         )
 
+    default_cfg = SubstrateConfig(active_substrate=substrate, device=device)
+    default_cfg.apply_model_override(hf_model)
+    model_name = (
+        "micro-token-ci"
+        if substrate == "micro"
+        else (default_cfg.hf_base_model if substrate == "hf_base" else default_cfg.hf_instruct_model)
+    )
+
     return {
         "substrate": substrate,
+        "model": model_name,
         "seed": seed,
         "adaptation_ablation": adaptation_ablation,
         "pareto_beta_sweep": pareto_sweep,

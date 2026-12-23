@@ -58,9 +58,10 @@ uv run omi serve --model Qwen/Qwen2.5-1.5B-Instruct --device auto
 # Interactive terminal chat (use --ephemeral to run without disk persistence)
 uv run omi chat
 
-# Verification suite, ablations, fast tests, lint & type check
+# Verification suite, ablations, visual diff report, fast tests, lint & type check
 uv run omi eval --substrate hf_instruct --out runs/eval.json
 uv run omi ablate --substrate hf_instruct --out runs/ablate.json
+uv run omi view runs --out runs/report.html
 uv run pytest -m "not slow"
 uv run ruff check . && uv run ty check
 

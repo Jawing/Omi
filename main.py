@@ -1,4 +1,4 @@
-"""Omi Chat CLI entry point: serve | chat | eval | ablate."""
+"""Omi Chat CLI entry point: serve | chat | eval | ablate | view."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import sys
 from config import DEFAULT_STATE_PATH
 from eval.ablations import run_ablations
 from eval.experiments import run_all_experiments
+from eval.viewer import build_report_html, load_artifacts
 from ui.cli import run_cli_chat
 from ui.server import run_server
 
@@ -68,6 +69,19 @@ def main(argv: list[str] | None = None) -> int:
     p_abl.add_argument("--seed", type=int, default=42)
     p_abl.add_argument("--out", default=None, help="Optional JSON path to save ablation report")
 
+    p_view = sub.add_parser(
+        "view",
+        help="Build a self-contained local HTML diff & transcript report from eval/ablate JSONs and TraceLogger JSONLs",
+    )
+    p_view.add_argument(
+        "paths",
+        nargs="*",
+        default=["runs"],
+        help="Files or directories to scan for .json/.jsonl artifacts (default: runs)",
+    )
+    p_view.add_argument("--out", default="runs/report.html", help="Output HTML path (default: runs/report.html)")
+    p_view.add_argument("--title", default="Omi — Experiment & Trace Viewer", help="Optional HTML report title")
+
     args = parser.parse_args(argv)
     cmd = args.cmd or "serve"
 
@@ -114,6 +128,17 @@ def main(argv: list[str] | None = None) -> int:
         )
         _write_json_out(getattr(args, "out", None), res)
         print(json.dumps(res, indent=2))
+        return 0
+
+    if cmd == "view":
+        scan_paths = list(args.paths) if args.paths else ["runs"]
+        bundle = load_artifacts(scan_paths)
+        build_report_html(scan_paths, out_path=args.out, title=args.title)
+        abs_out = os.path.abspath(args.out)
+        print(
+            f"Built Omi report -> {abs_out} "
+            f"({len(bundle['evals'])} eval, {len(bundle['ablations'])} ablation, {len(bundle['sessions'])} session trace)"
+        )
         return 0
 
     return 0

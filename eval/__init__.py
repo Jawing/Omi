@@ -13,8 +13,10 @@ from eval.experiments import (
     exp_token_adaptation_non_forgetting_and_persistence,
     run_all_experiments,
 )
+from eval.viewer import build_report_html, load_artifacts
 
 __all__ = [
+    "build_report_html",
     "exp_closed_loop_speech_vs_ignored",
     "exp_coherent_vs_noise",
     "exp_friend_circle_per_peer_and_unified_memory",
@@ -24,6 +26,7 @@ __all__ = [
     "exp_silence_respect_fuel_autopause_and_manual_pause",
     "exp_spam_and_repetition_immunity",
     "exp_token_adaptation_non_forgetting_and_persistence",
+    "load_artifacts",
     "run_ablations",
     "run_all_experiments",
 ]
