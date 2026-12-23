@@ -2394,7 +2394,7 @@
         details: [
           "Layer 1 (𝒟_i): Plain lossless lived turns with speaker tags — gives 1-turn exact recall ('BMP390') and survives 1.5B → 7B upgrades.",
           "Layer 2 (Δ_ψ): Lightweight KL-anchored LoRA capturing style, domain, and smooth Fast → Slow consolidation (α = 1 − e^(−Δt/τ)) at zero per-turn prompt cost.",
-          "Hardcoded limit (B4 → H5): Strictly prequential scoring currently queries TF-IDF over recent_ctx[-3:]. H5 replaces lexical lookup with continuous h_ctx retrieval so semantically linked past memories surface naturally.",
+          "Hardcoded limit (H5): Strictly prequential scoring currently queries TF-IDF over recent_ctx[-3:]. H5 replaces lexical lookup with continuous h_ctx retrieval so semantically linked past memories surface naturally.",
           "Zero-redundancy rule (H1 vs. H7): Cold topic switches are tested head-to-head between dual-anchor LoRA (H1, zero prompt cost) and an active notepad (H7, pays β·c_ctx) on net ΔJ."
         ],
         related: ["i_space", "rich_vs_poor", "checkpoint"]
@@ -2424,13 +2424,13 @@
         related: ["i_time", "tail_clamp", "spacetime"]
       },
       tail_clamp: {
-        tag: "Honest Audit (W8 / H15)",
+        tag: "Honest Audit (H15)",
         title: "Why ±2.5 Tail Clamping Exists — & The Principled Replacement",
-        file: "core/spacetime.py:L480, L536",
+        file: "core/spacetime.py:L532-L534",
         intuition: "Pure Log-Normal densities have ultra-light quadratic tails: if a sharp 10s forecast meets an unexpected 10-day absence, raw log(q/p) can explode to −400 nats, destabilizing the PPO critic.",
         equation: `<math display="block"><msub><mi>Q</mi><mtext>def</mtext></msub><mo>(</mo><mi>&#x394;</mi><mi>t</mi><mo>)</mo><mo>=</mo><mo>(</mo><mn>1</mn><mo>&#x2212;</mo><mi>&#x3B5;</mi><mo>)</mo><mspace width="0.1em"/><msub><mi>Q</mi><mtext>model</mtext></msub><mo>(</mo><mi>&#x394;</mi><mi>t</mi><mo>)</mo><mo>+</mo><mi>&#x3B5;</mi><mspace width="0.1em"/><msub><mi>P</mi><mtext>world</mtext></msub><mo>(</mo><mi>&#x394;</mi><mi>t</mi><mo>)</mo><mspace width="0.5em"/><mo>&#x21D2;</mo><mspace width="0.5em"/><mi>log</mi><mfrac><msub><mi>Q</mi><mtext>def</mtext></msub><msub><mi>P</mi><mtext>world</mtext></msub></mfrac><mo>&#x2265;</mo><mi>log</mi><mi>&#x3B5;</mi></math>`,
         details: [
-          "Current code workaround: hard np.clip bounds (−2.5..2.5 on I_time & multi-peer silence, −3..3 on I_space, −3.5..4.5 on I_rel) prevent RL blowups, but introduce extreme-tail drift (W8) when bounds saturate.",
+          "Current code workaround: hard np.clip bounds (−2.5..2.5 on I_time & multi-peer silence, −3..3 on I_space, −3.5..4.5 on I_rel) prevent RL blowups, but introduce extreme-tail drift when bounds saturate.",
           "Principled basis fix (H15): a Defensive Mixture (1 − ε)Q + ε·P_world bounds downward surprise analytically (≥ log ε) while preserving 100% exact telescoping and I_space = I_speech + I_adapt."
         ],
         related: ["i_sil", "i_time", "spacetime"]
@@ -2508,8 +2508,8 @@
         intuition: "Coordinates Path 1 (Incoming Event) and Path 2 (Continuous Silence) under an RLock, enforcing strict prequential scoring, 1:1 energy conservation, baseline auto-regeneration, and Gillespie fast-forward.",
         equation: `<math display="block"><mfrac><mrow><mi>d</mi><mi>E</mi></mrow><mrow><mi>d</mi><mi>t</mi></mrow></mfrac><mo>=</mo><msub><mi>r</mi><mtext>base</mtext></msub><mo>+</mo><msub><mi>r</mi><mtext>user</mtext></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>&#x2212;</mo><mo>(</mo><msub><mi>c</mi><mtext>idle</mtext></msub><mo>+</mo><msub><mi>c</mi><mtext>compute</mtext></msub><mo>+</mo><msub><mi>c</mi><mtext>update</mtext></msub><mo>)</mo></math>`,
         details: [
-          "Splits prequential score_mems from causal reply_mems (B4).",
-          "Runs on-policy advance_clock (B2) and cleanly evicts removed peers via drop_peer() (B3)."
+          "Splits prequential score_mems from causal reply_mems (zero hindsight leak).",
+          "Runs on-policy advance_clock and cleanly evicts removed peers via drop_peer()."
         ],
         related: ["substrate", "spacetime", "mind"]
       },
@@ -2701,7 +2701,7 @@
           file: "core/channel.py:_process_incoming",
           summary: "Searches portable memory 𝒟ᵢ using ONLY past conversation — never peeking at the arriving message to inflate scores.",
           equation: `<math display="block"><msub><mi>&#x2133;</mi><mtext>score</mtext></msub><mo>=</mo><mtext>Retrieve</mtext><mo>(</mo><msub><mi>&#x1D49F;</mi><mi>i</mi></msub><mo>;</mo><mspace width="0.18em"/><msub><mi>a</mi><mrow><mo>&lt;</mo><mi>k</mi></mrow></msub><mo>,</mo><msub><mi>b</mi><mrow><mo>&lt;</mo><mi>k</mi></mrow></msub><mo>)</mo></math>`,
-          deep: "Fixes hindsight leakage (B4). Causal lookup using the arrived message happens later at Step 7 only if Omi chooses to speak.",
+          deep: "Prevents hindsight leakage. Causal lookup using the arrived message happens later at Step 7 only if Omi chooses to speak.",
           refs: ["memory_split", "channel"]
         },
         {
@@ -2784,7 +2784,7 @@
           file: "core/spacetime.py:update_on_silence",
           summary: "If silence stretches well beyond prediction, gently shifts the timing mixture anchored by arrival replay.",
           equation: `<math display="block"><msub><mi>&#x2112;</mi><mtext>censored</mtext></msub><mo>=</mo><mn>0.25</mn><mo>(</mo><mo>&#x2212;</mo><mi>log</mi><msub><mi>S</mi><mi>Q</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>)</mo><mo>+</mo><mn>0.50</mn><mspace width="0.1em"/><msub><mtext>NLL</mtext><mtext>replay</mtext></msub></math>`,
-          deep: "Honest note (W1 / H10): P_world currently does not update on right-censored silence; symmetric censorship parity is slated for Colab ablation.",
+          deep: "Honest note (H10): P_world currently does not update on right-censored silence; symmetric censorship parity is slated for Colab ablation.",
           refs: ["i_time", "tail_clamp"]
         },
         {
@@ -2802,7 +2802,7 @@
           file: "core/channel.py:tick_continuous",
           summary: "When quiet with battery above its net-drain wait reserve AND unconsolidated turns in 𝒟ᵢ, gently replays 1 episode into LoRA at pure update cost.",
           equation: `<math display="block"><mi>E</mi><mo>&gt;</mo><mi>max</mi><mo>(</mo><mn>0</mn><mo>,</mo><mspace width="0.12em"/><msub><mi>r</mi><mtext>basal</mtext></msub><mo>&#x2212;</mo><msub><mi>r</mi><mtext>base</mtext></msub><mo>)</mo><mo>&#x22C5;</mo><mi>min</mi><mo>(</mo><mn>1</mn><mtext>d</mtext><mo>,</mo><mi>E</mi><mo>[</mo><mi>&#x394;</mi><mi>t</mi><mo>]</mo><mo>)</mo><mo>+</mo><msub><mi>c</mi><mtext>step</mtext></msub><mspace width="0.5em"/><mo>&#x21D2;</mo><mspace width="0.5em"/><mtext>consolidate 1 turn</mtext></math>`,
-          deep: "Burns pure update energy (zero surcharge, zero fake external MI); uses actual calm elapsed time as ema_dt_sec (B7). Surprise-gated interleaved replay is tracked in H23.",
+          deep: "Burns pure update energy (zero surcharge, zero fake external MI) using actual calm elapsed time as ema_dt_sec. Surprise-gated interleaved replay is tracked in H23.",
           refs: ["memory_split", "rich_vs_poor"]
         },
         {
@@ -2811,7 +2811,7 @@
           file: "core/channel.py:_commit_step · advance_clock",
           summary: "Holds pending reply credit open across normal human thinking pauses and never trains PPO on capped forced silence during +15m/+1d.",
           equation: `<math display="block"><mi>&#x3C4;</mi><mo>&#x223C;</mo><mtext>Exp</mtext><mo>(</mo><msub><mi>&#x3BB;</mi><mtext>exp</mtext></msub><mo>)</mo><mo>,</mo><mspace width="0.9em"/><mtext>record\_rl</mtext><mo>=</mo><mo>(</mo><msub><mi>n</mi><mtext>exp</mtext></msub><mo>&lt;</mo><msub><mi>N</mi><mtext>cap</mtext></msub><mo>)</mo></math>`,
-          deep: "Fixes B1 (42s premature punishment) and B2 (off-policy corruption). Pure event-driven SMDP sojourns are tracked in H14.",
+          deep: "Avoids premature quiet-tick punishment and off-policy forced-silence corruption. Pure event-driven SMDP sojourns are tracked in H14.",
           refs: ["channel", "mind"]
         },
         {
