@@ -31,20 +31,19 @@ class EnergyReservoir:
         self.total_energy_regen: float = 0.0
         self.total_energy_user_granted: float = 0.0
         self.manual_paused: bool = False
-        self.auto_paused: bool = False
-        self.pause_reason: str = ""
+        self.inactive: bool = False
         self.status: str = "active"
         self.cost_breakdown_cum: dict[str, float] = {"idle": 0.0, "compute": 0.0, "update": 0.0}
         self.cost_breakdown_last: dict[str, float] = dict(self.cost_breakdown_cum)
 
     @property
     def is_active(self) -> bool:
-        return (not self.manual_paused) and (not self.auto_paused)
+        return (not self.manual_paused) and (not self.inactive)
 
     def update_status(self) -> None:
         if self.manual_paused:
             self.status = "paused"
-        elif self.auto_paused:
+        elif self.inactive:
             self.status = "inactive"
         else:
             self.status = "active"
@@ -88,15 +87,14 @@ class EnergyReservoir:
         actual_regen = self._apply_supply(r_base * dt, is_user=False) if (dt > 0.0 and r_base > 0.0) else 0.0
         woke = False
 
-        if self.auto_paused and (not self.manual_paused) and self.energy_debt <= 1e-9:
+        if self.inactive and (not self.manual_paused) and self.energy_debt <= 1e-9:
             self.energy_debt = 0.0
             can_sustain = r_base > c_basal
             should_wake = (can_sustain and (self.energy > 1e-9 or (dt > 0.0 and r_base > 0.0))) or (
                 (not can_sustain) and r_base > 0.0 and self.energy >= e_max - 1e-9
             )
             if should_wake:
-                self.auto_paused = False
-                self.pause_reason = ""
+                self.inactive = False
                 self.update_status()
                 woke = True
 
@@ -114,7 +112,7 @@ class EnergyReservoir:
         c_comp = max(0.0, float(breakdown.get("compute", 0.0)))
         c_upd = max(0.0, float(breakdown.get("update", 0.0)))
 
-        if self.manual_paused or self.auto_paused:
+        if self.manual_paused or self.inactive:
             if not merge_last:
                 for k in ("idle", "compute", "update"):
                     self.cost_breakdown_last[k] = 0.0
@@ -148,8 +146,7 @@ class EnergyReservoir:
                 self.total_energy_granted += actual_regen
                 self.total_energy_regen += actual_regen
                 self.energy = 0.0
-                self.auto_paused = True
-                self.pause_reason = "energy_depleted"
+                self.inactive = True
                 self.status = "inactive"
                 newly_inactive = True
             else:
@@ -166,8 +163,7 @@ class EnergyReservoir:
             if self.physics.allow_auto_pause and c_imp >= max(0.0, self.energy - 1e-9):
                 self.energy_debt += max(0.0, c_imp - self.energy)
                 self.energy = 0.0
-                self.auto_paused = True
-                self.pause_reason = "energy_depleted"
+                self.inactive = True
                 self.status = "inactive"
                 newly_inactive = True
             else:
@@ -191,10 +187,9 @@ class EnergyReservoir:
             return 0.0, False
         actual_added = self._apply_supply(add, is_user=True)
         woke = False
-        if self.auto_paused and self.energy_debt <= 1e-9 and self.energy > 1e-9:
+        if self.inactive and self.energy_debt <= 1e-9 and self.energy > 1e-9:
             self.energy_debt = 0.0
-            self.auto_paused = False
-            self.pause_reason = ""
+            self.inactive = False
             woke = True
         self.update_status()
         return actual_added, woke
@@ -206,24 +201,17 @@ class EnergyReservoir:
         woke = False
         if want and not self.manual_paused:
             self.manual_paused = True
-            self.pause_reason = "manual_pause"
             self.status = "paused"
         elif (not want) and self.manual_paused:
-            actual_regen, woke = self.regen_while_standby(dt_paused)
             self.manual_paused = False
-            if self.auto_paused and self.energy_debt <= 1e-9 and self.energy > 1e-9:
-                self.energy_debt = 0.0
-                self.auto_paused = False
-                woke = True
-            self.pause_reason = "energy_depleted" if self.auto_paused else ""
+            actual_regen, woke = self.regen_while_standby(dt_paused)
             self.update_status()
         return actual_regen, woke
 
     def export_state(self) -> dict[str, Any]:
         return {
             "manual_paused": self.manual_paused,
-            "auto_paused": self.auto_paused,
-            "pause_reason": self.pause_reason,
+            "inactive": self.inactive,
             "status": self.status,
             "energy": self.energy,
             "energy_debt": self.energy_debt,
@@ -236,8 +224,7 @@ class EnergyReservoir:
 
     def load_state(self, st: dict[str, Any]) -> None:
         self.manual_paused = bool(st.get("manual_paused", False))
-        self.auto_paused = bool(st.get("auto_paused", False))
-        self.pause_reason = str(st.get("pause_reason", ""))
+        self.inactive = bool(st.get("inactive", False))
         self.energy = float(st.get("energy", self.physics.energy_init))
         self.energy_debt = max(0.0, float(st.get("energy_debt", 0.0)))
         self.total_energy_granted = float(st.get("total_energy_granted", self.energy))

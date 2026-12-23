@@ -732,6 +732,7 @@ class ContinuousTimeModel(nn.Module):
     def load_state(self, state: dict[str, Any]) -> None:
         if not state:
             return
+        self._replay.clear()
         saved_dim = int(state.get("ctx_dim", self.ctx_dim))
         if saved_dim != self.ctx_dim:
             self.resize_ctx_dim(saved_dim)

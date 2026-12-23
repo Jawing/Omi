@@ -22,15 +22,20 @@ def run_cli_chat(
         enable_heartbeat=True,
         state_path=state_path,
     )
+    seen_lock = threading.Lock()
     seen_ids: set[int] = {m["id"] for m in portal.snapshot()["messages"]}
     stop_evt = threading.Event()
 
     def _watch_spontaneous() -> None:
         while not stop_evt.wait(0.8):
-            for msg in portal.snapshot()["messages"]:
-                if msg["id"] not in seen_ids and msg["kind"] == "omi":
-                    seen_ids.add(msg["id"])
-                    print(f"\nOmi > {msg['text']}\nYou > ", end="", flush=True)
+            new_replies: list[str] = []
+            with seen_lock:
+                for msg in portal.snapshot()["messages"]:
+                    if msg["id"] not in seen_ids and msg["kind"] == "omi":
+                        seen_ids.add(msg["id"])
+                        new_replies.append(str(msg["text"]))
+            for txt in new_replies:
+                print(f"\nOmi > {txt}\nYou > ", end="", flush=True)
 
     watcher = threading.Thread(target=_watch_spontaneous, daemon=True)
     watcher.start()
@@ -53,7 +58,8 @@ def run_cli_chat(
                 break
             if raw == "/reset":
                 portal.reset()
-                seen_ids.clear()
+                with seen_lock:
+                    seen_ids.clear()
                 print("— reset to birth state —")
                 continue
             if raw == "/readapt":
@@ -102,11 +108,15 @@ def run_cli_chat(
                 continue
 
             snap = portal.send_user_message(raw)
-            for msg in snap["messages"]:
-                if msg["id"] not in seen_ids:
-                    seen_ids.add(msg["id"])
-                    if msg["kind"] == "omi":
-                        print(f"Omi > {msg['text']}")
+            replies: list[str] = []
+            with seen_lock:
+                for msg in snap["messages"]:
+                    if msg["id"] not in seen_ids:
+                        seen_ids.add(msg["id"])
+                        if msg["kind"] == "omi":
+                            replies.append(str(msg["text"]))
+            for txt in replies:
+                print(f"Omi > {txt}")
             time.sleep(0.05)
     finally:
         stop_evt.set()

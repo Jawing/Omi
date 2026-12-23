@@ -560,43 +560,31 @@ class OmiChatMind(nn.Module):
         }
 
     def load_state(self, state: dict[str, Any]) -> None:
-        """Shape- and version-safe restore (backward-compatible with legacy single/4-mode checkpoints)."""
+        """Shape-safe restore across same or upgraded world models (clears transient rollout buffer)."""
         if not state:
             return
+        self.buffer.clear()
         saved_dim = int(state.get("ctx_dim", self.ctx_dim))
         if saved_dim != self.ctx_dim:
             self.resize_ctx_dim(saved_dim)
         ms = state.get("model_state") or {}
         if ms:
             cur = self.state_dict()
-            compatible = {}
-            for k, v in ms.items():
-                if k in cur and tuple(v.shape) == tuple(cur[k].shape):
-                    compatible[k] = v
-                elif k == "mode_head.weight" and v.ndim == 2 and v.shape[0] >= NUM_MODES:
-                    for dst in ("reply_head.weight", "init_head.weight"):
-                        if dst in cur and dst not in ms and v.shape[1] == cur[dst].shape[1]:
-                            compatible[dst] = v[:NUM_MODES].clone()
-                elif k == "mode_head.bias" and v.ndim == 1 and v.shape[0] >= NUM_MODES:
-                    for dst in ("reply_head.bias", "init_head.bias"):
-                        if dst in cur and dst not in ms:
-                            compatible[dst] = v[:NUM_MODES].clone()
+            compatible = {k: v for k, v in ms.items() if k in cur and tuple(v.shape) == tuple(cur[k].shape)}
             if compatible:
                 self.load_state_dict(compatible, strict=False)
         self.update_count = int(state.get("update_count", 0))
         self.avg_j_rate = float(state.get("avg_j_rate", 0.0))
-        default_den = 0.0 if abs(self.avg_j_rate) < 1e-9 else 5.0
-        self.avg_j_den = float(state.get("avg_j_den", default_den))
-        self.avg_j_num = float(state.get("avg_j_num", self.avg_j_rate * self.avg_j_den))
+        self.avg_j_den = float(state.get("avg_j_den", 0.0))
+        self.avg_j_num = float(state.get("avg_j_num", 0.0))
         if state.get("last_mode_onehot") is not None:
             oh = torch.as_tensor(state["last_mode_onehot"], dtype=torch.float32)
-            if oh.numel() >= NUM_MODES:
-                self.last_mode_onehot = oh[:NUM_MODES].clone()
+            if oh.numel() == NUM_MODES:
+                self.last_mode_onehot = oh.clone()
         probs = list(state.get("last_mode_probs") or [0.5, 0.5])
-        if len(probs) >= NUM_MODES:
-            p2 = probs[:NUM_MODES]
-            s = sum(p2)
-            self.last_mode_probs = [round(x / s, 4) for x in p2] if s > 1e-6 else [0.5, 0.5]
+        if len(probs) == NUM_MODES:
+            s = sum(probs)
+            self.last_mode_probs = [round(x / s, 4) for x in probs] if s > 1e-6 else [0.5, 0.5]
         self.last_incoming_speak_prob = float(state.get("last_incoming_speak_prob", self.last_mode_probs[MODE_EXPRESS]))
         self.last_express_rate_hz = float(state.get("last_express_rate_hz", self.physics.world_cadence_rate))
         self.last_ci_peer_to_omi = float(state.get("last_ci_peer_to_omi", 0.0))

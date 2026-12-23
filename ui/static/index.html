@@ -1073,7 +1073,7 @@
       const orb = $("presenceOrb");
       const active = snap.active !== false;
       const manualPaused = Boolean(snap.manual_paused);
-      const autoPaused = Boolean(snap.auto_paused);
+      const isInactive = Boolean(snap.inactive);
       const sq = Number(snap.live_sq ?? m.sq_survival ?? 1);
 
       if (manualPaused) {
@@ -1083,7 +1083,7 @@
         $("presenceSub").textContent = `paused · 0 W · ${fmtDuration(state.baseSilenceSec)}`;
         return;
       }
-      if (autoPaused || !active) {
+      if (isInactive || !active) {
         orb.style.background = "#D6A44A";
         orb.style.animation = "none";
         orb.title = "Inactive (E = 0, 0 W) — supply +E in ≡ to activate";
@@ -1108,13 +1108,13 @@
       const lt = snap.last_turn_metrics || m;
       const active = snap.active !== false;
       const manualPaused = Boolean(snap.manual_paused);
-      const autoPaused = Boolean(snap.auto_paused);
+      const isInactive = Boolean(snap.inactive);
 
       $("msgInput").disabled = !active;
       $("btnSend").disabled = state.busy || !active;
       if (manualPaused) {
         $("msgInput").placeholder = "Paused (0 W) — open ≡ to resume";
-      } else if (autoPaused) {
+      } else if (isInactive) {
         $("msgInput").placeholder = "Inactive (E = 0) — open ≡ to grant energy";
       } else {
         $("msgInput").placeholder = "Message Omi…";
@@ -1134,13 +1134,11 @@
 
       $("badgeStep").textContent = `step ${snap.step || 0}`;
       // Keep all 5 Objective KPIs on the same scope so J = I_rel - β × c always adds up cleanly
-      const showLastTurn = Boolean(lt.step && m.i_space === 0 && (lt.c_burn !== undefined));
+      const showLastTurn = Boolean(lt.step && Number(lt.step) < Number(snap.step || 0) && (lt.c_burn !== undefined));
       const objSrc = showLastTurn ? lt : m;
       const objTitle = $("objTitle");
       if (objTitle) {
-        objTitle.textContent = (showLastTurn && Number(lt.step) < Number(snap.step || 0))
-          ? "Objective · last turn"
-          : "Objective";
+        objTitle.textContent = showLastTurn ? "Objective · last turn" : "Objective";
       }
       $("valISpace").textContent = fmtNum(objSrc.i_space, 3);
       $("valITime").textContent = fmtNum(objSrc.i_time, 3);
@@ -1180,7 +1178,7 @@
       if (manualPaused) {
         stEl.textContent = "paused";
         stEl.className = "status-tag st-paused";
-      } else if (autoPaused) {
+      } else if (isInactive) {
         stEl.textContent = "inactive";
         stEl.className = "status-tag st-inactive";
       } else {

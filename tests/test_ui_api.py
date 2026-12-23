@@ -100,15 +100,16 @@ def test_flask_api_model_display_readapt_save_fast_forward_and_ui() -> None:
         # Zero-subsidy mode (r_base = 0) drains cleanly to E = 0 inactive, then manual +1.5 E wakes
         assert client.post("/api/physics", json={"energy_regen_per_sec": 0.0}).get_json()["energy_regen_per_sec"] == 0.0
         s_ap = client.post("/api/advance_clock", json={"seconds": 86_400}).get_json()
-        assert s_ap["auto_paused"] is True and s_ap["active"] is False and s_ap["energy"] == 0.0
+        assert s_ap["inactive"] is True and s_ap["active"] is False and s_ap["energy"] == 0.0
         assert abs((s_ap["total_energy_granted"] - s_ap["energy"]) - sum(s_ap["cost_breakdown_cum"].values())) < 1e-3
 
         s_grant = client.post("/api/grant_energy", json={"amount": 1.5}).get_json()
-        assert s_grant["active"] is True and s_grant["auto_paused"] is False and abs(s_grant["energy"] - 1.5) < 1e-5
+        assert s_grant["active"] is True and s_grant["inactive"] is False and abs(s_grant["energy"] - 1.5) < 1e-5
         assert len(s_grant["messages"]) >= 1
 
         assert abs(client.post("/api/physics", json={"metabolic_beta": 2.75}).get_json()["physics"]["metabolic_beta"] - 2.75) < 1e-5
         assert client.post("/api/substrate", json={"substrate": "micro"}).get_json()["substrate_active"] == "micro"
+        assert client.post("/api/substrate", json={"substrate": "does_not_exist"}).status_code == 400
 
         # Reset wipes live state, then /api/backup/restore brings back memory + messages + saved regen setting
         sr = client.post("/api/reset", json={}).get_json()

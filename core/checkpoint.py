@@ -84,7 +84,7 @@ def create_portal_backup(portal: OmiPortal, backup_dir: str | None = None) -> di
 
 
 def load_portal_checkpoint(portal: OmiPortal, path: str, *, preserve_active_substrate: bool = True) -> dict[str, Any]:
-    """Restore a v1, v2, or v3 OmiPortal checkpoint safely across same or upgraded world models."""
+    """Restore a v3 OmiPortal checkpoint safely across same or upgraded world models."""
     abs_path = os.path.abspath(path)
     if not os.path.exists(abs_path):
         return {"loaded": False, "path": abs_path, "reason": "not_found"}
@@ -107,9 +107,14 @@ def load_portal_checkpoint(portal: OmiPortal, path: str, *, preserve_active_subs
                 portal.nodes[nid].load_state(node_state)
 
         saved_friends = payload.get("friends") or {}
-        for nid in portal.nodes:
-            if nid in saved_friends:
-                portal.friends[nid] = {f for f in saved_friends[nid] if f in portal.nodes and f != nid}
+        portal.friends = {nid: set() for nid in portal.nodes}
+        for nid, peers in saved_friends.items():
+            if nid not in portal.nodes:
+                continue
+            for f in peers or ():
+                if f in portal.nodes and f != nid:
+                    portal.friends[nid].add(f)
+                    portal.friends[f].add(nid)
 
         from core.portal import PortalExchange
 

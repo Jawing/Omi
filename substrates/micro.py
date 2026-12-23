@@ -109,12 +109,6 @@ def empirical_world_token_lps(text: str, context: list[dict[str, Any]]) -> tuple
     return toks, token_lps
 
 
-def empirical_world_log_prob(text: str, context: list[dict[str, Any]]) -> float:
-    """Mean empirical context-conditioned World Norm log-probability for the CI mock."""
-    _, lps = empirical_world_token_lps(text, context)
-    return float(sum(lps) / len(lps)) if lps else 0.0
-
-
 def _sigmoid(x: float) -> float:
     if x >= 0.0:
         z = math.exp(-min(40.0, x))

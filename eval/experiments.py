@@ -9,7 +9,7 @@ Experiments (runnable on both deterministic `micro` and real open-weight `hf_ins
   6. Persistent Information Bank (D_i) long-range retrieval, cross-agent knowledge exchange & peer isolation
   7. Alone backoff, basal & Semi-Markov TD tick-invariance, peer-adaptive cadence, E=0 auto-pause & 0 W pause
   8. Neutral birth, online token adaptation, general-language KL retention & exact checkpoint persistence
-  9. World-model hotswap across hidden dimensions, warm re-adaptation & legacy v1 checkpoint migration
+  9. World-model hotswap across hidden dimensions, warm re-adaptation & cross-model v3 restore
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ import tempfile
 from typing import Any
 
 import numpy as np
-import torch
 
 from config import ChatPhysicsConfig, RLConfig, SubstrateConfig
 from core.channel import OmiChatRoom
@@ -571,7 +570,7 @@ def exp_silence_respect_fuel_autopause_and_manual_pause(
     room_ap.send_message("You", "Remember this moment before the long quiet.", force_mode=MODE_SILENCE)
     steps_before_pause = room_ap.step_count
     room_ap.advance_clock(86_400.0, simulate=False)
-    stayed_auto_paused = room_ap.auto_paused and (not room_ap.is_active) and (room_ap.energy == 0.0)
+    stayed_auto_paused = room_ap.inactive and (not room_ap.is_active) and (room_ap.energy == 0.0)
     steps_at_pause = room_ap.step_count
     room_ap.tick_continuous(dt_beat_override=3.5, force_mode=MODE_EXPRESS)
     zero_compute_while_auto_paused = room_ap.step_count == steps_at_pause
@@ -593,11 +592,11 @@ def exp_silence_respect_fuel_autopause_and_manual_pause(
         rl_cfg=RLConfig(seed=seed),
     )
     for idx in range(6):
-        if room_reg.auto_paused:
+        if room_reg.inactive:
             break
         room_reg.send_message("You", f"Burst spend {idx} to hit inactive then auto-regenerate.", dt_override=0.5, force_mode=MODE_EXPRESS)
     hit_empty_on_burst = (
-        room_reg.auto_paused
+        room_reg.inactive
         and room_reg.energy == 0.0
         and abs((room_reg.total_energy_granted - (room_reg.energy - room_reg.energy_debt)) - sum(room_reg.cost_breakdown_cum.values())) < 1e-4
     )
@@ -731,7 +730,7 @@ def exp_token_adaptation_non_forgetting_and_persistence(
 def exp_hotswap_and_backward_compatibility(
     substrate: str = "micro", seed: int = 42, *, hf_model: str | None = None, device: str = "auto"
 ) -> dict[str, Any]:
-    """Basis: modular world-model hotswap across hidden dimensions, warm re-adaptation, and legacy v1 checkpoint load."""
+    """Basis: modular world-model hotswap across hidden dimensions, warm re-adaptation, and cross-model v3 restore."""
     portal = OmiPortal(
         physics=ChatPhysicsConfig(log_dir=None, energy_init=4.0, allow_auto_pause=False),
         substrate_cfg=_make_sub_cfg(substrate, hf_model, device),
@@ -792,57 +791,13 @@ def exp_hotswap_and_backward_compatibility(
             and alt_sub2.adapter_stats("local")["delta_norm"] > 1e-4
         )
 
-        # 4. Backward compatibility: synthetic legacy v1 (4-mode, single adapter_state, episodic_replay) checkpoint
-        v1_path = os.path.join(td, "legacy_v1.pt")
-        v1_payload = {
-            "format_version": 1,
-            "substrate_active": "hf_instruct",
-            "friends": {"local": ["peer-1"], "peer-1": ["local"]},
-            "exchanges": [],
-            "nodes": {
-                "local": {
-                    "node_id": "local",
-                    "owner_name": "You",
-                    "adapter_state": {"lora_a": {"l24_q_proj": torch.zeros(4, 576)}, "lora_b": {"l24_q_proj": torch.zeros(576, 4)}},
-                    "mind_state": {
-                        "ctx_dim": 64,
-                        "model_state": {
-                            "mode_head.weight": torch.zeros(4, 48),
-                            "mode_head.bias": torch.tensor([0.1, 0.2, -0.1, -0.2]),
-                        },
-                        "last_mode_probs": [0.25, 0.25, 0.25, 0.25],
-                    },
-                    "spacetime_state": {"ctx_dim": 64, "model_state": {}, "peer_states": {}},
-                    "energy": 1.75,
-                    "messages": [{"id": 1, "kind": "peer", "sender": "You", "text": "Legacy v1 lived turn.", "t_rel": 5.0, "dt_prev": 5.0}],
-                    "context": [{"sender": "You", "text": "Legacy v1 lived turn.", "t_rel": 5.0}],
-                    "episodic_replay": [{"text": "Legacy v1 lived turn.", "context": [], "dt_peer": 15.0, "dt_omi": 15.0, "surprise": 2.0}],
-                }
-            },
-        }
-        torch.save(v1_payload, v1_path)
-        portal_v1 = OmiPortal(
-            physics=ChatPhysicsConfig(log_dir=None),
-            substrate_cfg=_make_sub_cfg("micro"),
-            rl_cfg=RLConfig(seed=seed),
-            peer_nodes=(("peer-1", "Peer 1", True),),
-        )
-        res_v1 = portal_v1.load_state(v1_path)
-        v1_migrated_ok = (
-            res_v1["loaded"]
-            and abs(portal_v1.primary.energy - 1.75) < 1e-5
-            and len(portal_v1.primary.memory) >= 1
-            and len(portal_v1.primary.mind.last_mode_probs) == 2
-        )
-
-    passed = hotswap_adapted and roundtrip_preserved and cross_load_ok and v1_migrated_ok
+    passed = hotswap_adapted and roundtrip_preserved and cross_load_ok
     return {
         "experiment": "hotswap_and_backward_compatibility",
         "passed": bool(passed),
         "hotswap_adapted": bool(hotswap_adapted),
         "roundtrip_preserved": bool(roundtrip_preserved),
         "cross_model_checkpoint_ok": bool(cross_load_ok),
-        "legacy_v1_migrated_ok": bool(v1_migrated_ok),
     }
 
 

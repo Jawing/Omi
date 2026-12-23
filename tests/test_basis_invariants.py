@@ -221,12 +221,13 @@ def test_fast_slow_continuous_time_ema_lora_and_legacy_checkpoint_compat() -> No
     assert abs(alpha_dialogue - (1.0 - math.exp(-1.0))) < 1e-6
     assert norm_after_dialogue > 0.55 * fast_norm
 
-    # Legacy checkpoint lacking slow_lora_* keys loads cleanly and syncs slow = fast
+    # Exact v3 Fast/Slow export & roundtrip preserves both slow and fast norms plus exported delta_norm
     exported = ad.export_state()
-    legacy_blob = {k: v for k, v in exported.items() if not k.startswith("slow_")}
+    assert abs(float(exported["delta_norm"]) - norm_after_dialogue) < 1e-4
     ad2 = OmiLoRAAdapter(specs, d_model=32, model_id="test-model", rank=4, ema_tau_sec=45.0, seed=11)
-    assert ad2.load_state(legacy_blob) is True
-    assert abs(ad2.delta_frob_norm(use_slow=True) - ad2.delta_frob_norm(use_slow=False)) < 1e-3
+    assert ad2.load_state(exported) is True
+    assert abs(ad2.delta_frob_norm(use_slow=True) - norm_after_dialogue) < 1e-3
+    assert abs(ad2.delta_frob_norm(use_slow=False) - fast_norm) < 1e-3
 
 
 def test_model_size_invariant_energy_scaling_and_timing_reserve() -> None:
@@ -271,9 +272,7 @@ def test_model_size_invariant_energy_scaling_and_timing_reserve() -> None:
 
 
 def test_decoupled_reply_vs_init_heads_rvi_centering_and_mixed_dt_zero_kl() -> None:
-    """Verify decoupled Marked TPP heads (reply_head vs init_head), exact 0-KL across mixed dt_beat/dt_sec, and legacy migration."""
-    import torch
-
+    """Verify decoupled Marked TPP heads (reply_head vs init_head) and exact 0-KL across mixed dt_beat/dt_sec."""
     from core.mind import build_policy_scalars
 
     mind = OmiChatMind(ChatPhysicsConfig(), RLConfig(seed=13, lr_policy=2e-2), ctx_dim=32, seed=13)
@@ -321,14 +320,6 @@ def test_decoupled_reply_vs_init_heads_rvi_centering_and_mixed_dt_zero_kl() -> N
     # 3. Soft RVI reference anchor keeps V(0) bounded near 0
     v0 = mind_mix.value_estimate(np.zeros(32, dtype=np.float32), np.zeros(mind_mix.SCALAR_DIM, dtype=np.float32))
     assert abs(v0) < 0.5
-
-    # 4. Backward compatibility: legacy single mode_head checkpoint migrates into BOTH reply_head and init_head
-    legacy_w = torch.full((2, mind.hidden_dim), 0.12, dtype=torch.float32)
-    legacy_b = torch.tensor([-0.25, 0.25], dtype=torch.float32)
-    mind_leg = OmiChatMind(ChatPhysicsConfig(), RLConfig(seed=31), ctx_dim=32, seed=31)
-    mind_leg.load_state({"ctx_dim": 32, "model_state": {"mode_head.weight": legacy_w, "mode_head.bias": legacy_b}})
-    assert torch.allclose(mind_leg.reply_head.bias, legacy_b)
-    assert torch.allclose(mind_leg.init_head.bias, legacy_b)
 
 
 def test_multi_edge_symmetric_silence_heartbeat_and_per_peer_speech_isolation() -> None:
@@ -587,15 +578,6 @@ def test_operational_status_and_uncapped_realized_mi_compatibility() -> None:
     room = portal.primary
     assert room.status == "active"
 
-    # Even with strongly positive or negative ema_external_mi, status stays strictly operational
-    room.step_count = 10
-    room.ema_external_mi = 1.5
-    room._update_status()
-    assert room.status == "active"
-    room.ema_external_mi = -1.5
-    room._update_status()
-    assert room.status == "active"
-
     room.set_paused(True)
     assert room.status == "paused"
     room.set_paused(False)
@@ -749,5 +731,88 @@ def test_ctx_proj_model_id_hotswap_and_lazy_restore() -> None:
     # No-op swap to current substrate must leave live adapter untouched
     portal.set_substrate("micro")
     assert math.isclose(portal.shared_router.get("micro").adapter_stats(primary.node_id)["delta_norm"], norm_a, rel_tol=1e-4)
+
+
+def test_b11_restore_buffers_peer_cap_mid_ff_wake_and_lazy_stats() -> None:
+    """Verify B11 fixes: same-model load clears RL/timing buffers, >160-msg peer forwarding, mid-ff wake, readapt sync, lazy stats."""
+    from substrates.hf_open import HFOpenSubstrate
+    from substrates.micro import MicroStatisticalSubstrate
+    from substrates.router import SubstrateRouter
+
+    # 1. Same-model load_state must clear transient mind.buffer and spacetime._replay
+    room = OmiChatRoom(
+        physics=ChatPhysicsConfig(log_dir=None, allow_auto_pause=False),
+        substrate_cfg=SubstrateConfig(active_substrate="micro"),
+        rl_cfg=RLConfig(seed=42),
+    )
+    ckpt0 = room.export_state()
+    room.send_message("You", "First live turn initializes prior h_ctx.", dt_override=10.0, force_mode=MODE_SILENCE)
+    room.send_message("You", "Second live turn populates RL and timing replay buffers.", dt_override=15.0, force_mode=MODE_SILENCE)
+    assert len(room.mind.buffer) >= 1 and len(room.spacetime._replay) >= 1
+    room.load_state(ckpt0)
+    assert len(room.mind.buffer) == 0 and len(room.spacetime._replay) == 0
+
+    # 2. Peer spontaneous forwarding continues cleanly even after node.messages reaches the 160-message ring cap
+    portal = OmiPortal(
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=5.0, allow_auto_pause=False),
+        substrate_cfg=SubstrateConfig(active_substrate="micro"),
+        rl_cfg=RLConfig(seed=42),
+        peer_nodes=(("peer-1", "Peer 1", True),),
+    )
+    peer = portal.nodes["peer-1"]
+    for idx in range(165):
+        peer.send_message("Peer 1", f"Historical peer turn {idx}", dt_override=5.0, force_mode=MODE_SILENCE)
+    assert len(peer.messages) == 160
+    ex_before = len(portal.exchanges)
+    portal.advance_clock(900.0, simulate=True)
+    assert len(portal.exchanges) > ex_before, "Expected peer spontaneous forwarding to keep firing past 160-msg cap"
+
+    # 3. Mid-fast-forward E = 0 under r_base > basal wakes at dt_wake and resumes active simulation instead of skipping the rest
+    room_ff = OmiChatRoom(
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=0.04, energy_max=6.0, energy_regen_per_sec=0.0012, allow_auto_pause=True),
+        substrate_cfg=SubstrateConfig(active_substrate="micro"),
+        rl_cfg=RLConfig(seed=42),
+    )
+    room_ff.send_message("You", "Low energy before long quiet fast-forward.", dt_override=5.0, force_mode=MODE_SILENCE)
+    steps_start = room_ff.step_count
+    snap_ff = room_ff.advance_clock(3600.0, simulate=True)
+    assert snap_ff["active"] is True and snap_ff["inactive"] is False
+    assert snap_ff["step"] > steps_start + 2
+    assert abs((snap_ff["total_energy_granted"] - snap_ff["energy"]) - sum(snap_ff["cost_breakdown_cum"].values())) < 1e-3
+
+    # 4. readapt_to_substrate refreshes peer_last_h_ctx[owner] after hotswap and syncs energy metrics
+    router = SubstrateRouter(SubstrateConfig(active_substrate="micro"))
+    sub_b = MicroStatisticalSubstrate(name="micro_b", model_id="micro-b-sync", hidden_dim=96)
+    router.register(sub_b)
+    room_ra = OmiChatRoom(
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=0.5, allow_auto_pause=True),
+        substrate_cfg=SubstrateConfig(active_substrate="micro"),
+        rl_cfg=RLConfig(seed=42),
+        router=router,
+    )
+    room_ra.send_message("You", "North mast barometer telemetry.", dt_override=12.0, force_mode=MODE_SILENCE)
+    room_ra.set_substrate("micro_b")
+    room_ra.peer_last_h_ctx[room_ra.owner_name] = np.zeros(96, dtype=np.float32)
+    room_ra.readapt_to_substrate(steps=1)
+    assert np.allclose(room_ra.peer_last_h_ctx[room_ra.owner_name], room_ra.cached_h_ctx)
+    assert float(np.linalg.norm(room_ra.peer_last_h_ctx[room_ra.owner_name])) > 0.1
+
+    # 5. Lazy unloaded HFOpenSubstrate surfaces restored delta_norm/updates from _pending_adapter_states immediately
+    lazy_hf = HFOpenSubstrate(model_id="Qwen/Qwen2.5-1.5B-Instruct")
+    assert lazy_hf.load_adapter(
+        "local",
+        {
+            "kind": "hf_lora_adapter",
+            "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
+            "delta_norm": 0.4215,
+            "kl_last": 0.031,
+            "kl_gamma": 0.35,
+            "updates": 7,
+            "n_params": 12345,
+        },
+    )
+    st_lazy = lazy_hf.adapter_stats("local")
+    assert abs(st_lazy["delta_norm"] - 0.4215) < 1e-5 and st_lazy["updates"] == 7.0
+
 
 

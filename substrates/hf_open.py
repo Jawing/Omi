@@ -191,13 +191,15 @@ class OmiLoRAAdapter(nn.Module):
             "slow_lora_a": {k: v.detach().cpu().to(torch.float16) for k, v in self.slow_lora_a.items()},
             "slow_lora_b": {k: v.detach().cpu().to(torch.float16) for k, v in self.slow_lora_b.items()},
             "slow_time_mlp": {k: v.detach().cpu() for k, v in self.slow_time_mlp.state_dict().items()},
+            "delta_norm": round(self.delta_frob_norm(), 5),
+            "n_params": int(self.n_params),
             "kl_gamma": float(self.kl_gamma),
             "kl_last": float(self.kl_last),
             "updates": int(self.updates),
         }
 
     def load_state(self, state: dict[str, Any]) -> bool:
-        """Shape- and model-safe restore (backward-compatible with checkpoints lacking slow EMA tensors)."""
+        """Shape- and model-safe restore of Fast/Slow LoRA and continuous time embedding weights."""
         if not isinstance(state, dict) or not state:
             return False
         if state.get("kind") and state.get("kind") != "hf_lora_adapter":
@@ -209,7 +211,9 @@ class OmiLoRAAdapter(nn.Module):
 
         lora_a_in = state.get("lora_a") or {}
         lora_b_in = state.get("lora_b") or {}
-        if not lora_a_in or not lora_b_in:
+        slow_a_in = state.get("slow_lora_a") or {}
+        slow_b_in = state.get("slow_lora_b") or {}
+        if not lora_a_in or not lora_b_in or not slow_a_in or not slow_b_in:
             return False
 
         # Pre-validate all overlapping tensor shapes before mutating any weights
@@ -232,10 +236,7 @@ class OmiLoRAAdapter(nn.Module):
                 if k not in tm_in or tuple(tm_in[k].shape) != tuple(v.shape):
                     return False
 
-        slow_a_in = state.get("slow_lora_a") or lora_a_in
-        slow_b_in = state.get("slow_lora_b") or lora_b_in
-        slow_tm_in = state.get("slow_time_mlp") or tm_in
-
+        slow_tm_in = state.get("slow_time_mlp") or {}
         with torch.no_grad():
             for k, t in lora_a_in.items():
                 if k in self.lora_a:
@@ -981,6 +982,15 @@ class HFOpenSubstrate(WorldNormSubstrate):
         with self._infer_lock:
             ad = self._adapters.get(node_id)
             if ad is None:
+                pending = self._pending_adapter_states.get(node_id)
+                if pending:
+                    return {
+                        "delta_norm": round(float(pending.get("delta_norm", 0.0)), 5),
+                        "kl_last": round(float(pending.get("kl_last", 0.0)), 5),
+                        "kl_gamma": round(float(pending.get("kl_gamma", self.kl_init_gamma)), 4),
+                        "updates": float(pending.get("updates", 0.0)),
+                        "n_params": float(pending.get("n_params", 0.0)),
+                    }
                 return {"delta_norm": 0.0, "kl_last": 0.0, "kl_gamma": self.kl_init_gamma, "updates": 0.0, "n_params": 0.0}
             return {
                 "delta_norm": round(ad.delta_frob_norm(), 5),

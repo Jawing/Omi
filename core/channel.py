@@ -167,13 +167,9 @@ class OmiChatRoom:
         self.peer_last_mode_oh: dict[str, torch.Tensor] = {self.owner_name: self.mind.last_mode_onehot.clone()}
 
         self.reservoir = EnergyReservoir(self.physics)
-        self.ema_external_mi: float = 0.0
-        self.ema_cost: float = 0.0
         self.consolidate_steps: int = 0
         self.portal_turns: int = 0
-        self.last_retrieved_count: int = 0
         self.last_mode: str = "hold_silence"
-        self.last_ci_rev: float = 0.0
         self.last_sq: float = 1.0
 
         self._next_id = 1
@@ -217,7 +213,7 @@ class OmiChatRoom:
             "beta": round(float(self.physics.metabolic_beta), 4),
             "active": True,
             "manual_paused": False,
-            "auto_paused": False,
+            "inactive": False,
             "sq_survival": 1.0,
             "sp_survival": 1.0,
             "mu_tau": round(self.spacetime.mu0, 4),
@@ -285,12 +281,8 @@ class OmiChatRoom:
         return self.reservoir.manual_paused
 
     @property
-    def auto_paused(self) -> bool:
-        return self.reservoir.auto_paused
-
-    @property
-    def pause_reason(self) -> str:
-        return self.reservoir.pause_reason
+    def inactive(self) -> bool:
+        return self.reservoir.inactive
 
     @property
     def status(self) -> str:
@@ -353,10 +345,12 @@ class OmiChatRoom:
         self.last_metrics["energy_regen_per_sec"] = round(max(0.0, float(self.physics.energy_regen_per_sec)), 6)
         self.last_metrics["active"] = bool(self.is_active)
         self.last_metrics["manual_paused"] = bool(self.manual_paused)
-        self.last_metrics["auto_paused"] = bool(self.auto_paused)
+        self.last_metrics["inactive"] = bool(self.inactive)
         if self.manual_paused:
             self.last_metrics["mode"] = "paused"
-        elif (woke or self.is_active) and self.last_metrics.get("mode") in ("inactive", "auto_paused", "paused"):
+        elif self.inactive:
+            self.last_metrics["mode"] = "inactive"
+        elif (woke or self.is_active) and self.last_metrics.get("mode") in ("inactive", "paused"):
             self.last_metrics["mode"] = "hold_silence"
 
     def _regen_while_standby(self, dt_sec: float, now_t: float) -> tuple[float, bool]:
@@ -420,9 +414,6 @@ class OmiChatRoom:
             _, woke = self.reservoir.set_paused(paused, dt_paused=dt_paused)
             self._sync_energy_metrics(woke=woke)
             return self.snapshot()
-
-    def _update_status(self) -> None:
-        self.reservoir.update_status()
 
     def reset(self) -> dict[str, Any]:
         """Explicit user reset / fresh neutral birth."""
@@ -511,20 +502,6 @@ class OmiChatRoom:
         mflops = float(info.get("mflops", 0.0))
         u_cost = float(info.get("update_cost", 0.0004 * (mflops / 1000.0)))
         return max(0.0, u_cost)
-
-    def consolidate_step(self) -> dict[str, Any]:
-        """Run one explicit energy-metered consolidation step from InformationBank D_i (zero fake external MI)."""
-        with self._lock:
-            if not self.is_active or len(self.memory) == 0:
-                return self.snapshot()
-            now_t = self.now()
-            c_upd = self._run_consolidate(now_t, ema_dt_override=float(self.substrate_cfg.ema_tau_sec))
-            if c_upd > 0.0:
-                self._burn_fuel({"update": c_upd}, now_t, merge_last=False)
-                self.cum_cost += c_upd
-                self.cum_j -= float(self.physics.metabolic_beta) * c_upd
-            self.last_metrics["energy"] = round(self.energy, 4)
-            return self.snapshot()
 
     def _express_outward(
         self,
@@ -628,8 +605,6 @@ class OmiChatRoom:
         j_net = est.i_rel - beta_now * total_c
 
         if is_incoming:
-            self.ema_external_mi = 0.72 * self.ema_external_mi + 0.28 * est.i_rel
-            self.ema_cost = 0.75 * self.ema_cost + 0.25 * total_c
             self.last_turn_metrics = {
                 "i_space": round(float(est.i_space), 4),
                 "i_speech": round(float(est.i_speech), 4),
@@ -641,15 +616,11 @@ class OmiChatRoom:
                 "beta": round(float(beta_now), 4),
                 "step": int(self.step_count + 1),
             }
-        else:
-            self.ema_cost = 0.80 * self.ema_cost + 0.20 * total_c
 
-        self.last_mode = "inactive" if self.auto_paused else action.mode_name
-        self.last_ci_rev = action.ci_peer_to_omi
+        self.last_mode = "inactive" if self.inactive else action.mode_name
         self.last_sq = est.sq_survival
-        self.last_retrieved_count = int(retrieved_count)
         self.step_count += 1
-        self._update_status()
+        self.reservoir.update_status()
 
         self.cum_i_rel += est.i_rel
         self.cum_cost += total_c
@@ -681,7 +652,7 @@ class OmiChatRoom:
             "beta": round(beta_now, 4),
             "active": bool(self.is_active),
             "manual_paused": bool(self.manual_paused),
-            "auto_paused": bool(self.auto_paused),
+            "inactive": bool(self.inactive),
             "sq_survival": round(est.sq_survival, 4),
             "sp_survival": round(est.sp_survival, 4),
             "mu_tau": round(mu_display, 4),
@@ -1220,6 +1191,26 @@ class OmiChatRoom:
             self.cached_h_ctx, scalars, base_rate_hz=self.spacetime.peer_cadence_rate(owner)
         )
 
+    def _advance_standby_until_wake(self, remaining: float) -> float:
+        """Advance clock through 0 W inactive standby until r_base wakes the node or `remaining` ends."""
+        dt_wake = self.reservoir.standby_wake_delay()
+        if dt_wake is None:
+            self.time_offset_sec += remaining
+            self.last_beat_t = self.now()
+            return 0.0
+        if remaining < dt_wake - 1e-6:
+            self.time_offset_sec += remaining
+            now_t = self.now()
+            self.last_beat_t = now_t
+            self._regen_while_standby(remaining, now_t)
+            return 0.0
+        step_wake = dt_wake if dt_wake > 0.0 else 1e-6
+        self.time_offset_sec += step_wake
+        now_t = self.now()
+        self.last_beat_t = now_t
+        self._regen_while_standby(step_wake, now_t)
+        return max(0.0, remaining - dt_wake)
+
     def advance_clock(
         self,
         seconds: float,
@@ -1239,27 +1230,9 @@ class OmiChatRoom:
 
             remaining = total_sec
             r_base = max(0.0, float(self.physics.energy_regen_per_sec))
-            if self.auto_paused:
-                dt_wake = self.reservoir.standby_wake_delay()
-                if dt_wake is None:
-                    self.time_offset_sec += remaining
-                    self.last_beat_t = self.now()
-                    return self.snapshot()
-                if remaining < dt_wake - 1e-6:
-                    self.time_offset_sec += remaining
-                    now_t = self.now()
-                    self.last_beat_t = now_t
-                    self._regen_while_standby(remaining, now_t)
-                    return self.snapshot()
-                if dt_wake > 0.0:
-                    self.time_offset_sec += dt_wake
-                    now_t = self.now()
-                    self.last_beat_t = now_t
-                    self._regen_while_standby(dt_wake, now_t)
-                    remaining -= dt_wake
-                else:
-                    self._regen_while_standby(1e-6, self.now())
-                if remaining <= 1e-3:
+            if self.inactive:
+                remaining = self._advance_standby_until_wake(remaining)
+                if remaining <= 1e-3 or not self.is_active:
                     return self.snapshot()
 
             if not simulate:
@@ -1281,13 +1254,20 @@ class OmiChatRoom:
             net_drain = float(self.physics.basal_cost_per_sec) - r_base
 
             for _ in range(max_iters):
-                if remaining <= 1e-3 or not self.is_active:
+                if remaining <= 1e-3 or self.manual_paused:
                     break
+                if self.inactive:
+                    remaining = self._advance_standby_until_wake(remaining)
+                    if remaining <= 1e-3 or not self.is_active:
+                        break
+                    continue
 
                 elapsed_owner = max(0.0, self.now() - self.peer_last_t.get(self.owner_name, 0.0))
+                est_speak_cost = float(self.router.ema_cost.get(self.router.active_name, self.router.get().nominal_cost))
                 lam_exp = self._current_silence_hazard()
                 on_policy = (n_exp < express_cap)
-                le = lam_exp if on_policy else 0.0
+                can_afford = (self.energy >= est_speak_cost)
+                le = lam_exp if (on_policy and can_afford) else 0.0
 
                 if le > 1e-9:
                     u = max(1e-12, float(self._sim_rng.random()))
@@ -1306,11 +1286,16 @@ class OmiChatRoom:
                 else:
                     dt_empty = float("inf")
 
-                dt_step = min(remaining, tau_event, dt_cp, dt_empty)
+                if (not can_afford) and on_policy and net_drain < -1e-12:
+                    dt_afford = ((est_speak_cost - self.energy) / (-net_drain)) + 0.05
+                else:
+                    dt_afford = float("inf")
+
+                dt_step = min(remaining, tau_event, dt_cp, dt_empty, dt_afford)
                 if dt_step <= 1e-3:
                     dt_step = min(remaining, 0.25)
 
-                if tau_event <= min(remaining, dt_cp, dt_empty) and le > 1e-9:
+                if tau_event <= min(remaining, dt_cp, dt_empty, dt_afford) and le > 1e-9:
                     n_exp += 1
                     self.tick_continuous(
                         dt_beat_override=dt_step,
@@ -1330,7 +1315,9 @@ class OmiChatRoom:
                 remaining -= dt_step
 
             if remaining > 1e-3:
-                if self.is_active:
+                if self.inactive:
+                    remaining = self._advance_standby_until_wake(remaining)
+                if remaining > 1e-3 and self.is_active:
                     self.tick_continuous(
                         dt_beat_override=remaining,
                         force_mode=MODE_SILENCE,
@@ -1338,11 +1325,6 @@ class OmiChatRoom:
                         allow_idle_consolidate=False,
                         record_rl=False,
                     )
-                elif self.auto_paused:
-                    self.time_offset_sec += remaining
-                    now_t = self.now()
-                    self.last_beat_t = now_t
-                    self._regen_while_standby(remaining, now_t)
             return self.snapshot()
 
     def _stash_active_adapter(self) -> None:
@@ -1364,6 +1346,7 @@ class OmiChatRoom:
                 self._sync_ctx_dim(sub.hidden_size, model_id=target_mid)
             n_run = min(max(0, int(steps)), len(self.memory))
             now_t = self.now()
+            owner = self.owner_name
             total_upd = 0.0
             for _ in range(n_run):
                 if not self.is_active:
@@ -1374,8 +1357,9 @@ class OmiChatRoom:
                     total_upd += burned
                     self.cum_cost += burned
                     self.cum_j -= float(self.physics.metabolic_beta) * burned
-            if n_run == 0 and self.context:
-                owner = self.owner_name
+            if n_run > 0:
+                self.peer_last_h_ctx[owner] = self.cached_h_ctx.copy()
+            elif self.context:
                 h_enc = sub.encode_context(
                     self.context[-self.physics.max_context_turns :],
                     dt_peer_sec=max(0.5, now_t - self.peer_last_t.get(owner, 0.0)),
@@ -1386,7 +1370,7 @@ class OmiChatRoom:
                 self.cached_h_ctx = h_enc
                 self.peer_last_h_ctx[owner] = h_enc.copy()
             self._stash_active_adapter()
-            self.last_metrics["energy"] = round(self.energy, 4)
+            self._sync_energy_metrics()
             self.logger.log("readapt", {"node_id": self.node_id, "model_id": sub.model_id, "steps": n_run})
             return self.snapshot()
 
@@ -1463,7 +1447,6 @@ class OmiChatRoom:
                 "physics_cfg": self.physics.to_dict(),
                 "substrate_cfg": self.substrate_cfg.to_dict(),
                 "rl_cfg": self.rl_cfg.to_dict(),
-                "adapter_state": self._adapters_by_model.get(active_mid, {}),
                 "adapters_by_model": dict(self._adapters_by_model),
                 "memory_bank": self.memory.export_state(),
                 "mind_state": self.mind.export_state(),
@@ -1478,12 +1461,9 @@ class OmiChatRoom:
                 "peer_msg_count": dict(self.peer_msg_count),
                 **self.reservoir.export_state(),
                 "metabolic_beta": self.physics.metabolic_beta,
-                "ema_external_mi": self.ema_external_mi,
-                "ema_cost": self.ema_cost,
                 "consolidate_steps": self.consolidate_steps,
                 "portal_turns": self.portal_turns,
                 "last_mode": self.last_mode,
-                "last_ci_rev": self.last_ci_rev,
                 "last_sq": self.last_sq,
                 "next_id": self._next_id,
                 "messages": [m.to_dict() for m in self.messages],
@@ -1499,7 +1479,7 @@ class OmiChatRoom:
             }
 
     def load_state(self, st: dict[str, Any]) -> None:
-        """Backward-compatible restore across model swaps and v1/v2/v3 checkpoints (never crashes on shape mismatch)."""
+        """Restore a v3 agent checkpoint safely across same or upgraded world models."""
         if not st:
             return
         with self._lock:
@@ -1519,17 +1499,12 @@ class OmiChatRoom:
                     if f.name != "seed" and f.name in saved_rl:
                         setattr(self.rl_cfg, f.name, saved_rl[f.name])
 
-            # 1. Restore model-keyed adapter table (with v1 single adapter_state migration)
+            # 1. Restore model-keyed adapter table and load matching adapter for current active substrate
             self._adapters_by_model = {}
             for mid, ad_st in (st.get("adapters_by_model") or {}).items():
                 if isinstance(ad_st, dict) and ad_st:
                     self._adapters_by_model[str(mid)] = ad_st
-            legacy_ad = st.get("adapter_state")
-            if isinstance(legacy_ad, dict) and legacy_ad:
-                leg_mid = str(legacy_ad.get("model_id") or st.get("active_model_id") or active_mid)
-                self._adapters_by_model.setdefault(leg_mid, legacy_ad)
 
-            # Load matching adapter for the CURRENT active substrate (gracefully skip foreign models/shapes)
             candidate_ad = self._adapters_by_model.get(active_mid)
             if candidate_ad:
                 loaded_ok = sub.load_adapter(self.node_id, candidate_ad)
@@ -1577,14 +1552,9 @@ class OmiChatRoom:
 
             self.reservoir.load_state(st)
             self.physics.metabolic_beta = float(st.get("metabolic_beta", self.physics.metabolic_beta))
-            self.ema_external_mi = float(st.get("ema_external_mi", 0.0))
-            self.ema_cost = float(st.get("ema_cost", 0.0))
             self.consolidate_steps = int(st.get("consolidate_steps", 0))
             self.portal_turns = int(st.get("portal_turns", 0))
             self.last_mode = str(st.get("last_mode", "hold_silence"))
-            if self.last_mode in ("consolidate", "reflect"):
-                self.last_mode = "hold_silence"
-            self.last_ci_rev = float(st.get("last_ci_rev", 0.0))
             self.last_sq = float(st.get("last_sq", 1.0))
             self._next_id = int(st.get("next_id", 1))
             self.messages = [ChatMessage.from_dict(m) for m in (st.get("messages") or [])]
@@ -1593,11 +1563,6 @@ class OmiChatRoom:
                 self.memory.load_state(st["memory_bank"])
             else:
                 self.memory.reset()
-                self.memory.migrate_legacy(
-                    episodic_replay=st.get("episodic_replay"),
-                    messages=st.get("messages"),
-                    owner_name=self.owner_name,
-                )
 
             self.telemetry = list(st.get("telemetry") or [])
             self.step_count = int(st.get("step_count", 0))
@@ -1622,19 +1587,16 @@ class OmiChatRoom:
                 "device": str(getattr(sub, "device", "cpu")),
                 "active": bool(self.is_active),
                 "manual_paused": bool(self.manual_paused),
-                "auto_paused": bool(self.auto_paused),
+                "inactive": bool(self.inactive),
                 "energy": round(float(self.energy), 4),
                 "energy_max": round(float(self.physics.energy_max), 4),
                 "energy_pct": round(100.0 * self.energy / max(1e-6, float(self.physics.energy_max)), 1),
                 "beta": round(float(self.physics.metabolic_beta), 4),
-                "ema_external_mi": round(float(self.ema_external_mi), 4),
-                "ema_cost": round(float(self.ema_cost), 4),
                 "step": int(self.step_count),
                 "portal_turns": int(self.portal_turns),
                 "memory_count": len(self.memory),
                 "last_mode": self.last_mode,
                 "last_sq": round(float(self.last_sq), 4),
-                "pause_reason": self.pause_reason,
                 "status": self.status,
             }
 
@@ -1682,8 +1644,7 @@ class OmiChatRoom:
                 "t_rel": round(self.now(), 2),
                 "active": bool(self.is_active),
                 "manual_paused": bool(self.manual_paused),
-                "auto_paused": bool(self.auto_paused),
-                "pause_reason": self.pause_reason,
+                "inactive": bool(self.inactive),
                 "status": self.status,
                 "energy": round(self.energy, 4),
                 "energy_debt": round(self.energy_debt, 4),

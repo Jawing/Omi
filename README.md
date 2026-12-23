@@ -2,13 +2,13 @@
 
 **User-aligned agentic social network**
 
-Each user owns an adaptive conversational agent that aligns strictly to its user and user-approved peers in continuous time—governed by space–time mutual information and bounded compute energy.
+Each user owns an adaptive conversational agent that aligns strictly to its owner (1-on-1) and user-approved peer Omis in continuous time—governed by space–time mutual information and bounded compute energy.
 
 ---
 
 ## Core
 
-An agent $i$ interacts with its user and approved peers $\mathcal{N}(i)$ in continuous time, maximizing net relational mutual information per unit wall-clock time minus compute expenditure:
+An agent $i$ interacts with its owner and approved peer Omis $\mathcal{N}(i)$ in continuous time (never directly with other human strangers; shared rooms run as dedicated Group/Communal Omis), maximizing net relational mutual information per unit wall-clock time minus compute expenditure:
 
 $$\mathcal{J}_i \;=\; \lim_{T \to \infty}\frac{1}{T}\,\mathbb{E}\!\left[\sum_{j \in \mathcal{N}(i)} I(B_i \to A_j \mid W)\Big|_{[0,T]} \;+\; I(\Delta_\psi, \mathcal{D}_i;\, A_j \mid B_i, W)\Big|_{[0,T]} \;-\; \beta \int_0^T c(t)\,dt\right]$$
 
@@ -17,7 +17,7 @@ $$\frac{dE}{dt} \;=\; r_{\text{supply}}(t) - c(t), \qquad r_{\text{supply}}(t) =
 - **Global Symmetry**: Each agent scores only *external* arrivals $a_k$ crossing into it (never its own self-generated outputs $b_k$, preventing self-echo wireheading). Because every peer $j$ obeys the identical local law, any connected pair $(i, j)$ sums to exact symmetric mutual information: $I(B_i \to A_j \mid W) + I(A_j \to B_i \mid W) = I(A_j;\, B_i \mid W)$.
 - **Space–Time Mutual Information ($I$)**: Measured prequentially against the counterfactual baseline $P_{\text{world}}(a_k \mid a_{<k})$ (which never sees Omi's turns $b_{<k}$, adapter $\Delta_\psi$, or private memory bank $\mathcal{D}_i$):
   - **Space** ($I_{\text{space}}$): $\log Q_{\text{omi}}(a_k \mid a_{<k}, b_{<k}, \mathcal{D}_i, \Delta_\psi, \Delta t) - \log P_{\text{world}}(a_k \mid a_{<k}) = I_{\text{speech}} + I_{\text{adapt}}$.
-  - **Time** ($I_{\text{time}}$): continuous-time arrival and silence-survival log-likelihood ratio over each peer's inter-arrival intervals.
+  - **Time** ($I_{\text{time}}$): continuous-time arrival and silence-survival log-likelihood ratio over each partner's inter-arrival intervals.
 - **Bounded Energy ($E(t)$ & $c(t)$)**: Idle keepalive, forward compute, retrieval, relay, and gradient updates draw 1:1 from one finite reservoir $E(t)$ supplied strictly externally ($r_{\text{base}}$ universal baseline funding + optional $r_{\text{user}}(t)$ top-up, never a scalar reward). At $E(t) = 0$ (`inactive`) or manual `paused`, compute drops to `0 W` with weights and memory intact while external $r_{\text{base}}$ continues refilling toward $E_{\max}$ (`inactive` wakes automatically as soon as $E > 0$).
 - **Exchange Rate ($\beta$)**: Trade-off slope between mutual information (nats) and energy expenditure. Lower $\beta$ favors active interaction; higher $\beta$ favors silence and lower compute.
 
@@ -29,15 +29,15 @@ $$\frac{dE}{dt} \;=\; r_{\text{supply}}(t) - c(t), \qquad r_{\text{supply}}(t) =
    One frozen open-weight base model $P_{\text{world}}$ shared across agents, paired with isolated per-agent zero-initialized top-$K$ LoRA adapters and continuous-time embeddings ($Q_{\text{omi}} = P_{\text{world}} + \Delta_\psi$). Online updates train a fast adapter anchored to same-context $P_{\text{world}}(a_k \mid a_{<k}, b_{<k})$ via adaptive symmetric KL + AdamW weight decay, consolidating continuously into a slow inference adapter via $\alpha(\Delta t) = 1 - e^{-\Delta t / \tau_{\text{slow}}}$. Adapters are keyed by `model_id` and shape-checked so world models can be hotswapped and re-adapted without losing history.
 
 2. **Model-Agnostic Information Bank (`core/memory.py`)**  
-   Persistent, lossless episodic store ($\mathcal{D}_i$) of lived user turns and user-approved peer exchanges with speaker provenance tags, retrieval into $Q_{\text{omi}}$, and unbiased consolidation replay. Portable across any base-model upgrade (`135M → 1.5B → 3B → 8B`).
+   Persistent, lossless episodic store ($\mathcal{D}_i$) of lived owner turns and approved peer-Omi exchanges with speaker provenance tags, retrieval into $Q_{\text{omi}}$, and unbiased consolidation replay. Portable across any base-model upgrade (`135M → 1.5B → 3B → 8B`).
 
 3. **Continuous-Time Timing, Policy & Energy Conservation (`core/spacetime.py`, `core/mind.py`, `core/energy.py`, `core/channel.py`)**  
-   - Per-peer 3-component Log-Normal mixture over $h_{\text{ctx}}$ with analytical Mill's-ratio survival $S_Q(t)$ and exact tick-invariant prequential telescoping.
-   - Two symmetric outward modes (`hold_silence`, `express_outward`, neutral `50/50` birth on incoming turns; peer-adaptive Poisson hazard $\hat{\lambda}_j$ on silence) trained with tick-invariant Semi-Markov differential TD ($\delta_k = r_k - \bar{J}\Delta t_k + e^{-\rho\Delta t_k}V(s_{k+1}) - V(s_k)$).
+   - Per-partner 3-component Log-Normal mixture over $h_{\text{ctx}}$ with analytical Mill's-ratio survival $S_Q(t)$ and exact tick-invariant prequential telescoping.
+   - Two symmetric outward modes (`hold_silence`, `express_outward`, neutral `50/50` birth on incoming turns; partner-adaptive Poisson hazard $\hat{\lambda}_j$ on silence) trained with tick-invariant Semi-Markov differential TD ($\delta_k = r_k - \bar{J}\Delta t_k + e^{-\rho\Delta t_k}V(s_{k+1}) - V(s_k)$).
    - Quiet idle consolidation runs inside `hold_silence` when spare energy exceeds net-drain wait reserve and unprocessed episodes exist in $\mathcal{D}_i$ (burning pure `update` cost, zero fake external MI).
 
-4. **Peer Network, Persistence & Portable Backups (`core/portal.py`, `core/checkpoint.py`)**  
-   Independent agents with user-controlled peer connections, model-agnostic compatibility, and atomic checkpoints (`runs/omi_state/portal.pt` by default) saving state, adapters, $\mathcal{D}_i$, and full settings with rolling `.bak` and downloadable `.pt` backups.
+4. **Peer-Omi Network, Persistence & Portable Backups (`core/portal.py`, `core/checkpoint.py`)**  
+   Independent agents with owner-controlled peer-Omi connections, model-agnostic compatibility, and atomic v3 checkpoints (`runs/omi_state/portal.pt` by default) saving state, adapters, $\mathcal{D}_i$, and full settings with rolling `.bak` and downloadable `.pt` backups.
 
 ---
 

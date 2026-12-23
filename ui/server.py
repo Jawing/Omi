@@ -173,7 +173,9 @@ def create_app(
     @app.post("/api/substrate")
     def post_substrate() -> Any:
         body = request.get_json(silent=True) or {}
-        name = str(body.get("substrate", "hf_instruct"))
+        name = str(body.get("substrate", "hf_instruct")).strip()
+        if name not in active_portal.shared_router.substrates:
+            return jsonify({"error": f"Unknown substrate: {name}"}), 400
         raw_steps = _parse_int(body.get("readapt_steps"), 0)
         if raw_steps is None:
             return jsonify({"error": "readapt_steps must be an integer"}), 400

@@ -57,11 +57,11 @@ def test_baseline_regen_standby_pause_settings_persistence_and_backups() -> None
         portal.add_friend("peer-2")
         # Burst spend exceeds r_base and drains cleanly to E = 0 inactive with exact 1:1 debt accounting (no free compute)
         for idx in range(6):
-            if portal.primary.auto_paused:
+            if portal.primary.inactive:
                 break
             portal.send_user_message(f"Burst turn {idx} opening a private channel.", dt_override=0.5, force_mode=MODE_EXPRESS)
         s_empty = portal.snapshot()
-        assert s_empty["auto_paused"] is True and s_empty["status"] == "inactive" and s_empty["energy"] == 0.0
+        assert s_empty["inactive"] is True and s_empty["status"] == "inactive" and s_empty["energy"] == 0.0
         debt0 = s_empty["energy_debt"]
         assert debt0 > 0.0
         assert abs((s_empty["total_energy_granted"] - (s_empty["energy"] - debt0)) - sum(s_empty["cost_breakdown_cum"].values())) < 1e-3
@@ -76,11 +76,11 @@ def test_baseline_regen_standby_pause_settings_persistence_and_backups() -> None
         # Partial quiet time (< debt / r_base) pays down exact debt at 0 W without premature wake
         dt_partial = max(1.0, 0.5 * debt0 / 0.0012)
         s_part = portal.advance_clock(dt_partial)
-        assert s_part["auto_paused"] is True and s_part["energy"] == 0.0 and 0.0 < s_part["energy_debt"] < debt0
+        assert s_part["inactive"] is True and s_part["energy"] == 0.0 and 0.0 < s_part["energy_debt"] < debt0
 
         # Once debt clears and E rises above 0, Omi wakes immediately (zero arbitrary wake threshold) with memory intact
         s_woke = portal.advance_clock(300.0)
-        assert s_woke["active"] is True and s_woke["auto_paused"] is False and s_woke["energy"] > 0.0 and s_woke["energy_debt"] == 0.0
+        assert s_woke["active"] is True and s_woke["inactive"] is False and s_woke["energy"] > 0.0 and s_woke["energy_debt"] == 0.0
         assert abs((s_woke["total_energy_granted"] - s_woke["energy"]) - sum(s_woke["cost_breakdown_cum"].values())) < 1e-3
         assert len(portal.primary.memory) >= mem_before_wake
 
@@ -118,10 +118,14 @@ def test_baseline_regen_standby_pause_settings_persistence_and_backups() -> None
             rl_cfg=RLConfig(seed=7),
         )
         low_r.advance_clock(200.0, simulate=False)
-        assert low_r.auto_paused is True and low_r.energy == 0.0
+        assert low_r.inactive is True and low_r.energy == 0.0
         burn_at_empty = sum(low_r.cost_breakdown_cum.values())
         low_r.tick_continuous(dt_beat_override=10.0)
-        assert low_r.auto_paused is True and low_r.energy > 0.0 and abs(sum(low_r.cost_breakdown_cum.values()) - burn_at_empty) < 1e-9
+        assert low_r.inactive is True and low_r.energy > 0.0 and abs(sum(low_r.cost_breakdown_cum.values()) - burn_at_empty) < 1e-9
+        # Toggling manual pause on/off while partial-trickle charging must NOT prematurely wake before E_max
+        low_r.set_paused(True)
+        low_r.set_paused(False)
+        assert low_r.inactive is True and low_r.status == "inactive"
         low_r.advance_clock(4990.0, simulate=False)
         assert low_r.is_active is True and low_r.energy >= 0.999
         low_r.advance_clock(1010.0, simulate=False)
@@ -152,7 +156,7 @@ def test_gillespie_fast_forward_simulates_outputs_and_conserves_fuel() -> None:
     )
     room_zs.send_message("You", "Zero subsidy test.", force_mode=MODE_SILENCE)
     s_ap = room_zs.advance_clock(86_400.0)
-    assert s_ap["auto_paused"] is True and s_ap["active"] is False and s_ap["energy"] == 0.0
+    assert s_ap["inactive"] is True and s_ap["active"] is False and s_ap["energy"] == 0.0
     burned_ap = sum(s_ap["cost_breakdown_cum"].values())
     assert abs((s_ap["total_energy_granted"] - s_ap["energy"]) - burned_ap) < 1e-3
 

@@ -4,7 +4,6 @@ from substrates.base import MetabolicCost, TurnScore, WorldNormSubstrate
 from substrates.hf_open import HFOpenSubstrate, OmiLoRAAdapter
 from substrates.micro import (
     MicroStatisticalSubstrate,
-    empirical_world_log_prob,
     empirical_world_token_lps,
     hash_semantic_vec,
 )
@@ -18,7 +17,6 @@ __all__ = [
     "SubstrateRouter",
     "TurnScore",
     "WorldNormSubstrate",
-    "empirical_world_log_prob",
     "empirical_world_token_lps",
     "hash_semantic_vec",
 ]

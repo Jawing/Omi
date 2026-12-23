@@ -170,38 +170,6 @@ class OmiPortal:
         target = path or self.state_path or DEFAULT_STATE_PATH
         return load_portal_checkpoint(self, target)
 
-    def register_node(
-        self,
-        node_id: str,
-        owner_name: str,
-        *,
-        is_friend: bool = False,
-        physics: ChatPhysicsConfig | None = None,
-        seed: int | None = None,
-    ) -> OmiChatRoom:
-        with self._lock:
-            phy = copy.deepcopy(physics or self.base_physics)
-            phy.log_dir = None
-            sub = copy.deepcopy(self.base_substrate_cfg)
-            sub.max_new_tokens = min(24, int(sub.max_new_tokens))
-            rl = copy.deepcopy(self.base_rl_cfg)
-            rl.seed = int(seed) if seed is not None else int(self.base_rl_cfg.seed) + (len(self.nodes) + 1) * 101
-            node = OmiChatRoom(
-                physics=phy,
-                substrate_cfg=sub,
-                rl_cfg=rl,
-                node_id=node_id,
-                owner_name=owner_name,
-                router=self.shared_router,
-                enable_heartbeat=False,
-            )
-            self.nodes[node_id] = node
-            self.friends.setdefault(node_id, set())
-            if is_friend:
-                self.friends[self.primary.node_id].add(node_id)
-                self.friends[node_id].add(self.primary.node_id)
-            return node
-
     def add_friend(self, peer_node_id: str, *, node_id: str = "local") -> dict[str, Any]:
         with self._lock:
             if node_id in self.nodes and peer_node_id in self.nodes and peer_node_id != node_id:
@@ -403,13 +371,14 @@ class OmiPortal:
                         if k in self.nodes and self.nodes[k].is_active
                     ]
                 can_chatter = allow_spontaneous_express and allow_portal_chatter and bool(friend_ids)
-                prev_msg_count = len(node.messages)
+                prev_last_id = node.messages[-1].id if node.messages else 0
                 node.tick_continuous(
                     dt_beat_override=dt_beat_override,
                     allow_spontaneous_express=can_chatter,
                 )
-                if can_chatter and len(node.messages) > prev_msg_count and node.is_active:
-                    spont_text = node.messages[-1].text
+                new_msgs = [m for m in node.messages if m.id > prev_last_id]
+                if can_chatter and new_msgs and node.is_active:
+                    spont_text = new_msgs[-1].text
                     target_id = friend_ids[tick_idx % len(friend_ids)]
                     self.exchange_portal_turn(
                         nid, target_id, spont_text, allow_reply_bounce=False, require_friendship=True
@@ -434,11 +403,11 @@ class OmiPortal:
                     k for k in self.friends.get(nid, set())
                     if k in self.nodes and self.nodes[k].is_active
                 ]
-            prev_len = len(node.messages)
+            prev_last_id = node.messages[-1].id if node.messages else 0
             peer_max_exp = (min(1, friend_exp_budget) if friend_ids else 0) if simulate else 0
             node.advance_clock(sec, simulate=simulate, max_express=peer_max_exp)
-            if simulate and friend_ids and len(node.messages) > prev_len:
-                new_msgs = node.messages[prev_len:]
+            new_msgs = [m for m in node.messages if m.id > prev_last_id]
+            if simulate and friend_ids and new_msgs:
                 friend_exp_budget = max(0, friend_exp_budget - len(new_msgs))
                 for m_idx, msg in enumerate(new_msgs):
                     target_id = friend_ids[(idx + m_idx) % len(friend_ids)]
@@ -454,6 +423,8 @@ class OmiPortal:
         return self.snapshot()
 
     def set_substrate(self, name: str, *, readapt_steps: int = 0) -> dict[str, Any]:
+        if name not in self.shared_router.substrates:
+            raise ValueError(f"Unknown substrate: {name}")
         with self._lock:
             nodes = list(self.nodes.values())
         if self.shared_router.active_name != name:
