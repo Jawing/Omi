@@ -407,6 +407,9 @@ def sync_trackio(
                 ("c_burn", "trace/c_burn"),
                 ("energy", "trace/energy"),
                 ("incoming_speak_prob", "trace/reply_prob"),
+                ("express_rate_hz", "trace/init_rate_hz"),
+                ("expected_wait_sec", "trace/expected_wait_sec"),
+                ("sq_survival", "trace/sq_survival"),
                 ("kl_space", "trace/kl_space"),
             ):
                 if isinstance(m.get(src_k), (int, float)):
@@ -414,10 +417,16 @@ def sync_trackio(
             if isinstance(e.get("delta_norm"), (int, float)):
                 step_metrics["trace/delta_norm"] = float(e["delta_norm"])
             for src_k, dst_k in (
+                ("world_nll", "trace/world_nll"),
+                ("omi_nll", "trace/omi_nll"),
                 ("read_loss", "trace/read_loss"),
                 ("pg_loss", "trace/pg_loss"),
                 ("read_kl", "trace/kl_read"),
                 ("kl_gamma", "trace/kl_gamma"),
+                ("st_loss", "trace/st_loss"),
+                ("policy_loss", "trace/policy_loss"),
+                ("value_loss", "trace/value_loss"),
+                ("avg_j_rate", "trace/avg_j_rate"),
             ):
                 if isinstance(e.get(src_k), (int, float)):
                     step_metrics[dst_k] = float(e[src_k])

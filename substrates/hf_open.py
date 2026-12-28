@@ -415,13 +415,15 @@ class HFOpenSubstrate(WorldNormSubstrate):
         ad = self._adapters.get(key)
         if ad is None:
             node_seed = self.seed + sum((i + 1) * ord(ch) for i, ch in enumerate(key)) % 9973
+            # Width-invariant LR scaling (F6): exact 1.0x at 135M (d=576), ~0.47x at 4B (d=2560)
+            eff_lr = float(self.lora_lr) * math.sqrt(576.0 / max(64.0, float(self._d_model)))
             ad = OmiLoRAAdapter(
                 self._proj_specs,
                 self._d_model,
                 model_id=self.model_id,
                 rank=self.lora_rank,
                 alpha=self.lora_alpha,
-                lr=self.lora_lr,
+                lr=eff_lr,
                 weight_decay=self.lora_weight_decay,
                 kl_init_gamma=self.kl_init_gamma,
                 ema_tau_sec=self.ema_tau_sec,

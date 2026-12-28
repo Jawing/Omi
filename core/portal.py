@@ -464,6 +464,7 @@ class OmiPortal:
 
     def reset(self) -> dict[str, Any]:
         with self._lock:
+            self.shared_router.reset_all_adapters()
             self._init_network()
             self._maybe_autosave()
             return self.snapshot()

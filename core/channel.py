@@ -838,7 +838,7 @@ class OmiChatRoom:
 
             st_steps = 5
             has_prior_ctx = float(np.linalg.norm(prev_h_ctx)) > 1e-6
-            self.spacetime.update_on_arrival(
+            st_loss = self.spacetime.update_on_arrival(
                 prev_h_ctx,
                 prev_mode_oh,
                 dt_sec,
@@ -965,6 +965,7 @@ class OmiChatRoom:
             )
 
             ad_now = sub_eval.adapter_stats(self.node_id)
+            ppo_now = self.mind.last_ppo_stats
             self.logger.log(
                 "turn",
                 {
@@ -979,12 +980,19 @@ class OmiChatRoom:
                     "text": clean_text,
                     "reply": reply_text or "",
                     "retrieved_memories": list(reply_mems if action.mode == MODE_EXPRESS else score_mems),
+                    "world_nll": round(max(0.0, -float(ts.world_log_prob)), 5),
+                    "omi_nll": round(max(0.0, -float(ts.omi_log_prob)), 5),
                     "delta_norm": round(float(ad_now.get("delta_norm", 0.0)), 5),
                     "read_loss": round(float(read_learn.get("loss", 0.0)), 5),
                     "read_kl": round(float(read_learn.get("kl", ad_now.get("kl_last", 0.0))), 5),
                     "kl_gamma": round(float(ad_now.get("kl_gamma", 0.0)), 4),
                     "pg_loss": round(float(pg_res.get("loss", 0.0)), 5),
                     "pg_kl": round(float(pg_res.get("kl", 0.0)), 5),
+                    "st_loss": round(float(st_loss), 5),
+                    "policy_loss": round(float(ppo_now.get("policy_loss", 0.0)), 5),
+                    "value_loss": round(float(ppo_now.get("value_loss", 0.0)), 5),
+                    "avg_j_rate": round(float(self.mind.avg_j_rate), 5),
+                    "cost_breakdown_cum": {k: round(float(v), 5) for k, v in self.cost_breakdown_cum.items()},
                     "metrics": metrics,
                 },
             )

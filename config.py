@@ -26,7 +26,7 @@ class SubstrateConfig:
     ema_tau_sec: float = 45.0  # Continuous-time Fast->Slow EMA consolidation time constant (seconds)
 
     # Generation token cap
-    max_new_tokens: int = 64
+    max_new_tokens: int = 128
 
     def apply_model_override(self, model_id: str | None) -> None:
         """Apply a CLI/API --model override to the active HuggingFace substrate (instruct or base)."""

@@ -1113,10 +1113,13 @@
       }
 
       orb.style.animation = "breathe 4.4s ease-in-out infinite";
-      orb.style.background = sq > 0.65 ? "#7D8AE0" : (sq > 0.30 ? "#D6A44A" : "#D67A8C");
-      orb.title = `Active · S_Q(t) = ${sq.toFixed(2)} (periwinkle >0.65, gold 0.30–0.65, rose <0.30)`;
+      const isConsolidating = String(m.omi_substrate || "") === "consolidate";
+      orb.style.background = isConsolidating ? "#5E9A8B" : (sq > 0.65 ? "#7D8AE0" : (sq > 0.30 ? "#D6A44A" : "#D67A8C"));
+      orb.title = isConsolidating
+        ? "Consolidating memories quietly inside hold_silence"
+        : `Active · S_Q(t) = ${sq.toFixed(2)} (periwinkle >0.65, gold 0.30–0.65, rose <0.30)`;
       const elapsed = Math.max(0, state.baseSilenceSec + (Date.now() - state.lastSyncMs) / 1000);
-      $("presenceSub").textContent = `${fmtDuration(elapsed)} quiet`;
+      $("presenceSub").textContent = isConsolidating ? `consolidating · ${fmtDuration(elapsed)} quiet` : `${fmtDuration(elapsed)} quiet`;
     }
 
     function renderSnapshot(snap) {

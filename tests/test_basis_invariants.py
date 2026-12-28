@@ -815,4 +815,49 @@ def test_b11_restore_buffers_peer_cap_mid_ff_wake_and_lazy_stats() -> None:
     assert abs(st_lazy["delta_norm"] - 0.4215) < 1e-5 and st_lazy["updates"] == 7.0
 
 
+def test_reset_cleanliness_width_lr_scaling_and_unified_trace(tmp_path) -> None:
+    """Verify OmiPortal.reset() wipes all poisoned state, F6 width-scales lora_lr, and turns log full thesis telemetry."""
+    import json
 
+    from substrates.hf_open import HFOpenSubstrate
+
+    # 1. Complete reset cleanliness + unified trace fields on every turn
+    trace_dir = tmp_path / "traces"
+    state_file = tmp_path / "portal.pt"
+    portal = OmiPortal(
+        physics=ChatPhysicsConfig(log_dir=str(trace_dir), state_path=str(state_file), energy_init=4.0),
+        substrate_cfg=SubstrateConfig(active_substrate="micro"),
+        rl_cfg=RLConfig(seed=42),
+    )
+    assert len(portal.friends["local"]) == 0  # Clean 1-on-1 birth with zero auto-connected demo peers
+    portal.add_friend("peer-1")
+    assert "peer-1" in portal.friends["local"]
+    portal.send_user_message("Barometer reading 1013 hPa on north ridge.", node_id="local", dt_override=12.0, force_mode=MODE_EXPRESS)
+    assert portal.shared_router.get("micro").adapter_stats("local")["delta_norm"] > 0.0
+    assert len(portal.primary.messages) >= 1 and len(portal.primary.memory) >= 1
+
+    # Verify unified thesis telemetry keys were written to trace JSONL
+    trace_files = sorted(trace_dir.glob("*.jsonl"))
+    assert len(trace_files) == 1
+    events = [json.loads(line) for line in trace_files[0].read_text(encoding="utf-8").splitlines() if line.strip()]
+    turn_evts = [e for e in events if e.get("event") == "turn"]
+    assert len(turn_evts) == 1
+    for key in ("world_nll", "omi_nll", "st_loss", "policy_loss", "value_loss", "avg_j_rate", "cost_breakdown_cum"):
+        assert key in turn_evts[0], f"Missing unified trace field: {key}"
+
+    # Reset clears router adapters, EMAs, call counts, messages, memory, friends, and opens a fresh clean state
+    portal.reset()
+    assert len(portal.friends["local"]) == 0
+    assert len(portal.primary.messages) == 0 and len(portal.primary.memory) == 0
+    assert portal.shared_router.get("micro").adapter_stats("local")["delta_norm"] == 0.0
+    assert abs(portal.shared_router.ema_cost["micro"] - portal.shared_router.get("micro").nominal_cost) < 1e-9
+    assert portal.shared_router.call_counts["micro"] == 0
+
+    # 2. F6 width-invariant LoRA LR scaling: 1.0x at d=576 (135M), ~0.474x at d=2560 (4B)
+    sub_4b = HFOpenSubstrate(model_id="dummy-4b", lora_lr=2e-3)
+    sub_4b._loaded = True
+    sub_4b._d_model = 2560
+    sub_4b._proj_specs = [(0, "q_proj", 2560, 2560)]
+    ad_4b = sub_4b._get_adapter("local")
+    expected_lr = 2e-3 * math.sqrt(576.0 / 2560.0)
+    assert abs(ad_4b.optimizer.param_groups[0]["lr"] - expected_lr) < 1e-7
