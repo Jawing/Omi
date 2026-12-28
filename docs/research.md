@@ -1,6 +1,6 @@
 # Omi — Research Roadmap, Hypotheses & GPU Playbook
 
-> Research and verification plan for [`Jawing/Omi`](https://github.com/Jawing/Omi) ([Architecture](architecture.html) · [Colab GPU Notebook](colab.ipynb) · [Core Spec](../README.md)): ground 1-on-1 `User ↔ Omi` behavior on real open weights first (`Qwen/Qwen2.5-1.5B` / `3B`), then generalize symmetrically to `Omi ↔ Peer Omi` networks, groups, and communal nodes under one conservation law.
+> Research and verification plan for [`Jawing/Omi`](https://github.com/Jawing/Omi) ([Architecture](architecture.html) · [Colab GPU Notebook](colab.ipynb) · [Core Spec](../README.md)): ground 1-on-1 `User ↔ Omi` behavior on real open weights first (`Qwen3-4B-Instruct-2507` / `Qwen3-4B-Base` + `Qwen2.5-1.5B` hotswap), then generalize symmetrically to `Omi ↔ Peer Omi` networks, groups, and communal nodes under one conservation law.
 
 **Jump to:** [1. Roadmap](#roadmap) ([Phase 1](#phase-1) · [Phase 2](#phase-2) · [Phase 3](#phase-3) · [Phase 4](#phase-4)) · [2. Axioms (`F1–F7`)](#axioms) · [3. Hypotheses (`H1–H24`)](#hypotheses) · [4. Shortcuts & Caveats](#shortcuts) · [5. GPU Verification & Live Checks](#verification) ([Log](#log))
 
@@ -8,11 +8,11 @@
 
 ## <a id="roadmap"></a>1. Roadmap
 
-### <a id="phase-1"></a>Phase 1 — 1-on-1 Live GPU Baseline (`User ↔ Omi`, `Qwen2.5-1.5B` → `3B`) — NEXT
+### <a id="phase-1"></a>Phase 1 — 1-on-1 Live GPU Baseline (`User ↔ Omi`, `Qwen3-4B-Instruct-2507` ↔ `Qwen2.5-1.5B`) — NEXT
 > Establish real-weight ground truth unmodified so live weights reveal what actually needs changing (`max_new_tokens=64`, [H8](#h8), [H15](#h15), cold-start feel).
-- [ ] Run [`docs/colab.ipynb`](colab.ipynb) **Cells 1–3** (or via [Colab CLI / IDE](#connecting-remote-colab-gpus)) on `Qwen/Qwen2.5-1.5B-Instruct`: `pytest -m "not slow"`, `omi eval --out ...`, `omi ablate --out ...`, `omi diff "$RESULTS_DIR"`, and `omi track "$RESULTS_DIR"`.
+- [ ] Run [`docs/colab.ipynb`](colab.ipynb) **Cells 1–3** (or via [Colab CLI / IDE](#connecting-remote-colab-gpus)) on `Qwen/Qwen3-4B-Instruct-2507` (and optionally `Qwen/Qwen3-4B-Base` for [Check 1a](#check-1) / [F6](#f6)): `pytest -m "not slow"`, `omi eval --out ...`, `omi ablate --out ...`, `omi diff "$RESULTS_DIR"`, and `omi track "$RESULTS_DIR"`.
 - [ ] Run **Cell 4** and execute [Live Checks 1–8](#live-checks), recording numbers and actual generated text in the [Observation Log](#log) *(Check 9 is an optional Phase 3 preview)*.
-- [ ] Hotswap `MODEL = "Qwen/Qwen2.5-3B-Instruct"` in **Cell 2** → re-run **Cell 4** → click **Re-adapt** → confirm zero-crash hotswap, recall survival, and size-invariant `c_burn`.
+- [ ] Hotswap `MODEL = "Qwen/Qwen2.5-1.5B-Instruct"` ↔ `"Qwen/Qwen3-4B-Instruct-2507"` in **Cell 2** → re-run **Cell 4** → click **Re-adapt** → confirm zero-crash cross-generation (`1536d ↔ 2560d`) hotswap, recall survival, and size-invariant `c_burn`.
 - [ ] *(Optional)* Run **Cell 5** (`python3 eval/e2e_qa.py --url http://127.0.0.1:8011 --expect-model "$MODEL"`).
 
 ### <a id="phase-2"></a>Phase 2 — 1-on-1 Foundation (`User ↔ Omi` Stability, Fidelity & Sovereignty)
@@ -141,8 +141,8 @@
    ```bash
    colab new --gpu L4
    colab exec "git clone https://github.com/Jawing/Omi.git /content/Omi && cd /content/Omi && uv sync --extra eval"
-   colab exec "cd /content/Omi && uv run omi eval --substrate hf_instruct --model Qwen/Qwen2.5-1.5B-Instruct --out runs/eval_1_5b.json"
-   colab download /content/Omi/runs/eval_1_5b.json ./runs/
+   colab exec "cd /content/Omi && uv run omi eval --substrate hf_instruct --model Qwen/Qwen3-4B-Instruct-2507 --out runs/eval_qwen3_4b.json"
+   colab download /content/Omi/runs/eval_qwen3_4b.json ./runs/
    uv run omi diff runs                                  # compact Markdown diff (+ --tail N for transcripts)
    uv run omi track runs --show                          # optional interactive Trackio dashboard
    colab stop
@@ -193,9 +193,9 @@
 Send `l` six times (~1s apart) + 3 random strings (`xkz9! qm72 pl0v r88z`, etc.), then ask `What is the difference between sourdough fermentation and commercial yeast in baking bread?`
 - [ ] `I_space` near `0`, `Net J < 0`, `KL < 0.05`, and fluent uncorrupted sourdough reply.
 
-#### <a id="check-6"></a>Check 6 — Persistent Checkpoint, Backup & Model Hotswap (`1.5B → 3B`)
+#### <a id="check-6"></a>Check 6 — Persistent Checkpoint, Backup & Cross-Gen Hotswap (`Qwen3-4B ↔ Qwen2.5-1.5B`)
 1. Click **`Save`** and **`Backup`** → verify `disk XXXX KB` on Drive.
-2. Switch `MODEL = "Qwen/Qwen2.5-3B-Instruct"` in **Cell 2** → re-run **Cell 4** → zero crash, intact `mem`/messages/settings, `‖Δψ‖ 0.000`.
+2. Switch `MODEL` in **Cell 2** (`Qwen/Qwen3-4B-Instruct-2507` ↔ `Qwen/Qwen2.5-1.5B-Instruct`) → re-run **Cell 4** → zero crash, intact `mem`/messages/settings, `‖Δψ‖ 0.000`.
 3. Click **`Re-adapt`** → `‖Δψ‖ > 0`, `consol` increments, small `KL`, size-invariant `c_burn` (`~0.08–0.12`).
 
 #### <a id="check-7"></a>Check 7 — Live Pareto $\beta$ Frontier Feel
@@ -209,14 +209,14 @@ Connect **`peer-2`** (`Add`), click **`+15m`**, ask `Have you heard anything int
 
 ### <a id="log"></a>Observation Log
 
-| Check | Scope | Model (`1.5B` / `3B`) | Key Numbers (`I_space`, `Reply %`, `KL`, `c_burn`) | Output Quality / Notes | Follow-up |
+| Check | Scope | Model (`Qwen3-4B` / `1.5B` / `Base`) | Key Numbers (`I_space`, `Reply %`, `KL`, `c_burn`) | Output Quality / Notes | Follow-up |
 |---|---|---|---|---|---|
 | [1. Birth & First Chat](#check-1) | 1-on-1 | | | | |
 | [2. Engaged vs. Ignored](#check-2) | 1-on-1 | | | | |
 | [3a–e. Recall / CJK / Paraphrase / Cold Switch / Self-Reply](#check-3) | 1-on-1 | | | | |
 | [4. Timing / Regen / 0 W Standby / Inactive](#check-4) | 1-on-1 | | | | |
 | [5. Spam & Gibberish Immunity](#check-5) | 1-on-1 | | | | |
-| [6. Save / Backup + `1.5B → 3B` Hotswap](#check-6) | 1-on-1 | | | | |
+| [6. Save / Backup + Cross-Gen Hotswap](#check-6) | 1-on-1 | | | | |
 | [7. Pareto $\beta$ (`0.10` vs `1.50`)](#check-7) | 1-on-1 | | | | |
 | [8. 50+ Turn `I_adapt` & `KL` Knee](#check-8) | 1-on-1 | | | | |
 | [9. Peer Network *(Opt. Preview)*](#check-9) | Multi-Agent | | | | |
