@@ -983,6 +983,7 @@ class OmiChatRoom:
                     "world_nll": round(max(0.0, -float(ts.world_log_prob)), 5),
                     "omi_nll": round(max(0.0, -float(ts.omi_log_prob)), 5),
                     "delta_norm": round(float(ad_now.get("delta_norm", 0.0)), 5),
+                    "eff_lr": round(float(ad_now.get("eff_lr", 0.0)), 6),
                     "read_loss": round(float(read_learn.get("loss", 0.0)), 5),
                     "read_kl": round(float(read_learn.get("kl", ad_now.get("kl_last", 0.0))), 5),
                     "kl_gamma": round(float(ad_now.get("kl_gamma", 0.0)), 4),

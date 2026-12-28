@@ -842,7 +842,7 @@ def test_reset_cleanliness_width_lr_scaling_and_unified_trace(tmp_path) -> None:
     events = [json.loads(line) for line in trace_files[0].read_text(encoding="utf-8").splitlines() if line.strip()]
     turn_evts = [e for e in events if e.get("event") == "turn"]
     assert len(turn_evts) == 1
-    for key in ("world_nll", "omi_nll", "st_loss", "policy_loss", "value_loss", "avg_j_rate", "cost_breakdown_cum"):
+    for key in ("world_nll", "omi_nll", "eff_lr", "st_loss", "policy_loss", "value_loss", "avg_j_rate", "cost_breakdown_cum"):
         assert key in turn_evts[0], f"Missing unified trace field: {key}"
 
     # Reset clears router adapters, EMAs, call counts, messages, memory, friends, and opens a fresh clean state
@@ -853,7 +853,7 @@ def test_reset_cleanliness_width_lr_scaling_and_unified_trace(tmp_path) -> None:
     assert abs(portal.shared_router.ema_cost["micro"] - portal.shared_router.get("micro").nominal_cost) < 1e-9
     assert portal.shared_router.call_counts["micro"] == 0
 
-    # 2. F6 width-invariant LoRA LR scaling: 1.0x at d=576 (135M), ~0.474x at d=2560 (4B)
+    # 2. F6 width-invariant LoRA LR scaling: 1.0x at d=576 (135M), ~0.474x at d=2560 (4B), logged in adapter_stats
     sub_4b = HFOpenSubstrate(model_id="dummy-4b", lora_lr=2e-3)
     sub_4b._loaded = True
     sub_4b._d_model = 2560
@@ -861,3 +861,4 @@ def test_reset_cleanliness_width_lr_scaling_and_unified_trace(tmp_path) -> None:
     ad_4b = sub_4b._get_adapter("local")
     expected_lr = 2e-3 * math.sqrt(576.0 / 2560.0)
     assert abs(ad_4b.optimizer.param_groups[0]["lr"] - expected_lr) < 1e-7
+    assert abs(sub_4b.adapter_stats("local")["eff_lr"] - round(expected_lr, 6)) < 1e-6

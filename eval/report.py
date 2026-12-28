@@ -223,12 +223,13 @@ def format_diff(paths: list[str], *, tail: int = 0) -> str:
 
         a_rows: list[list[str]] = []
         for v in variants:
-            for metric in ("personal_i_space", "general_kl_forgetting", "delta_norm"):
+            for metric in ("personal_i_space", "general_kl_forgetting", "delta_norm", "eff_lr"):
                 bval = by_abl[0].get(v, {}).get(metric)
                 row = [v, metric]
+                prec = 6 if metric == "eff_lr" else 4
                 for idx, am in enumerate(by_abl):
                     val = am.get(v, {}).get(metric)
-                    row.append(_fmt_delta(val if isinstance(val, (int, float)) else None, bval if (idx > 0 and isinstance(bval, (int, float))) else None, 4))
+                    row.append(_fmt_delta(val if isinstance(val, (int, float)) else None, bval if (idx > 0 and isinstance(bval, (int, float))) else None, prec))
                 a_rows.append(row)
         if a_rows:
             parts.append(_md_table(["Variant", "Metric"] + [a["label"] for a in ablations], a_rows))
@@ -361,13 +362,13 @@ def sync_trackio(
         for r in a["adaptation_ablation"]:
             if isinstance(r, dict) and r.get("variant"):
                 v = str(r["variant"])
-                for k in ("personal_i_space", "general_kl_forgetting", "general_i_space", "delta_norm"):
+                for k in ("personal_i_space", "general_kl_forgetting", "general_i_space", "delta_norm", "eff_lr"):
                     if isinstance(r.get(k), (int, float)):
                         adapt_metrics[f"ablate/{v}/{k}"] = float(r[k])
-                adapt_rows.append([v, r.get("personal_i_space"), r.get("general_kl_forgetting"), r.get("general_i_space"), r.get("delta_norm")])
+                adapt_rows.append([v, r.get("personal_i_space"), r.get("general_kl_forgetting"), r.get("general_i_space"), r.get("delta_norm"), r.get("eff_lr")])
         if adapt_rows and hasattr(trackio, "Table"):
             adapt_metrics["ablate/table"] = trackio.Table(
-                columns=["variant", "personal_i_space", "general_kl_forgetting", "general_i_space", "delta_norm"],
+                columns=["variant", "personal_i_space", "general_kl_forgetting", "general_i_space", "delta_norm", "eff_lr"],
                 data=adapt_rows,
             )
         if adapt_metrics:

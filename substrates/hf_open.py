@@ -1000,14 +1000,16 @@ class HFOpenSubstrate(WorldNormSubstrate):
                         "delta_norm": round(float(pending.get("delta_norm", 0.0)), 5),
                         "kl_last": round(float(pending.get("kl_last", 0.0)), 5),
                         "kl_gamma": round(float(pending.get("kl_gamma", self.kl_init_gamma)), 4),
+                        "eff_lr": round(float(pending.get("eff_lr", 0.0)), 6),
                         "updates": float(pending.get("updates", 0.0)),
                         "n_params": float(pending.get("n_params", 0.0)),
                     }
-                return {"delta_norm": 0.0, "kl_last": 0.0, "kl_gamma": self.kl_init_gamma, "updates": 0.0, "n_params": 0.0}
+                return {"delta_norm": 0.0, "kl_last": 0.0, "kl_gamma": self.kl_init_gamma, "eff_lr": 0.0, "updates": 0.0, "n_params": 0.0}
             return {
                 "delta_norm": round(ad.delta_frob_norm(), 5),
                 "kl_last": round(float(ad.kl_last), 5),
                 "kl_gamma": round(float(ad.kl_gamma), 4),
+                "eff_lr": round(float(ad.optimizer.param_groups[0]["lr"]), 6),
                 "updates": float(ad.updates),
                 "n_params": float(ad.n_params),
             }

@@ -86,10 +86,11 @@ def run_ablations(
             "general_kl_forgetting": round(ts_g.kl_div, 5),
             "general_i_space": round(ts_g.i_space, 4),
             "delta_norm": round(st["delta_norm"], 4),
+            "eff_lr": round(float(st.get("eff_lr", 0.0)), 6),
         }
         print(
             f"[ablate] {label}: personal_I={res['personal_i_space']:+.3f} "
-            f"general_KL={res['general_kl_forgetting']:.4f} ||Δψ||={res['delta_norm']:.3f}",
+            f"general_KL={res['general_kl_forgetting']:.4f} ||Δψ||={res['delta_norm']:.3f} eff_lr={res['eff_lr']:.6f}",
             file=sys.stderr,
             flush=True,
         )
