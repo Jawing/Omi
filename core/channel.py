@@ -67,6 +67,7 @@ class ChatMessage:
     dt_prev: float
     substrate: str = ""
     meta: dict[str, Any] = field(default_factory=dict)
+    ts_wall: float = field(default_factory=time.time)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -75,8 +76,10 @@ class ChatMessage:
             "sender": self.sender,
             "text": self.text,
             "t_rel": round(float(self.t_rel), 3),
+            "t_label": format_duration(self.t_rel),
             "dt_prev": round(float(self.dt_prev), 3),
             "dt_label": format_duration(self.dt_prev),
+            "ts_wall": round(float(self.ts_wall), 3),
             "substrate": self.substrate,
             "meta": self.meta,
         }
@@ -92,6 +95,7 @@ class ChatMessage:
             dt_prev=float(d["dt_prev"]),
             substrate=str(d.get("substrate", "")),
             meta=dict(d.get("meta") or {}),
+            ts_wall=float(d.get("ts_wall", time.time())),
         )
 
 
@@ -782,6 +786,7 @@ class OmiChatRoom:
 
             # 2. Strictly causal credit to preceding action a_{k-1} + exact Semi-Markov Speech PG + KL-anchored Read update
             pg_update_cost = 0.0
+            pg_res: dict[str, float] = {}
             if self.mind.buffer:
                 self.mind.credit_last_step(est.i_rel, dt_sec=dt_since_beat)
 
@@ -975,6 +980,11 @@ class OmiChatRoom:
                     "reply": reply_text or "",
                     "retrieved_memories": list(reply_mems if action.mode == MODE_EXPRESS else score_mems),
                     "delta_norm": round(float(ad_now.get("delta_norm", 0.0)), 5),
+                    "read_loss": round(float(read_learn.get("loss", 0.0)), 5),
+                    "read_kl": round(float(read_learn.get("kl", ad_now.get("kl_last", 0.0))), 5),
+                    "kl_gamma": round(float(ad_now.get("kl_gamma", 0.0)), 4),
+                    "pg_loss": round(float(pg_res.get("loss", 0.0)), 5),
+                    "pg_kl": round(float(pg_res.get("kl", 0.0)), 5),
                     "metrics": metrics,
                 },
             )
@@ -1192,6 +1202,8 @@ class OmiChatRoom:
                         "reply": spont_text,
                         "retrieved_memories": list(ret_mems),
                         "delta_norm": round(float(ad_now.get("delta_norm", 0.0)), 5),
+                        "read_kl": round(float(ad_now.get("kl_last", 0.0)), 5),
+                        "kl_gamma": round(float(ad_now.get("kl_gamma", 0.0)), 4),
                         "metrics": metrics,
                     },
                 )

@@ -75,10 +75,11 @@ class OmiPortal:
         rl_cfg: RLConfig | None = None,
         *,
         peer_nodes: tuple[tuple[str, str, bool], ...] = (
-            ("peer-1", "Peer 1", True),
+            ("peer-1", "Peer 1", False),
             ("peer-2", "Peer 2", False),
             ("peer-3", "Peer 3", False),
         ),
+        router: SubstrateRouter | None = None,
         enable_heartbeat: bool = False,
         state_path: str | None = None,
     ) -> None:
@@ -91,7 +92,7 @@ class OmiPortal:
         self.last_saved_info: dict[str, Any] = {}
 
         # Share one frozen base model in RAM/VRAM with isolated per-node Delta_psi adapters
-        self.shared_router = SubstrateRouter(self.base_substrate_cfg)
+        self.shared_router = router or SubstrateRouter(self.base_substrate_cfg)
 
         self._stop_evt = threading.Event()
         self._hb_thread: threading.Thread | None = None

@@ -500,6 +500,9 @@ class MicroStatisticalSubstrate(WorldNormSubstrate):
     def reset_adapter(self, node_id: str = "default") -> None:
         self._adapters.pop(node_id, None)
 
+    def clear_adapters(self) -> None:
+        self._adapters.clear()
+
     def export_adapter(self, node_id: str = "default") -> dict[str, Any]:
         ad = self._adapters.get(node_id)
         return ad.export_state() if ad is not None else {}

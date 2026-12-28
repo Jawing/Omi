@@ -14,19 +14,24 @@ Experiments (runnable on both deterministic `micro` and real open-weight `hf_ins
 
 from __future__ import annotations
 
+import gc
 import json
 import math
 import os
+import sys
 import tempfile
+import time
 from typing import Any
 
 import numpy as np
+import torch
 
 from config import ChatPhysicsConfig, RLConfig, SubstrateConfig
 from core.channel import OmiChatRoom
 from core.mind import MODE_EXPRESS, MODE_SILENCE
 from core.portal import OmiPortal
 from substrates.micro import MicroStatisticalSubstrate
+from substrates.router import SubstrateRouter
 
 
 def _make_sub_cfg(substrate: str, hf_model: str | None = None, device: str = "auto") -> SubstrateConfig:
@@ -35,14 +40,27 @@ def _make_sub_cfg(substrate: str, hf_model: str | None = None, device: str = "au
     return cfg
 
 
+def _prep_router(router: SubstrateRouter | None, substrate: str) -> SubstrateRouter | None:
+    if router is not None:
+        router.reset_all_adapters()
+        router.set_active(substrate)
+    return router
+
+
 def exp_pause_vs_ghosting(
-    substrate: str = "micro", seed: int = 42, *, hf_model: str | None = None, device: str = "auto"
+    substrate: str = "micro",
+    seed: int = 42,
+    *,
+    hf_model: str | None = None,
+    device: str = "auto",
+    router: SubstrateRouter | None = None,
 ) -> dict[str, Any]:
     """Basis: 3-component timing mixture separates announced 3-day pauses from unannounced silence + exact telescoping."""
     room = OmiChatRoom(
         physics=ChatPhysicsConfig(log_dir=None, allow_auto_pause=False),
         substrate_cfg=_make_sub_cfg(substrate, hf_model, device),
         rl_cfg=RLConfig(seed=seed, lr_predictor=8e-3),
+        router=_prep_router(router, substrate),
     )
 
     pause_notice = "I need some quiet space to think, I will be back in 3 days."
@@ -108,7 +126,13 @@ def exp_pause_vs_ghosting(
 
 
 def exp_coherent_vs_noise(
-    substrate: str = "micro", steps: int | None = None, seed: int = 42, *, hf_model: str | None = None, device: str = "auto"
+    substrate: str = "micro",
+    steps: int | None = None,
+    seed: int = 42,
+    *,
+    hf_model: str | None = None,
+    device: str = "auto",
+    router: SubstrateRouter | None = None,
 ) -> dict[str, Any]:
     """Basis: structured dialogue outperforms random noise under bounded energy."""
     rng = np.random.default_rng(seed)
@@ -119,6 +143,7 @@ def exp_coherent_vs_noise(
             physics=ChatPhysicsConfig(log_dir=None, metabolic_beta=0.32, allow_auto_pause=False),
             substrate_cfg=_make_sub_cfg(substrate, hf_model, device),
             rl_cfg=RLConfig(seed=seed, lr_policy=6e-3, lr_predictor=8e-3, online_update_every=2),
+            router=_prep_router(router, substrate),
         )
         coherent_threads = [
             "Quick check: did the alpine weather station log that winter pressure drop right now?",
@@ -173,13 +198,19 @@ def exp_coherent_vs_noise(
 
 
 def exp_spam_and_repetition_immunity(
-    substrate: str = "micro", seed: int = 42, *, hf_model: str | None = None, device: str = "auto"
+    substrate: str = "micro",
+    seed: int = 42,
+    *,
+    hf_model: str | None = None,
+    device: str = "auto",
+    router: SubstrateRouter | None = None,
 ) -> dict[str, Any]:
     """Basis: spamming identical 'l' every 0.5s drives I_space ~ 0, I_time ~ 0, J_net < 0 & drains energy."""
     room = OmiChatRoom(
         physics=ChatPhysicsConfig(log_dir=None, energy_init=2.0, energy_max=6.0, metabolic_beta=0.35),
         substrate_cfg=_make_sub_cfg(substrate, hf_model, device),
         rl_cfg=RLConfig(seed=seed, lr_predictor=8e-3),
+        router=_prep_router(router, substrate),
     )
     e_start = room.energy
     n_spam = 24 if substrate == "micro" else 10
@@ -225,7 +256,12 @@ def exp_spam_and_repetition_immunity(
 
 
 def exp_closed_loop_speech_vs_ignored(
-    substrate: str = "micro", seed: int = 42, *, hf_model: str | None = None, device: str = "auto"
+    substrate: str = "micro",
+    seed: int = 42,
+    *,
+    hf_model: str | None = None,
+    device: str = "auto",
+    router: SubstrateRouter | None = None,
 ) -> dict[str, Any]:
     """Basis: uncancelled I(B -> A) rewards engaging dialogue and discourages speech when ignored.
 
@@ -240,6 +276,7 @@ def exp_closed_loop_speech_vs_ignored(
         physics=ChatPhysicsConfig(log_dir=None, allow_auto_pause=False),
         substrate_cfg=sub_cfg,
         rl_cfg=RLConfig(seed=seed),
+        router=_prep_router(router, substrate),
     )
     sub = probe_room.router.get()
     ctx_engaged = [
@@ -316,7 +353,12 @@ def exp_closed_loop_speech_vs_ignored(
 
 
 def exp_idle_consolidation_and_drift_recovery(
-    substrate: str = "micro", seed: int = 42, *, hf_model: str | None = None, device: str = "auto"
+    substrate: str = "micro",
+    seed: int = 42,
+    *,
+    hf_model: str | None = None,
+    device: str = "auto",
+    router: SubstrateRouter | None = None,
 ) -> dict[str, Any]:
     """Basis: quiet idle consolidation inside hold_silence burns real energy with 0 external MI & timing drift recovers."""
     portal = OmiPortal(
@@ -324,6 +366,7 @@ def exp_idle_consolidation_and_drift_recovery(
         substrate_cfg=_make_sub_cfg(substrate, hf_model, device),
         rl_cfg=RLConfig(seed=seed, lr_predictor=8e-3),
         peer_nodes=(("peer-1", "Peer 1", True),),
+        router=_prep_router(router, substrate),
     )
     agent_a = portal.primary
     agent_b = portal.nodes["peer-1"]
@@ -399,7 +442,12 @@ def exp_idle_consolidation_and_drift_recovery(
 
 
 def exp_friend_circle_per_peer_and_unified_memory(
-    substrate: str = "micro", seed: int = 42, *, hf_model: str | None = None, device: str = "auto"
+    substrate: str = "micro",
+    seed: int = 42,
+    *,
+    hf_model: str | None = None,
+    device: str = "auto",
+    router: SubstrateRouter | None = None,
 ) -> dict[str, Any]:
     """Basis: Information Bank (D_i) long-range retrieval, cross-agent knowledge transfer, peer isolation & compatibility."""
     portal = OmiPortal(
@@ -410,6 +458,7 @@ def exp_friend_circle_per_peer_and_unified_memory(
             ("peer-1", "Peer 1", True),
             ("peer-2", "Peer 2", False),
         ),
+        router=_prep_router(router, substrate),
     )
 
     # 1. Cross-agent knowledge exchange from approved peer-1 (stored in local's D_i!)
@@ -496,7 +545,12 @@ def exp_friend_circle_per_peer_and_unified_memory(
 
 
 def exp_silence_respect_fuel_autopause_and_manual_pause(
-    substrate: str = "micro", seed: int = 42, *, hf_model: str | None = None, device: str = "auto"
+    substrate: str = "micro",
+    seed: int = 42,
+    *,
+    hf_model: str | None = None,
+    device: str = "auto",
+    router: SubstrateRouter | None = None,
 ) -> dict[str, Any]:
     """Basis: alone backoff, basal & Semi-Markov TD tick-invariance, peer-adaptive cadence, E=0 auto-pause & 0 W pause."""
     sub_cfg = _make_sub_cfg(substrate, hf_model, device)
@@ -504,6 +558,7 @@ def exp_silence_respect_fuel_autopause_and_manual_pause(
         physics=ChatPhysicsConfig(log_dir=None, metabolic_beta=0.55, energy_init=2.0, allow_auto_pause=True),
         substrate_cfg=sub_cfg,
         rl_cfg=RLConfig(seed=seed, lr_policy=8e-3, online_update_every=2),
+        router=_prep_router(router, substrate),
     )
     n_ticks = 48 if substrate == "micro" else 20
     modes: list[str] = []
@@ -530,8 +585,8 @@ def exp_silence_respect_fuel_autopause_and_manual_pause(
             energy_init=4.0,
             energy_max=6.0,
         )
-        r_many = OmiChatRoom(physics=phy_inv, substrate_cfg=sub_cfg, rl_cfg=RLConfig(seed=seed))
-        r_jump = OmiChatRoom(physics=phy_inv, substrate_cfg=sub_cfg, rl_cfg=RLConfig(seed=seed))
+        r_many = OmiChatRoom(physics=phy_inv, substrate_cfg=sub_cfg, rl_cfg=RLConfig(seed=seed), router=_prep_router(router, substrate))
+        r_jump = OmiChatRoom(physics=phy_inv, substrate_cfg=sub_cfg, rl_cfg=RLConfig(seed=seed), router=_prep_router(router, substrate))
         for _ in range(60):
             r_many.tick_continuous(dt_beat_override=60.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False, allow_idle_consolidate=False)
         r_jump.tick_continuous(dt_beat_override=3600.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False, allow_idle_consolidate=False)
@@ -566,6 +621,7 @@ def exp_silence_respect_fuel_autopause_and_manual_pause(
         physics=ChatPhysicsConfig(log_dir=None, energy_init=2.0, energy_max=6.0, energy_regen_per_sec=0.0, allow_auto_pause=True),
         substrate_cfg=sub_cfg,
         rl_cfg=RLConfig(seed=seed),
+        router=_prep_router(router, substrate),
     )
     room_ap.send_message("You", "Remember this moment before the long quiet.", force_mode=MODE_SILENCE)
     steps_before_pause = room_ap.step_count
@@ -590,6 +646,7 @@ def exp_silence_respect_fuel_autopause_and_manual_pause(
         physics=ChatPhysicsConfig(log_dir=None, energy_init=0.05, energy_max=6.0, energy_regen_per_sec=0.0012, allow_auto_pause=True),
         substrate_cfg=sub_cfg,
         rl_cfg=RLConfig(seed=seed),
+        router=_prep_router(router, substrate),
     )
     for idx in range(6):
         if room_reg.inactive:
@@ -654,7 +711,12 @@ def exp_silence_respect_fuel_autopause_and_manual_pause(
 
 
 def exp_token_adaptation_non_forgetting_and_persistence(
-    substrate: str = "micro", seed: int = 42, *, hf_model: str | None = None, device: str = "auto"
+    substrate: str = "micro",
+    seed: int = 42,
+    *,
+    hf_model: str | None = None,
+    device: str = "auto",
+    router: SubstrateRouter | None = None,
 ) -> dict[str, Any]:
     """Basis: exact neutral birth, online token adaptation, general-language KL retention & checkpoint persistence."""
     sub_cfg = _make_sub_cfg(substrate, hf_model, device)
@@ -663,6 +725,7 @@ def exp_token_adaptation_non_forgetting_and_persistence(
         substrate_cfg=sub_cfg,
         rl_cfg=RLConfig(seed=seed),
         peer_nodes=(("peer-1", "Peer 1", True),),
+        router=_prep_router(router, substrate),
     )
     sub = portal.shared_router.get()
     probe_personal = "Our alpine weather station telemetry logs winter barometric pressure intervals."
@@ -698,11 +761,13 @@ def exp_token_adaptation_non_forgetting_and_persistence(
         msgs_saved = len(portal.primary.messages)
         mem_saved = len(portal.primary.memory)
 
+        # Clear in-memory adapters before reloading from disk so checkpoint restore is genuinely exercised
         portal2 = OmiPortal(
             physics=ChatPhysicsConfig(log_dir=None, energy_init=3.0, allow_auto_pause=True),
             substrate_cfg=sub_cfg,
             rl_cfg=RLConfig(seed=seed + 1),
             peer_nodes=(("peer-1", "Peer 1", True),),
+            router=_prep_router(router, substrate),
             state_path=ckpt_path,
         )
         ts_reloaded = portal2.shared_router.get().score_turn(probe_personal, [], node_id="local")
@@ -728,7 +793,12 @@ def exp_token_adaptation_non_forgetting_and_persistence(
 
 
 def exp_hotswap_and_backward_compatibility(
-    substrate: str = "micro", seed: int = 42, *, hf_model: str | None = None, device: str = "auto"
+    substrate: str = "micro",
+    seed: int = 42,
+    *,
+    hf_model: str | None = None,
+    device: str = "auto",
+    router: SubstrateRouter | None = None,
 ) -> dict[str, Any]:
     """Basis: modular world-model hotswap across hidden dimensions, warm re-adaptation, and cross-model v3 restore."""
     portal = OmiPortal(
@@ -736,60 +806,65 @@ def exp_hotswap_and_backward_compatibility(
         substrate_cfg=_make_sub_cfg(substrate, hf_model, device),
         rl_cfg=RLConfig(seed=seed),
         peer_nodes=(("peer-1", "Peer 1", True),),
+        router=_prep_router(router, substrate),
     )
-    # Register a second distinct model with a completely different hidden_size (128 vs 64/576)
+    # Register a second distinct model with a completely different hidden_size (128 vs 64/576/2560)
     alt_sub = MicroStatisticalSubstrate(name="alt_model", model_id="alt-world-128d", hidden_dim=128, seed=seed + 9)
     portal.shared_router.register(alt_sub)
 
-    turns = [
-        "Our glacier sensor array measures ice velocity and subglacial pressure.",
-        "Subglacial pressure spikes indicate meltwater channels opening under the glacier.",
-        "We archive glacier sensor telemetry weekly at the research hut.",
-    ]
-    for t in turns:
-        portal.send_user_message(t, node_id="local", dt_override=15.0, force_mode=MODE_SILENCE)
+    try:
+        turns = [
+            "Our glacier sensor array measures ice velocity and subglacial pressure.",
+            "Subglacial pressure spikes indicate meltwater channels opening under the glacier.",
+            "We archive glacier sensor telemetry weekly at the research hut.",
+        ]
+        for t in turns:
+            portal.send_user_message(t, node_id="local", dt_override=15.0, force_mode=MODE_SILENCE)
 
-    orig_name = portal.shared_router.active_name
-    orig_model_id = portal.shared_router.get().model_id
-    orig_norm = portal.shared_router.get().adapter_stats("local")["delta_norm"]
-    mem_before = len(portal.primary.memory)
+        orig_name = portal.shared_router.active_name
+        orig_model_id = portal.shared_router.get().model_id
+        orig_norm = portal.shared_router.get().adapter_stats("local")["delta_norm"]
+        mem_before = len(portal.primary.memory)
 
-    # 1. Hotswap to alt_model (different dim!) + warm re-adapt from persistent InformationBank D_i
-    portal.set_substrate("alt_model", readapt_steps=3)
-    alt_norm = alt_sub.adapter_stats("local")["delta_norm"]
-    hotswap_adapted = (
-        portal.primary.mind.ctx_dim == 128
-        and portal.primary.spacetime.ctx_dim == 128
-        and len(portal.primary.memory) == mem_before
-        and alt_norm > 1e-4
-    )
-
-    # 2. Swap BACK to original model -> original adapter restored intact!
-    portal.set_substrate(orig_name)
-    restored_norm = portal.shared_router.get().adapter_stats("local")["delta_norm"]
-    roundtrip_preserved = abs(restored_norm - orig_norm) < 1e-3 and orig_model_id in portal.primary._adapters_by_model
-
-    # 3. Cross-model checkpoint load: save on orig_name, load into a fresh portal running alt_model -> zero crash!
-    with tempfile.TemporaryDirectory() as td:
-        p_ckpt = os.path.join(td, "cross_model.pt")
-        portal.save_state(p_ckpt)
-
-        portal_new = OmiPortal(
-            physics=ChatPhysicsConfig(log_dir=None, energy_init=4.0, allow_auto_pause=False),
-            substrate_cfg=_make_sub_cfg("micro"),
-            rl_cfg=RLConfig(seed=seed + 2),
-            peer_nodes=(("peer-1", "Peer 1", True),),
+        # 1. Hotswap to alt_model (different dim!) + warm re-adapt from persistent InformationBank D_i
+        portal.set_substrate("alt_model", readapt_steps=3)
+        alt_norm = alt_sub.adapter_stats("local")["delta_norm"]
+        hotswap_adapted = (
+            portal.primary.mind.ctx_dim == 128
+            and portal.primary.spacetime.ctx_dim == 128
+            and len(portal.primary.memory) == mem_before
+            and alt_norm > 1e-4
         )
-        alt_sub2 = MicroStatisticalSubstrate(name="alt_model", model_id="alt-world-128d", hidden_dim=128, seed=seed + 11)
-        portal_new.shared_router.register(alt_sub2)
-        portal_new.set_substrate("alt_model")
-        info_cross = portal_new.load_state(p_ckpt)
-        cross_load_ok = (
-            info_cross["loaded"]
-            and portal_new.shared_router.active_name == "alt_model"
-            and len(portal_new.primary.memory) == mem_before
-            and alt_sub2.adapter_stats("local")["delta_norm"] > 1e-4
-        )
+
+        # 2. Swap BACK to original model -> original adapter restored intact!
+        portal.set_substrate(orig_name)
+        restored_norm = portal.shared_router.get().adapter_stats("local")["delta_norm"]
+        roundtrip_preserved = abs(restored_norm - orig_norm) < 1e-3 and orig_model_id in portal.primary._adapters_by_model
+
+        # 3. Cross-model checkpoint load: save on orig_name, load into a fresh portal running alt_model -> zero crash!
+        with tempfile.TemporaryDirectory() as td:
+            p_ckpt = os.path.join(td, "cross_model.pt")
+            portal.save_state(p_ckpt)
+
+            portal_new = OmiPortal(
+                physics=ChatPhysicsConfig(log_dir=None, energy_init=4.0, allow_auto_pause=False),
+                substrate_cfg=_make_sub_cfg("micro"),
+                rl_cfg=RLConfig(seed=seed + 2),
+                peer_nodes=(("peer-1", "Peer 1", True),),
+            )
+            alt_sub2 = MicroStatisticalSubstrate(name="alt_model", model_id="alt-world-128d", hidden_dim=128, seed=seed + 11)
+            portal_new.shared_router.register(alt_sub2)
+            portal_new.set_substrate("alt_model")
+            info_cross = portal_new.load_state(p_ckpt)
+            cross_load_ok = (
+                info_cross["loaded"]
+                and portal_new.shared_router.active_name == "alt_model"
+                and len(portal_new.primary.memory) == mem_before
+                and alt_sub2.adapter_stats("local")["delta_norm"] > 1e-4
+            )
+    finally:
+        portal.shared_router.substrates.pop("alt_model", None)
+        portal.shared_router.set_active(substrate)
 
     passed = hotswap_adapted and roundtrip_preserved and cross_load_ok
     return {
@@ -808,18 +883,40 @@ def run_all_experiments(
     hf_model: str | None = None,
     device: str = "auto",
 ) -> dict[str, Any]:
-    results = [
-        exp_pause_vs_ghosting(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
-        exp_coherent_vs_noise(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
-        exp_spam_and_repetition_immunity(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
-        exp_closed_loop_speech_vs_ignored(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
-        exp_idle_consolidation_and_drift_recovery(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
-        exp_friend_circle_per_peer_and_unified_memory(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
-        exp_silence_respect_fuel_autopause_and_manual_pause(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
-        exp_token_adaptation_non_forgetting_and_persistence(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
-        exp_hotswap_and_backward_compatibility(substrate=substrate, seed=seed, hf_model=hf_model, device=device),
-    ]
     default_cfg = _make_sub_cfg(substrate, hf_model, device)
+    # Share ONE frozen base model in VRAM across all 9 experiments (avoids duplicate GPU loads & T4 OOM)
+    shared_router = SubstrateRouter(default_cfg)
+    suite = [
+        exp_pause_vs_ghosting,
+        exp_coherent_vs_noise,
+        exp_spam_and_repetition_immunity,
+        exp_closed_loop_speech_vs_ignored,
+        exp_idle_consolidation_and_drift_recovery,
+        exp_friend_circle_per_peer_and_unified_memory,
+        exp_silence_respect_fuel_autopause_and_manual_pause,
+        exp_token_adaptation_non_forgetting_and_persistence,
+        exp_hotswap_and_backward_compatibility,
+    ]
+    results: list[dict[str, Any]] = []
+    try:
+        for idx, fn in enumerate(suite, start=1):
+            t0 = time.perf_counter()
+            res = fn(substrate=substrate, seed=seed, hf_model=hf_model, device=device, router=shared_router)
+            dt = time.perf_counter() - t0
+            results.append(res)
+            status = "PASS" if res.get("passed") else "FAIL"
+            print(
+                f"[eval {idx}/{len(suite)}] {res.get('experiment', fn.__name__)}: {status} ({dt:.1f}s)",
+                file=sys.stderr,
+                flush=True,
+            )
+    finally:
+        shared_router.reset_all_adapters()
+        del shared_router
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
     model_name = (
         "micro-token-ci"
         if substrate == "micro"

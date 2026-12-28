@@ -53,7 +53,7 @@ def test_flask_api_model_display_readapt_save_fast_forward_and_ui() -> None:
         assert "model" in s0 and "model_id" in s0["model"]
         assert "adapter" in s0 and s0["adapter"]["delta_norm"] == 0.0 and s0["adapter"]["memory_count"] == 0
         assert set(s0["cost_breakdown_cum"].keys()) == {"idle", "compute", "update"}
-        assert s0["portal"]["total_nodes"] == 4 and s0["portal"]["friend_count"] == 1
+        assert s0["portal"]["total_nodes"] == 4 and s0["portal"]["friend_count"] == 0
         assert all("model_id" in n for n in s0["portal"]["nodes"])
 
         assert client.post("/api/message", json={"text": "   "}).status_code == 400
@@ -79,8 +79,8 @@ def test_flask_api_model_display_readapt_save_fast_forward_and_ui() -> None:
         dl = client.get("/api/backup/download")
         assert dl.status_code == 200 and len(dl.data) > 100
 
-        assert client.post("/api/friends", json={"node_id": "peer-2", "action": "add"}).get_json()["portal"]["friend_count"] == 2
-        assert client.post("/api/friends", json={"node_id": "peer-2", "action": "remove"}).get_json()["portal"]["friend_count"] == 1
+        assert client.post("/api/friends", json={"node_id": "peer-2", "action": "add"}).get_json()["portal"]["friend_count"] == 1
+        assert client.post("/api/friends", json={"node_id": "peer-2", "action": "remove"}).get_json()["portal"]["friend_count"] == 0
 
         # Default subsidized network funding regenerates quietly toward E_max while conserving 1:1 energy
         s_jump = client.post("/api/advance_clock", json={"seconds": 900}).get_json()

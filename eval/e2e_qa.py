@@ -101,15 +101,15 @@ def run_e2e(base_url: str, *, expect_model_substr: str | None = None, turn_timeo
         prob_reply = (page.text_content("#probReply") or "").strip()
         cost_grid = " ".join((page.text_content("#costGrid") or "").split())
 
-        # 4. Connect peer-2, then remove peer-2, then reconnect peer-2 (verifies B3 UI peer toggle)
+        # 4. Connect peer-2, then remove peer-2, then reconnect peer-2 (neutral birth starts with 0 peers)
         page.locator("button.friend-btn[data-node='peer-2'][data-action='add']").click()
-        page.wait_for_function("() => document.getElementById('badgePortal').textContent.startsWith('2 peers')", timeout=10000)
-        page.locator("button.friend-btn[data-node='peer-2'][data-action='remove']").click()
         page.wait_for_function("() => document.getElementById('badgePortal').textContent.startsWith('1 peer')", timeout=10000)
+        page.locator("button.friend-btn[data-node='peer-2'][data-action='remove']").click()
+        page.wait_for_function("() => document.getElementById('badgePortal').textContent.startsWith('0 peers')", timeout=10000)
         page.locator("button.friend-btn[data-node='peer-2'][data-action='add']").click()
-        page.wait_for_function("() => document.getElementById('badgePortal').textContent.startsWith('2 peers')", timeout=10000)
+        page.wait_for_function("() => document.getElementById('badgePortal').textContent.startsWith('1 peer')", timeout=10000)
 
-        # 5. Fast-forward +15m and +1d (baseline network funding regenerates smoothly toward E_max), +1.0 E, 0 W Standby Pause, Backup
+        # 5. Fast-forward +15m and +1d (baseline network funding regenerates smoothly toward E_max), +1.0 E, Full E, 0 W Standby Pause, Backup
         with page.expect_response(lambda r: "/api/advance_clock" in r.url and r.status == 200, timeout=max(90000, turn_timeout_ms)):
             page.locator("button.clock-step[data-sec='900']").click()
         page.wait_for_function("() => !document.getElementById('btnSend').disabled", timeout=30000)
@@ -122,6 +122,7 @@ def run_e2e(base_url: str, *, expect_model_substr: str | None = None, turn_timeo
         )
 
         page.click("#btnGrantEnergy")
+        page.click("#btnFullEnergy")
         page.wait_for_function("() => document.getElementById('valStatus').textContent === 'active'", timeout=10000)
 
         # Manual Standby Pause: 0 W compute burn (cost grid unchanged), external r_base continues

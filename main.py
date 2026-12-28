@@ -46,6 +46,7 @@ def main(argv: list[str] | None = None) -> int:
         help=f"Checkpoint path for automatic state persistence (default: {DEFAULT_STATE_PATH})",
     )
     p_serve.add_argument("--ephemeral", action="store_true", help="Disable automatic disk persistence")
+    p_serve.add_argument("--log-dir", default="runs/omi_chat", help="Directory for session JSONL trace logs (default: runs/omi_chat)")
     p_serve.add_argument("--no-log", action="store_true")
 
     p_chat = sub.add_parser("chat", help="Start an interactive terminal session")
@@ -90,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
             substrate=getattr(args, "substrate", "hf_instruct"),
             hf_model=getattr(args, "model", None),
             device=getattr(args, "device", "auto"),
-            log_dir=None if getattr(args, "no_log", False) else "runs/omi_chat",
+            log_dir=None if getattr(args, "no_log", False) else getattr(args, "log_dir", "runs/omi_chat"),
             state_path=state_path,
         )
         return 0

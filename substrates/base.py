@@ -151,6 +151,10 @@ class WorldNormSubstrate(ABC):
     def reset_adapter(self, node_id: str = "default") -> None:
         _ = node_id
 
+    def clear_adapters(self) -> None:
+        """Reset all per-node adapters while preserving the loaded frozen base model."""
+        self.reset_adapter("default")
+
     def export_adapter(self, node_id: str = "default") -> dict[str, Any]:
         _ = node_id
         return {}

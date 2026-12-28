@@ -26,7 +26,7 @@ def test_autonomous_portal_heartbeat_runs_continuously() -> None:
         assert snap["heartbeat_active"] is True
         assert snap["step"] >= 1
         assert snap["portal"]["total_nodes"] == 4
-        assert snap["portal"]["friend_count"] == 1
+        assert snap["portal"]["friend_count"] == 0
         # Exact 1:1 conservation holds even while baseline network funding regenerates energy
         burned = sum(snap["cost_breakdown_cum"].values())
         assert abs((snap["total_energy_granted"] - snap["energy"]) - burned) < 1e-3
@@ -98,7 +98,7 @@ def test_baseline_regen_standby_pause_settings_persistence_and_backups() -> None
         sr = reloaded.snapshot()
         assert abs(sr["physics"]["metabolic_beta"] - 1.25) < 1e-6
         assert abs(sr["physics"]["energy_regen_per_sec"] - 0.002) < 1e-6
-        assert sr["portal"]["friend_count"] == 2
+        assert sr["portal"]["friend_count"] == 1
         assert len(reloaded.primary.memory) == len(portal.primary.memory)
 
         # Option A 0 W Standby Pause: stops basal drain & reasoning, while external r_base refills toward E_max

@@ -152,3 +152,24 @@ def test_substrate_router_registration_and_switching() -> None:
     assert any(s["name"] == "hf_base" and s["tier"] == "whitebox" for s in info)
     assert any(s["name"] == "hf_qwen_1_5b" and s["active"] for s in info)
     assert all(s["tier"] != "blackbox" for s in info)
+
+
+def test_hf_open_left_truncation_preserves_latest_turn() -> None:
+    """Overlong prompts must truncate from the LEFT so the latest user turn and assistant prefix are never dropped."""
+
+    class _FakeTok:
+        def __call__(self, text: str, return_tensors: str = "pt", truncation: bool = False) -> dict[str, torch.Tensor]:
+            _ = (return_tensors, truncation)
+            ids = [ord(ch) for ch in text]
+            t = torch.tensor([ids], dtype=torch.long)
+            return {"input_ids": t, "attention_mask": torch.ones_like(t)}
+
+    sub = HFOpenSubstrate(model_id="fake-local", name="hf_instruct", device="cpu")
+    sub.tokenizer = _FakeTok()
+    sub.device = torch.device("cpu")
+    long_prompt = ("OLD_HISTORY " * 40) + "<|im_start|>user\nhi<|im_end|>\n<|im_start|>assistant\n"
+    enc = sub._encode_prompt_left(long_prompt, max_length=64)
+    kept = "".join(chr(int(x)) for x in enc["input_ids"][0].tolist())
+    assert enc["input_ids"].shape == (1, 64)
+    assert enc["attention_mask"].shape == (1, 64)
+    assert kept.endswith("<|im_start|>user\nhi<|im_end|>\n<|im_start|>assistant\n")

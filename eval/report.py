@@ -413,6 +413,14 @@ def sync_trackio(
                     step_metrics[dst_k] = float(m[src_k])
             if isinstance(e.get("delta_norm"), (int, float)):
                 step_metrics["trace/delta_norm"] = float(e["delta_norm"])
+            for src_k, dst_k in (
+                ("read_loss", "trace/read_loss"),
+                ("pg_loss", "trace/pg_loss"),
+                ("read_kl", "trace/kl_read"),
+                ("kl_gamma", "trace/kl_gamma"),
+            ):
+                if isinstance(e.get(src_k), (int, float)):
+                    step_metrics[dst_k] = float(e[src_k])
             if step_metrics:
                 trackio.log(step_metrics, step=idx)
             t_rows.append(

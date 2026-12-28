@@ -77,6 +77,13 @@ class SubstrateRouter:
         self.ema_cost[k] = 0.75 * prev + 0.25 * float(cost.c_scalar)
         self.call_counts[k] = self.call_counts.get(k, 0) + 1
 
+    def reset_all_adapters(self) -> None:
+        """Reset all per-node adapters and cost EMAs while keeping loaded frozen weights intact."""
+        for name, sub in self.substrates.items():
+            sub.clear_adapters()
+            self.ema_cost[name] = float(sub.nominal_cost)
+            self.call_counts[name] = 0
+
     def list_info(self) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
         for name, sub in self.substrates.items():

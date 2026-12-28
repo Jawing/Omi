@@ -10,12 +10,18 @@ Compares:
 from __future__ import annotations
 
 import argparse
+import gc
 import json
+import sys
 from typing import Any
+
+import torch
 
 from config import ChatPhysicsConfig, RLConfig, SubstrateConfig
 from core.channel import OmiChatRoom
 from core.mind import MODE_SILENCE
+from substrates.hf_open import HFOpenSubstrate
+from substrates.router import SubstrateRouter
 
 
 def run_ablations(
@@ -34,20 +40,33 @@ def run_ablations(
     probe_personal = "Our alpine weather station telemetry logs winter barometric pressure intervals."
     probe_general = "The bakery on the corner sells warm sourdough loaves every Friday morning."
 
-    def _eval_adaptation(label: str, *, freeze: bool = False, kl_gamma: float = 0.25, weight_decay: float = 1e-2) -> dict[str, Any]:
-        sub_cfg = SubstrateConfig(
-            active_substrate=substrate,
-            device=device,
-            lora_lr=0.0 if freeze else 2.5e-3,
-            lora_weight_decay=weight_decay,
-            kl_init_gamma=kl_gamma,
-            kl_target=100.0 if kl_gamma == 0.0 else 0.05,
-        )
-        sub_cfg.apply_model_override(hf_model)
+    # Share ONE frozen base model in VRAM across all 3 adaptation variants (avoids 3x weight reload & T4 OOM)
+    base_cfg = SubstrateConfig(active_substrate=substrate, device=device)
+    base_cfg.apply_model_override(hf_model)
+    shared_router = SubstrateRouter(base_cfg)
+
+    def _eval_adaptation(
+        label: str,
+        *,
+        router: SubstrateRouter,
+        freeze: bool = False,
+        kl_gamma: float = 0.25,
+        weight_decay: float = 1e-2,
+    ) -> dict[str, Any]:
+        router.reset_all_adapters()
+        router.set_active(substrate)
+        sub_obj = router.get()
+        if isinstance(sub_obj, HFOpenSubstrate):
+            sub_obj.lora_lr = 0.0 if freeze else 2.5e-3
+            sub_obj.lora_weight_decay = float(weight_decay)
+            sub_obj.kl_init_gamma = float(kl_gamma)
+            sub_obj.kl_target = 100.0 if kl_gamma == 0.0 else 0.05
+
         room = OmiChatRoom(
             physics=ChatPhysicsConfig(log_dir=None, allow_auto_pause=False),
-            substrate_cfg=sub_cfg,
+            substrate_cfg=base_cfg,
             rl_cfg=RLConfig(seed=seed),
+            router=router,
         )
         for _epoch in range(3):
             for t in domain_turns:
@@ -61,19 +80,33 @@ def run_ablations(
         ts_p = sub.score_turn(probe_personal, [], node_id=room.node_id)
         ts_g = sub.score_turn(probe_general, [], node_id=room.node_id)
         st = sub.adapter_stats(room.node_id)
-        return {
+        res = {
             "variant": label,
             "personal_i_space": round(ts_p.i_space, 4),
             "general_kl_forgetting": round(ts_g.kl_div, 5),
             "general_i_space": round(ts_g.i_space, 4),
             "delta_norm": round(st["delta_norm"], 4),
         }
+        print(
+            f"[ablate] {label}: personal_I={res['personal_i_space']:+.3f} "
+            f"general_KL={res['general_kl_forgetting']:.4f} ||Δψ||={res['delta_norm']:.3f}",
+            file=sys.stderr,
+            flush=True,
+        )
+        return res
 
-    adaptation_ablation = [
-        _eval_adaptation("regularized_kl_weight_decay", freeze=False, kl_gamma=0.35, weight_decay=2e-2),
-        _eval_adaptation("frozen_base_model", freeze=True, kl_gamma=0.35, weight_decay=2e-2),
-        _eval_adaptation("unconstrained_mle", freeze=False, kl_gamma=0.0, weight_decay=0.0),
-    ]
+    try:
+        adaptation_ablation = [
+            _eval_adaptation("regularized_kl_weight_decay", router=shared_router, freeze=False, kl_gamma=0.35, weight_decay=2e-2),
+            _eval_adaptation("frozen_base_model", router=shared_router, freeze=True, kl_gamma=0.35, weight_decay=2e-2),
+            _eval_adaptation("unconstrained_mle", router=shared_router, freeze=False, kl_gamma=0.0, weight_decay=0.0),
+        ]
+    finally:
+        shared_router.reset_all_adapters()
+        del shared_router
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
     # Pareto beta frontier sweep under exact continuous-time telescoping (varying exchange rate beta)
     pareto_sweep: list[dict[str, Any]] = []
@@ -100,12 +133,10 @@ def run_ablations(
             }
         )
 
-    default_cfg = SubstrateConfig(active_substrate=substrate, device=device)
-    default_cfg.apply_model_override(hf_model)
     model_name = (
         "micro-token-ci"
         if substrate == "micro"
-        else (default_cfg.hf_base_model if substrate == "hf_base" else default_cfg.hf_instruct_model)
+        else (base_cfg.hf_base_model if substrate == "hf_base" else base_cfg.hf_instruct_model)
     )
 
     return {

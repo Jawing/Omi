@@ -882,6 +882,16 @@ class HFOpenSubstrate(WorldNormSubstrate):
             update_cost = (3.0 * top_k_frac) * (0.00012 * float(n_full))
             return {"loss": float(loss.item()) if stepped else 0.0, "kl": kl_pg, "mflops": mflops, "update_cost": update_cost}
 
+    def _encode_prompt_left(self, prompt: str, *, max_length: int) -> dict[str, torch.Tensor]:
+        """Tokenize and left-truncate to keep the most recent turns and assistant generation prefix intact."""
+        enc = self.tokenizer(prompt, return_tensors="pt", truncation=False)
+        lim = max(16, int(max_length))
+        out: dict[str, torch.Tensor] = {}
+        for k, v in enc.items():
+            if isinstance(v, torch.Tensor):
+                out[k] = (v[:, -lim:] if v.dim() >= 2 and v.shape[-1] > lim else v).to(self.device)
+        return out
+
     @torch.no_grad()
     def encode_context(
         self,
@@ -898,7 +908,7 @@ class HFOpenSubstrate(WorldNormSubstrate):
             prompt = self._format_context(context, add_gen_prompt=False, retrieved_memories=retrieved_memories)
             if not prompt.strip():
                 return np.zeros(self._d_model, dtype=np.float32)
-            inp = self.tokenizer(prompt, return_tensors="pt", truncation=True, max_length=320).to(self.device)
+            inp = self._encode_prompt_left(prompt, max_length=320)
             with self._activate_adapter(node_id, dt_peer_sec=dt_peer_sec, dt_omi_sec=dt_omi_sec, detach_boundary=False):
                 out = self.model(**inp, use_cache=False, output_hidden_states=True)
             h_last = out.hidden_states[-1][0, -min(16, out.hidden_states[-1].shape[1]) :].mean(dim=0)
@@ -924,7 +934,7 @@ class HFOpenSubstrate(WorldNormSubstrate):
         tok_cap = max(8, int(max_new_tokens))
 
         with self._infer_lock:
-            inp = self.tokenizer(prompt, return_tensors="pt", truncation=True, max_length=384).to(self.device)
+            inp = self._encode_prompt_left(prompt, max_length=512)
             n_in = int(inp["input_ids"].shape[1])
 
             gen_eos = getattr(getattr(self.model, "generation_config", None), "eos_token_id", None)
@@ -1004,6 +1014,12 @@ class HFOpenSubstrate(WorldNormSubstrate):
         with self._infer_lock:
             self._adapters.pop(node_id, None)
             self._pending_adapter_states.pop(node_id, None)
+            self._last_world_cache = None
+
+    def clear_adapters(self) -> None:
+        with self._infer_lock:
+            self._adapters.clear()
+            self._pending_adapter_states.clear()
             self._last_world_cache = None
 
     def export_adapter(self, node_id: str = "default") -> dict[str, Any]:
