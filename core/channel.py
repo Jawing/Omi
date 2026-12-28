@@ -875,6 +875,7 @@ class OmiChatRoom:
             reply_text: str | None = None
             omi_sub_name = "idle"
             omi_cost_obj = MetabolicCost(substrate="idle")
+            omi_meta: dict[str, Any] = {}
             reply_mems: list[str] = []
 
             if action.mode == MODE_EXPRESS:
@@ -980,6 +981,11 @@ class OmiChatRoom:
                     "text": clean_text,
                     "reply": reply_text or "",
                     "retrieved_memories": list(reply_mems if action.mode == MODE_EXPRESS else score_mems),
+                    "tokens_in": int(omi_cost_obj.tokens_in),
+                    "tokens_out": int(omi_cost_obj.tokens_out),
+                    "latency_ms": round(float(omi_cost_obj.latency_ms), 1),
+                    "prompt_truncated": bool(omi_meta.get("prompt_truncated", False)),
+                    "hit_token_cap": bool(omi_meta.get("hit_token_cap", False)),
                     "world_nll": round(max(0.0, -float(ts.world_log_prob)), 5),
                     "omi_nll": round(max(0.0, -float(ts.omi_log_prob)), 5),
                     "delta_norm": round(float(ad_now.get("delta_norm", 0.0)), 5),
@@ -992,6 +998,8 @@ class OmiChatRoom:
                     "st_loss": round(float(st_loss), 5),
                     "policy_loss": round(float(ppo_now.get("policy_loss", 0.0)), 5),
                     "value_loss": round(float(ppo_now.get("value_loss", 0.0)), 5),
+                    "ppo_updates": int(self.mind.update_count),
+                    "ppo_buffer_len": int(len(self.mind.buffer)),
                     "avg_j_rate": round(float(self.mind.avg_j_rate), 5),
                     "cost_breakdown_cum": {k: round(float(v), 5) for k, v in self.cost_breakdown_cum.items()},
                     "metrics": metrics,
@@ -1120,6 +1128,7 @@ class OmiChatRoom:
             c_update = self.physics.learn_cost_per_mflop * sil_mflops
             omi_sub_name = "idle"
             omi_cost_obj = MetabolicCost(substrate="idle")
+            omi_meta: dict[str, Any] = {}
             ret_mems: list[str] = []
             spont_text = ""
 
@@ -1210,9 +1219,17 @@ class OmiChatRoom:
                         "model_id": str(getattr(sub_now, "model_id", sub_now.name)),
                         "reply": spont_text,
                         "retrieved_memories": list(ret_mems),
+                        "tokens_in": int(omi_cost_obj.tokens_in),
+                        "tokens_out": int(omi_cost_obj.tokens_out),
+                        "latency_ms": round(float(omi_cost_obj.latency_ms), 1),
+                        "prompt_truncated": bool(omi_meta.get("prompt_truncated", False)),
+                        "hit_token_cap": bool(omi_meta.get("hit_token_cap", False)),
                         "delta_norm": round(float(ad_now.get("delta_norm", 0.0)), 5),
+                        "eff_lr": round(float(ad_now.get("eff_lr", 0.0)), 6),
                         "read_kl": round(float(ad_now.get("kl_last", 0.0)), 5),
                         "kl_gamma": round(float(ad_now.get("kl_gamma", 0.0)), 4),
+                        "ppo_updates": int(self.mind.update_count),
+                        "ppo_buffer_len": int(len(self.mind.buffer)),
                         "metrics": metrics,
                     },
                 )

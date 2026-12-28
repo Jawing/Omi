@@ -313,6 +313,7 @@ class HFOpenSubstrate(WorldNormSubstrate):
         self._adapters: dict[str, OmiLoRAAdapter] = {}
         self._pending_adapter_states: dict[str, dict[str, Any]] = {}
         self._last_world_cache: tuple[str, torch.Tensor, int, torch.Tensor] | None = None
+        self._last_prompt_truncated: bool = False
         self._gen_prompt_suffix: str = ""
 
     @property
@@ -889,9 +890,15 @@ class HFOpenSubstrate(WorldNormSubstrate):
         enc = self.tokenizer(prompt, return_tensors="pt", truncation=False)
         lim = max(16, int(max_length))
         out: dict[str, torch.Tensor] = {}
+        truncated = False
         for k, v in enc.items():
             if isinstance(v, torch.Tensor):
-                out[k] = (v[:, -lim:] if v.dim() >= 2 and v.shape[-1] > lim else v).to(self.device)
+                if v.dim() >= 2 and v.shape[-1] > lim:
+                    truncated = True
+                    out[k] = v[:, -lim:].to(self.device)
+                else:
+                    out[k] = v.to(self.device)
+        self._last_prompt_truncated = truncated
         return out
 
     @torch.no_grad()
@@ -937,6 +944,7 @@ class HFOpenSubstrate(WorldNormSubstrate):
 
         with self._infer_lock:
             inp = self._encode_prompt_left(prompt, max_length=512)
+            prompt_truncated = bool(getattr(self, "_last_prompt_truncated", False))
             n_in = int(inp["input_ids"].shape[1])
 
             gen_eos = getattr(getattr(self.model, "generation_config", None), "eos_token_id", None)
@@ -972,6 +980,8 @@ class HFOpenSubstrate(WorldNormSubstrate):
             "delta_norm": round(delta_norm, 4),
             "context_turns": len(used_ctx),
             "retrieved_memories": len(retrieved_memories or []),
+            "prompt_truncated": prompt_truncated,
+            "hit_token_cap": bool(n_out >= tok_cap),
             "device": str(self.device),
         }
         return raw_text, h_ctx, meta, cost

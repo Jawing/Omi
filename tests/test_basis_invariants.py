@@ -842,7 +842,23 @@ def test_reset_cleanliness_width_lr_scaling_and_unified_trace(tmp_path) -> None:
     events = [json.loads(line) for line in trace_files[0].read_text(encoding="utf-8").splitlines() if line.strip()]
     turn_evts = [e for e in events if e.get("event") == "turn"]
     assert len(turn_evts) == 1
-    for key in ("world_nll", "omi_nll", "eff_lr", "st_loss", "policy_loss", "value_loss", "avg_j_rate", "cost_breakdown_cum"):
+    for key in (
+        "tokens_in",
+        "tokens_out",
+        "latency_ms",
+        "prompt_truncated",
+        "hit_token_cap",
+        "world_nll",
+        "omi_nll",
+        "eff_lr",
+        "st_loss",
+        "policy_loss",
+        "value_loss",
+        "ppo_updates",
+        "ppo_buffer_len",
+        "avg_j_rate",
+        "cost_breakdown_cum",
+    ):
         assert key in turn_evts[0], f"Missing unified trace field: {key}"
 
     # Reset clears router adapters, EMAs, call counts, messages, memory, friends, and opens a fresh clean state

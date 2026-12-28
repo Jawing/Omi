@@ -16,7 +16,7 @@
 - [ ] *(Optional)* Run **Cell 5** (live 6-panel Loss / KL / LoRA / Time / Policy / Energy dashboard) and **Cell 6** (`python3 eval/e2e_qa.py --url http://127.0.0.1:8011 --expect-model "$MODEL"`).
 
 ### <a id="phase-2"></a>Phase 2 — 1-on-1 Foundation (`User ↔ Omi` Stability, Fidelity & Sovereignty)
-- [ ] **Benchmarks & Core Ablations:** Add 3 compact real-weight benchmarks (`3-Regime recall`, `stale-fact self-correction`, `closed-loop voice/H8`) alongside [`eval/experiments.py`](../eval/experiments.py), tracked via [`eval/report.py`](../eval/report.py) (`omi diff` + Trackio `omi track`), optional `bitsandbytes` NF4 frozen $P_{\text{world}}$ for `7B–14B` scale tests ([F6](#f6)), and GPU power/time metering ([H21](#h21)). Test:
+- [ ] **Benchmarks & Core Ablations:** Add 4 compact real-weight benchmarks (`3-Regime recall`, `stale-fact self-correction`, `closed-loop voice/H8`, and real-weight `omi ablate` Pareto $\beta$ sweep measuring $I_{\text{rel}} / c_{\text{burn}}$) alongside [`eval/experiments.py`](../eval/experiments.py), tracked via [`eval/report.py`](../eval/report.py) (`omi diff` + Trackio `omi track`), optional `bitsandbytes` NF4 frozen $P_{\text{world}}$ for `7B–14B` scale tests ([F6](#f6)), and GPU power/time metering ([H21](#h21)). Test:
   - **Memory & Replay:** [H1](#h1), [H5](#h5), [H7](#h7), [H16](#h16), [H20](#h20), [H23](#h23) (unifying duplicated `messages`/`context`/`memory` into one lossless full-dialogue $\mathcal{D}_i$ log while keeping scoring/consolidation external-only `sender != "omi"`).
   - **Energy, Timing & Bounds:** [F5](#f5), [H6](#h6), [H10](#h10), [H13](#h13), [H14](#h14), [H15](#h15), [H22](#h22), [H25](#h25) (sharing one predictive context trunk across [`core/spacetime.py`](../core/spacetime.py) and [`core/mind.py`](../core/mind.py)).
   - **Adaptation, Policy & Long-Horizon Fidelity:** [H8](#h8) (Speech PG ON/OFF), [H2](#h2)–[H4](#h4), [H9](#h9), [H11](#h11)–[H12](#h12), [H17](#h17), [H21](#h21), plus 50+ turn fidelity/agency tests ([F1](#f1), [F3](#f3), [F6](#f6)).
@@ -200,7 +200,7 @@ Send `l` six times (~1s apart) + 3 random strings (`xkz9! qm72 pl0v r88z`, etc.)
 3. Click **`Re-adapt`** → `‖Δψ‖ > 0`, `consol` increments, small `KL`, size-invariant `c_burn` (`~0.08–0.12`).
 
 #### <a id="check-7"></a>Check 7 — Live Pareto $\beta$ Frontier Feel
-Slide **$\beta$** to `0.10` (4–5 turns: more expressive) vs. `1.50` (4–5 turns: quieter, lower spend); confirm smooth gradient.
+Slide **$\beta$** in `≡` to `0.10` (4–5 turns: more expressive) vs. `1.50` (4–5 turns: quieter, lower spend); confirm smooth gradient in **Cell 5** (`β`, `Reply %`, `Init` rate, `c_burn`, and `tok=in/out` logged automatically on every turn).
 
 #### <a id="check-8"></a>Check 8 *(Extended 1-on-1)* — 50+ Turn `I_adapt` & `KL` Knee ([H1](#h1) / [F3](#f3))
 Record `I_adapt`, `‖Δψ‖`, and `KL` every 10 turns across 50+ substantive turns; check turn 50+ voice for zero role-bleed/parroting ([F3](#f3)).

@@ -293,11 +293,20 @@ def format_diff(paths: list[str], *, tail: int = 0) -> str:
                     head = (
                         f"- **step {e.get('step', '?')} [{e.get('event')}]** "
                         f"mode={ev_m.get('mode', e.get('omi_mode', '?'))} "
+                        f"Reply={100.0 * float(ev_m.get('incoming_speak_prob', 0.5)):.0f}% "
+                        f"β={float(ev_m.get('beta', 0.35)):.2f} "
                         f"I_sp={float(ev_m.get('i_space', 0.0)):.3f} "
                         f"I_t={float(ev_m.get('i_time', 0.0)):.3f} "
                         f"J={float(ev_m.get('j_net', 0.0)):.3f} "
+                        f"KL={float(e.get('read_kl', ev_m.get('kl_space', 0.0))):.4f} "
                         f"E={float(ev_m.get('energy', 0.0)):.2f}"
                     )
+                    if e.get("tokens_in") or e.get("tokens_out"):
+                        head += f" tok={int(e.get('tokens_in', 0))}/{int(e.get('tokens_out', 0))}"
+                    if e.get("prompt_truncated"):
+                        head += " [TRUNC]"
+                    if e.get("hit_token_cap"):
+                        head += " [CAP]"
                     if mems:
                         head += f" mem={len(mems)}"
                     parts.append(head)
@@ -407,6 +416,7 @@ def sync_trackio(
                 ("j_net", "trace/j_net"),
                 ("c_burn", "trace/c_burn"),
                 ("energy", "trace/energy"),
+                ("beta", "trace/beta"),
                 ("incoming_speak_prob", "trace/reply_prob"),
                 ("express_rate_hz", "trace/init_rate_hz"),
                 ("expected_wait_sec", "trace/expected_wait_sec"),
@@ -420,6 +430,10 @@ def sync_trackio(
             for src_k, dst_k in (
                 ("world_nll", "trace/world_nll"),
                 ("omi_nll", "trace/omi_nll"),
+                ("eff_lr", "trace/eff_lr"),
+                ("tokens_in", "trace/tokens_in"),
+                ("tokens_out", "trace/tokens_out"),
+                ("latency_ms", "trace/latency_ms"),
                 ("read_loss", "trace/read_loss"),
                 ("pg_loss", "trace/pg_loss"),
                 ("read_kl", "trace/kl_read"),
@@ -427,6 +441,7 @@ def sync_trackio(
                 ("st_loss", "trace/st_loss"),
                 ("policy_loss", "trace/policy_loss"),
                 ("value_loss", "trace/value_loss"),
+                ("ppo_updates", "trace/ppo_updates"),
                 ("avg_j_rate", "trace/avg_j_rate"),
             ):
                 if isinstance(e.get(src_k), (int, float)):
