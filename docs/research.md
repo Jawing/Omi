@@ -212,6 +212,7 @@ Connect **`peer-2`** (`Add`), click **`+15m`**, ask `Have you heard anything int
 
 | Check | Scope | Model (`Qwen3-4B` / `1.5B` / `Base`) | Key Numbers (`I_space`, `Reply %`, `KL`, `c_burn`) | Output Quality / Notes | Follow-up |
 |---|---|---|---|---|---|
+| Cell 3 (`eval` + `ablate`) | L4 `bf16` Automated | `Qwen3-4B-Instruct-2507` | `9/9 PASS` (`recall +1.245`, `speech +0.805`, `Reply 95.6% vs 4.1%`, `eval8 KL 0.0123`); `ablate` (`eff_lr=0.001186`): `personal_I +1.667`, `general_KL 0.0947` (`↓15%`), `general_I +0.510`, `‖Δψ‖ 4.504` (`↓52%`) | `F6` $\sqrt{576/d}$ halved `‖Δψ‖` (`9.32→4.50`) & improved `general_I` (`+0.459→+0.510`) while keeping 99.4% of `personal_I`; 12-step repeated `ablate` `KL=0.095` > `0.05` (current-context-only `kl_sym`) | Test replay-context KL in [H21](#h21) |
 | [1. Birth & First Chat](#check-1) | 1-on-1 | | | | |
 | [2. Engaged vs. Ignored](#check-2) | 1-on-1 | | | | |
 | [3a–e. Recall / CJK / Paraphrase / Cold Switch / Self-Reply](#check-3) | 1-on-1 | | | | |

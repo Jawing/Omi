@@ -302,8 +302,7 @@ class HFOpenSubstrate(WorldNormSubstrate):
         self._infer_lock = threading.RLock()
 
         self._loaded = False
-        self.device = torch.device("cpu")
-        self.model_dtype = torch.float32
+        self.device, self.model_dtype = self._resolve_device_and_dtype()
         self.tokenizer: Any = None
         self.model: Any = None
         self.n_params: int = 135_000_000
