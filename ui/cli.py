@@ -90,13 +90,8 @@ def _format_msg_block(msg: dict[str, Any], *, show_divider: bool = True) -> str:
         lines.append(f"─── {lbl} quiet ───")
     wall = _fmt_clock(msg.get("ts_wall"))
     ts = f" [{wall}]" if wall else ""
-    if msg.get("kind") == "omi":
-        meta = msg.get("meta") or {}
-        tag = " (initiated)" if meta.get("spontaneous") else ""
-        lines.append(f"Omi{tag}{ts} > {msg.get('text', '')}")
-    else:
-        sender = str(msg.get("sender") or "You")
-        lines.append(f"{sender}{ts} > {msg.get('text', '')}")
+    sender = "Omi" if msg.get("kind") == "omi" else str(msg.get("sender") or "You")
+    lines.append(f"{sender}{ts} > {msg.get('text', '')}")
     return "\n".join(lines)
 
 

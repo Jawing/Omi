@@ -955,25 +955,86 @@ def test_smooth_hazard_bellman_floor_clean_turn1_and_full_trace(tmp_path) -> Non
     assert abs(snap_t1["metrics"]["i_time"]) < 1e-6, f"Expected exact 0.0 Turn-1 I_time, got {snap_t1['metrics']['i_time']}"
     assert room.spacetime._get_peer("You").count == 0  # Turn 1 anchors t_1 without fake 20s training sample
 
-    # Trigger consolidate, spontaneous, and grant_energy trace records
+    # Train spacetime on subsequent turns from "You" so out_heads become non-zero, then verify
+    # a newly arriving 2nd partner's first live turn STILL gets exact I_time == 0.0 (first_arrival=True).
+    room.send_message("You", "Second turn after 15 seconds.", dt_override=15.0, force_mode=MODE_EXPRESS)
+    room.send_message("You", "Third turn after 18 seconds.", dt_override=18.0, force_mode=MODE_EXPRESS)
+    assert room.spacetime._get_peer("You").count >= 2
+    _, snap_p1 = room.receive_portal_message("peer-1", "First live message from peer-1.", force_mode=MODE_SILENCE)
+    assert abs(snap_p1["metrics"]["i_time"]) < 1e-12
+    assert room.spacetime._get_peer("peer-1").count == 0
+
+    # Trigger consolidate, spontaneous, grant_energy, set_paused, set_physics, advance_clock, readapt, substrate_switch, reset
     snap_con = room.tick_continuous(dt_beat_override=5.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False, allow_idle_consolidate=True)
     assert snap_con["metrics"]["omi_substrate"] == "consolidate"
     room.tick_continuous(dt_beat_override=5.0, force_mode=MODE_EXPRESS, allow_spontaneous_express=True, allow_idle_consolidate=False)
     room.grant_energy(1.0)
+    room.set_paused(True)
+    room.set_paused(False)
+    room.update_physics(metabolic_beta=0.45)
+    room.advance_clock(30.0)
+    room.readapt_to_substrate(steps=1)
+    room.set_substrate("micro")
+
+    # Also verify peer_connect and peer_disconnect audit logging via OmiPortal
+    portal = OmiPortal(
+        physics=ChatPhysicsConfig(log_dir=str(trace_dir), energy_init=2.0),
+        substrate_cfg=SubstrateConfig(active_substrate="micro"),
+        rl_cfg=RLConfig(seed=42),
+        peer_nodes=(("peer-1", "Alice", False),),
+        enable_heartbeat=False,
+    )
+    portal.add_friend("peer-1")
+    portal.remove_friend("peer-1")
+    portal.primary.reset()
 
     evts = [
         json.loads(line)
-        for line in sorted(trace_dir.glob("*.jsonl"))[0].read_text(encoding="utf-8").splitlines()
+        for p in sorted(trace_dir.glob("*.jsonl"))
+        for line in p.read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
     by_type = {e["event"]: e for e in evts}
+    turn_evts = [e for e in evts if e["event"] == "turn"]
+    peer_first = [e for e in turn_evts if e.get("sender") == "peer-1"][0]
+    assert peer_first["first_arrival"] is True and peer_first["dt_sec"] == 0.0
     for ev_name in ("spontaneous", "consolidate"):
         assert ev_name in by_type
         for k in ("dt_beat", "avg_j_rate", "policy_loss", "value_loss", "cost_breakdown_cum"):
             assert k in by_type[ev_name], f"Missing {k} on {ev_name} trace"
-    assert by_type["grant_energy"]["step"] is not None
-    assert by_type["grant_energy"]["t_rel"] > 0.0
+    for audit_ev in (
+        "grant_energy",
+        "set_paused",
+        "set_physics",
+        "advance_clock",
+        "readapt",
+        "substrate_switch",
+        "peer_connect",
+        "peer_disconnect",
+        "reset",
+    ):
+        assert audit_ev in by_type, f"Missing audit trace event {audit_ev}"
+        assert by_type[audit_ev]["step"] is not None
+        assert "t_rel" in by_type[audit_ev]
     assert by_type["grant_energy"]["energy"] > 0.0
+
+    # 5. Exact wall-clock & energy conservation across slow GPU generate() (dt_gen folded into dt_step_eff)
+    orig_express = room._express_outward
+    room.time_offset_sec += 4.0  # 4s since last beat before tick starts
+
+    def _slow_express(*args, **kwargs):
+        res = orig_express(*args, **kwargs)
+        room.time_offset_sec += 7.5  # simulate 7.5s GPU decode latency
+        return res
+
+    room._express_outward = _slow_express  # type: ignore[method-assign]
+    try:
+        idle_before = float(room.cost_breakdown_cum["idle"])
+        room.tick_continuous(force_mode=MODE_EXPRESS, allow_spontaneous_express=True, allow_idle_consolidate=False)
+        idle_delta = float(room.cost_breakdown_cum["idle"]) - idle_before
+        assert idle_delta >= room.physics.basal_cost_per_sec * 11.49, f"Expected >=11.5s basal idle conserved, got {idle_delta}"
+    finally:
+        room._express_outward = orig_express  # type: ignore[method-assign]
 
 
 def test_cli_remote_attach_and_formatting() -> None:
@@ -1010,7 +1071,7 @@ def test_cli_remote_attach_and_formatting() -> None:
         spont_blk = _format_msg_block(
             {"kind": "omi", "text": "Checking in.", "dt_prev": 900.0, "dt_label": "15.0m", "meta": {"spontaneous": True}}
         )
-        assert "15.0m quiet" in spont_blk and "(initiated)" in spont_blk
+        assert "15.0m quiet" in spont_blk and "Omi > Checking in." in spont_blk and "(initiated)" not in spont_blk
         s_ff = remote.advance_clock(60.0)
         assert s_ff["t_rel"] >= 60.0
     finally:

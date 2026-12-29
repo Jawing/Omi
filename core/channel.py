@@ -419,18 +419,42 @@ class OmiChatRoom:
         """Manual Standby Pause / Resume: 0.000 W compute (stops basal drain & reasoning); external r_base continues."""
         with self._lock:
             now_t = self.now()
+            changed = bool(paused) != self.manual_paused
             dt_paused = max(0.0, now_t - self.last_beat_t) if self.manual_paused else 0.0
-            if bool(paused) != self.manual_paused:
+            if changed:
                 self.last_beat_t = now_t
             _, woke = self.reservoir.set_paused(paused, dt_paused=dt_paused)
             self._sync_energy_metrics(woke=woke)
+            if changed:
+                self.logger.log(
+                    "set_paused",
+                    {
+                        "node_id": self.node_id,
+                        "step": self.step_count,
+                        "t_rel": round(now_t, 2),
+                        "paused": bool(self.manual_paused),
+                        "status": self.reservoir.status,
+                        "energy": round(self.energy, 4),
+                    },
+                )
             return self.snapshot()
 
     def reset(self) -> dict[str, Any]:
         """Explicit user reset / fresh neutral birth."""
         with self._lock:
             self._init_state()
-            self.logger.log("reset", {"node_id": self.node_id, "substrate": self.router.active_name})
+            sub = self.router.get()
+            self.logger.log(
+                "reset",
+                {
+                    "node_id": self.node_id,
+                    "step": self.step_count,
+                    "t_rel": round(self.now(), 2),
+                    "substrate": self.router.active_name,
+                    "model_id": str(getattr(sub, "model_id", sub.name)),
+                    "energy": round(self.energy, 4),
+                },
+            )
             return self.snapshot()
 
     def _append_unified_context(self, sender: str, text: str, t_rel: float) -> None:
@@ -577,7 +601,9 @@ class OmiChatRoom:
         beta_now = float(self.physics.metabolic_beta)
 
         if recorded_step:
-            self.mind.assign_last_reward(-beta_now * total_c, done=newly_paused)
+            self.mind.assign_last_reward(
+                -beta_now * total_c, done=newly_paused, dt_sec=(dt_step if dt_step > 0.0 else None)
+            )
         else:
             self.mind.credit_last_step(-beta_now * total_c, done=newly_paused, add_dt_sec=dt_step)
 
@@ -779,6 +805,12 @@ class OmiChatRoom:
                 peer_id=clean_sender,
                 use_interval=use_interval,
             )
+            if is_first_live_turn:
+                # No inter-arrival interval dt_1 = t_1 - t_0 exists on partner j's 1st arrival, even if spacetime trained on other edges
+                est.i_time = 0.0
+                est.i_time_full = 0.0
+                est.i_silence_log_ratio = 0.0
+                est.i_rel = float(np.clip(float(ts.i_space), -3.5, 4.5))
 
             scalars = build_policy_scalars(
                 dt_sec,
@@ -882,6 +914,7 @@ class OmiChatRoom:
             )
 
             # 4. Execute chosen outward mode and meter real energy cost c(t)
+            dt_step_eff = dt_since_beat
             c_idle = self.physics.basal_cost_per_sec * dt_since_beat
             c_compute = float(ts.cost.c_scalar) + (self.physics.net_cost_per_msg if is_portal_omi else 0.0)
             c_update = learn_cost_total
@@ -909,11 +942,16 @@ class OmiChatRoom:
                 c_compute += c_speak
                 omi_sub_name = gen_cost.substrate
                 omi_cost_obj = gen_cost
+                now_after = self.now()
+                if dt_override is None:
+                    dt_gen = max(0.0, now_after - now_t)
+                    dt_step_eff += dt_gen
+                    c_idle += self.physics.basal_cost_per_sec * dt_gen
+                    self.last_beat_t = now_after
                 if omi_text.strip():
                     reply_text = omi_text
                     if is_portal_omi:
                         c_compute += self.physics.net_cost_per_msg
-                    now_after = self.now()
                     if is_portal_omi:
                         self._append_unified_context("omi", omi_text, now_after)
                     else:
@@ -931,8 +969,6 @@ class OmiChatRoom:
                         self._append_personal_message(omi_msg)
                     self.last_event_t = now_after
                     self.last_omi_speak_t = now_after
-                    if dt_override is None:
-                        self.last_beat_t = now_after
                     self._pending_speech[clean_sender] = {
                         "text": omi_text,
                         "context": ctx_before_reply,
@@ -977,7 +1013,7 @@ class OmiChatRoom:
                 pub_sig_display=owner_ps.pub_sigma_t,
                 last_scalars=scalars,
                 retrieved_count=len(reply_mems) if action.mode == MODE_EXPRESS else len(score_mems),
-                dt_step=dt_since_beat,
+                dt_step=dt_step_eff,
             )
 
             ad_now = sub_eval.adapter_stats(self.node_id)
@@ -991,7 +1027,8 @@ class OmiChatRoom:
                     "model_id": str(getattr(sub_eval, "model_id", sub_eval.name)),
                     "sender": clean_sender,
                     "is_portal_omi": is_portal_omi,
-                    "dt_sec": round(dt_sec, 3),
+                    "first_arrival": bool(is_first_live_turn),
+                    "dt_sec": 0.0 if is_first_live_turn else round(dt_sec, 3),
                     "omi_mode": metrics["mode"],
                     "text": clean_text,
                     "reply": reply_text or "",
@@ -1148,6 +1185,7 @@ class OmiChatRoom:
                 record_step=record_step,
             )
 
+            dt_step_eff = dt_beat
             c_compute = 0.0
             c_update = self.physics.learn_cost_per_mflop * sil_mflops
             omi_sub_name = "idle"
@@ -1172,9 +1210,14 @@ class OmiChatRoom:
                 c_compute += c_speak
                 omi_sub_name = gen_cost.substrate
                 omi_cost_obj = gen_cost
+                now_after = self.now()
+                if dt_beat_override is None:
+                    dt_gen = max(0.0, now_after - now_t)
+                    dt_step_eff += dt_gen
+                    c_basal += self.physics.basal_cost_per_sec * dt_gen
+                    self.last_beat_t = now_after
                 if omi_text.strip():
                     spont_text = omi_text
-                    now_after = self.now()
                     omi_msg = ChatMessage(
                         id=self._next_id,
                         kind="omi",
@@ -1189,8 +1232,6 @@ class OmiChatRoom:
                     self._append_personal_message(omi_msg)
                     self.last_event_t = now_after
                     self.last_omi_speak_t = now_after
-                    if dt_beat_override is None:
-                        self.last_beat_t = now_after
                     self._pending_speech[owner] = {
                         "text": omi_text,
                         "context": ctx_before_reply,
@@ -1219,7 +1260,7 @@ class OmiChatRoom:
                 est=est,
                 action=act,
                 breakdown=breakdown,
-                now_t=now_t,
+                now_t=self.now() if dt_beat_override is None else now_t,
                 omi_sub_name=omi_sub_name,
                 omi_cost_obj=omi_cost_obj,
                 is_incoming=False,
@@ -1230,7 +1271,7 @@ class OmiChatRoom:
                 last_scalars=scalars,
                 retrieved_count=len(ret_mems),
                 recorded_step=record_step,
-                dt_step=dt_beat,
+                dt_step=dt_step_eff,
             )
             if spont_text or omi_sub_name == "consolidate":
                 sub_now = self.router.get()
@@ -1243,7 +1284,7 @@ class OmiChatRoom:
                         "node_id": self.node_id,
                         "step": self.step_count,
                         "t_rel": round(now_t, 2),
-                        "dt_beat": round(dt_beat, 3),
+                        "dt_beat": round(dt_step_eff, 3),
                         "model_id": str(getattr(sub_now, "model_id", sub_now.name)),
                         "reply": spont_text,
                         "retrieved_memories": list(ret_mems),
@@ -1307,6 +1348,21 @@ class OmiChatRoom:
         self._regen_while_standby(step_wake, now_t)
         return max(0.0, remaining - dt_wake)
 
+    def _log_advance_clock(self, seconds: float, *, simulate: bool, n_exp: int = 0) -> None:
+        self.logger.log(
+            "advance_clock",
+            {
+                "node_id": self.node_id,
+                "step": self.step_count,
+                "t_rel": round(self.now(), 2),
+                "seconds": round(float(seconds), 3),
+                "simulate": bool(simulate),
+                "spontaneous_count": int(n_exp),
+                "status": self.reservoir.status,
+                "energy": round(self.energy, 4),
+            },
+        )
+
     def advance_clock(
         self,
         seconds: float,
@@ -1322,6 +1378,7 @@ class OmiChatRoom:
                 now_t = self.now()
                 self.last_beat_t = now_t
                 self._regen_while_standby(total_sec, now_t)
+                self._log_advance_clock(total_sec, simulate=simulate, n_exp=0)
                 return self.snapshot()
 
             remaining = total_sec
@@ -1329,16 +1386,19 @@ class OmiChatRoom:
             if self.inactive:
                 remaining = self._advance_standby_until_wake(remaining)
                 if remaining <= 1e-3 or not self.is_active:
+                    self._log_advance_clock(total_sec, simulate=simulate, n_exp=0)
                     return self.snapshot()
 
             if not simulate:
-                return self.tick_continuous(
+                snap = self.tick_continuous(
                     dt_beat_override=remaining,
                     force_mode=MODE_SILENCE,
                     allow_spontaneous_express=False,
                     allow_idle_consolidate=False,
                     record_rl=False,
                 )
+                self._log_advance_clock(total_sec, simulate=False, n_exp=0)
+                return snap
 
             sub_tier = self.router.get().tier
             is_fast = (sub_tier == "micro")
@@ -1421,6 +1481,7 @@ class OmiChatRoom:
                         allow_idle_consolidate=False,
                         record_rl=False,
                     )
+            self._log_advance_clock(total_sec, simulate=True, n_exp=n_exp)
             return self.snapshot()
 
     def _stash_active_adapter(self) -> None:
@@ -1467,7 +1528,21 @@ class OmiChatRoom:
                 self.peer_last_h_ctx[owner] = h_enc.copy()
             self._stash_active_adapter()
             self._sync_energy_metrics()
-            self.logger.log("readapt", {"node_id": self.node_id, "model_id": sub.model_id, "steps": n_run})
+            ad_now = sub.adapter_stats(self.node_id)
+            self.logger.log(
+                "readapt",
+                {
+                    "node_id": self.node_id,
+                    "step": self.step_count,
+                    "t_rel": round(self.now(), 2),
+                    "model_id": target_mid,
+                    "steps": n_run,
+                    "update_cost": round(total_upd, 5),
+                    "delta_norm": round(float(ad_now.get("delta_norm", 0.0)), 5),
+                    "read_kl": round(float(ad_now.get("kl_last", 0.0)), 5),
+                    "energy": round(self.energy, 4),
+                },
+            )
             return self.snapshot()
 
     def set_substrate(self, name: str, *, readapt_steps: int = 0) -> dict[str, Any]:
@@ -1504,7 +1579,19 @@ class OmiChatRoom:
                 self.peer_last_h_ctx[owner] = h_enc.copy()
             if readapt_steps > 0 and len(self.memory) > 0:
                 self.readapt_to_substrate(steps=readapt_steps)
-            self.logger.log("substrate_switch", {"active": self.router.active_name, "model_id": target_mid})
+            ad_now = sub.adapter_stats(self.node_id)
+            self.logger.log(
+                "substrate_switch",
+                {
+                    "node_id": self.node_id,
+                    "step": self.step_count,
+                    "t_rel": round(self.now(), 2),
+                    "active": self.router.active_name,
+                    "model_id": target_mid,
+                    "delta_norm": round(float(ad_now.get("delta_norm", 0.0)), 5),
+                    "energy": round(self.energy, 4),
+                },
+            )
             return self.snapshot()
 
     def update_physics(
@@ -1527,6 +1614,18 @@ class OmiChatRoom:
                 self.physics.energy_regen_per_sec = float(max(0.0, min(1.0, energy_regen_per_sec)))
             self.last_metrics["beta"] = round(float(self.physics.metabolic_beta), 4)
             self.last_metrics["energy_regen_per_sec"] = round(float(self.physics.energy_regen_per_sec), 6)
+            self.logger.log(
+                "set_physics",
+                {
+                    "node_id": self.node_id,
+                    "step": self.step_count,
+                    "t_rel": round(self.now(), 2),
+                    "beta": round(float(self.physics.metabolic_beta), 4),
+                    "world_cadence_rate": round(float(self.physics.world_cadence_rate), 6),
+                    "energy_regen_per_sec": round(float(self.physics.energy_regen_per_sec), 6),
+                    "energy": round(self.energy, 4),
+                },
+            )
             return self.snapshot()
 
     def export_state(self) -> dict[str, Any]:

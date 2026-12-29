@@ -2,7 +2,7 @@
 
 > Companion lab notebook to [`docs/research.md`](research.md) ([Colab GPU Launcher](colab.ipynb) · [Architecture](architecture.html) · [Core Spec](../README.md)): concrete commands, live interactive test protocols, and empirical observations across models and phases.
 
-**Jump to:** [1. Verification Gates](#gates) · [2. Connecting Remote Colab GPUs](#connecting-remote-colab-gpus) · [3. 1-on-1 Live Checks (`1–8` + Opt. `9`)](#live-checks) · [4. Observation Log](#log)
+**Jump to:** [1. Verification Gates](#gates) · [2. Connecting Remote Colab GPUs & Local Inspection](#connecting-remote-colab-gpus) · [3. 1-on-1 Live Checks (`1–8` + Opt. `9`)](#live-checks) · [4. Observation Log](#log) · [5. Standardized Unifying Benchmark (`OmiBench`)](#benchmark)
 
 ---
 
@@ -10,25 +10,29 @@
 
 | Gate | Environment | Commands | Runtime | What It Verifies |
 |---|---|---|---|---|
-| **Local CPU** | Local (`uv`) | `uv run ruff check . && uv run ty check && uv run pytest -m "not slow"` + `python3 eval/e2e_qa.py --spawn-micro` | **~15–45s** | Lint, types, math/basis invariants, regression suite (`32` tests), 9 `micro` experiments, baseline regen, `Reset` cleanliness, backup API, browser DOM/API smoke. *(Drop `-m "not slow"` to include real `SmolLM2-135M` CPU test.)* |
-| **Real GPU** | Local GPU or Colab Pro (**L4** `bf16` recommended / A100 / T4) | [`docs/colab.ipynb`](colab.ipynb) Cells 1–5 **or** `google-colab-cli` / Antigravity IDE Colab kernel (`omi eval`, `omi ablate`, `omi diff`, `omi track`, [Checks 1–8](#live-checks) + opt. [9](#check-9), opt. `eval/e2e_qa.py --url`) | **~2–3 min** (Cell 3) + **~15 min** (Live Checks) | Real `1.5B–7B` weights, CUDA `bf16`/`fp16`, shared-VRAM `9/9 eval` + `ablate` (`eff_lr`, `personal_I`, `general_KL`, `‖Δψ‖`), Cell 5 6-panel live dashboard & transcript tail (`Reply%`, `β`, `KL`, `tok=in/out`, `[TRUNC]`, `[CAP]`, `ppo_updates`), cross-gen Drive hotswap, and [`F1–F7`](research.md#axioms) / [`H1–H25`](research.md#hypotheses). |
+| **Local CPU** | Local (`uv`) | `uv run ruff check . && uv run ty check && uv run pytest -m "not slow"` + `python3 eval/e2e_qa.py --spawn-micro` | **~15–45s** | Lint, types, math/basis invariants, regression suite (`34` tests), 9 `micro` experiments, baseline regen, `Reset` cleanliness, backup API, browser DOM/API smoke. *(Drop `-m "not slow"` to include real `SmolLM2-135M` CPU test.)* |
+| **Real GPU** | Local GPU or Colab Pro (**L4** `bf16` recommended / A100 / T4) | [`docs/colab.ipynb`](colab.ipynb) Cells 1–5 **or** `google-colab-cli` / Antigravity IDE Colab kernel (`omi eval`, `omi ablate`, `omi diff`, `omi track`, [Checks 1–8](#live-checks) + opt. [9](#check-9), opt. `eval/e2e_qa.py --url`) | **~2–3 min** (Cell 3) + **~15 min** (Live Checks) | Real `1.5B–7B` weights, CUDA `bf16`/`fp16`, shared-VRAM `9/9 eval` + `ablate` (`eff_lr`, `personal_I`, `general_KL`, `‖Δψ‖`), Cell 5 6-panel live dashboard & transcript tail (`Reply%`, `Init`, `β`, `J̄`, `KL`, `tok=in/out`, `[TRUNC]`, `[CAP]`, `ppo_updates`), cross-gen Drive hotswap, and [`F1–F7`](research.md#axioms) / [`H1–H25`](research.md#hypotheses). |
 
 ---
 
-## <a id="connecting-remote-colab-gpus"></a>2. Connecting Remote Colab GPUs (3 Options)
+## <a id="connecting-remote-colab-gpus"></a>2. Connecting Remote Colab GPUs & Local Inspection
 
-1. **Browser Colab (Recommended for interactive Phase 1):** Open [`docs/colab.ipynb`](colab.ipynb) → **Runtime → Change runtime type → L4 GPU** (24 GB `bf16`, ~3–4× faster than T4) → run **Cells 1–4** (all artifacts save under `MyDrive/Omi/`). Chat either via the **zero-tunnel Colab `>_ Terminal` CLI** (`omi chat --url http://127.0.0.1:8011` — instant, zero DNS lag, full `/status`, `/ff`, `/beta`, `/grant`, `/pause`, `/reset` commands) or the printed **HTTP/2 Cloudflare Web UI link**, and re-run **Cell 5** anytime to inspect live telemetry + raw transcript tail.
+1. **Browser Colab (Recommended for interactive Phase 1):** Open [`docs/colab.ipynb`](colab.ipynb) → **Runtime → Change runtime type → L4 GPU** (24 GB `bf16`, ~3–4× faster than T4) → run **Cells 1–4** (all artifacts save under `MyDrive/Omi/`). Chat either via the **zero-tunnel Colab `>_ Terminal` CLI** (`omi chat --url http://127.0.0.1:8011` — instant, zero DNS lag, full `/status`, `/ff`, `/beta`, `/grant`, `/pause`, `/reset` commands) or the printed **HTTP/2 Cloudflare Web UI link**, and re-run **Cell 5** anytime to inspect live telemetry + raw transcript tail (set `SHOW_TRACKIO = True` in Cell 5 for an inline Trackio viewer).
 2. **CLI (`google-colab-cli`):**
    ```bash
    colab new --gpu L4
    colab exec "git clone https://github.com/Jawing/Omi.git /content/Omi && cd /content/Omi && uv sync --extra eval"
    colab exec "cd /content/Omi && uv run omi eval --substrate hf_instruct --model Qwen/Qwen3-4B-Instruct-2507 --out runs/eval_qwen3_4b.json"
    colab download /content/Omi/runs/eval_qwen3_4b.json ./runs/
-   uv run omi diff runs                                  # compact Markdown diff (+ --tail N for transcripts)
-   uv run omi track runs --show                          # optional interactive Trackio dashboard
    colab stop
    ```
 3. **Antigravity IDE Colab Extension / `agy`:** Attach [`docs/colab.ipynb`](colab.ipynb) directly to a remote Colab GPU kernel (or run `agy` inside a Colab Terminal).
+4. **Inspecting Runs Locally (Local `runs/` or Downloaded `MyDrive/Omi/omi_runs/`):**
+   ```bash
+   # Works identically on local `runs/` or a folder downloaded from Google Drive (`MyDrive/Omi/omi_runs/`)
+   uv run omi diff ./omi_runs --tail 20                        # Markdown tables + last 20 transcript events
+   uv sync --extra eval && uv run omi track ./omi_runs --show  # Opens Trackio locally at http://127.0.0.1:7860
+   ```
 
 ---
 
@@ -113,3 +117,17 @@ Connect **`peer-2`** (`Add` / `/add peer-2`), click **`+15m`**, ask `Have you he
 | [7. Live Pareto $\beta$ (`0.10` vs `1.50`)](#check-7) | `Qwen3-4B-Instruct-2507` | *Pending* | | |
 | [8. 50+ Turn `I_adapt` & `KL` Knee](#check-8) | `Qwen3-4B-Instruct-2507` | *Pending* | | |
 | [9. Peer Network *(Opt. Preview)*](#check-9) | `Qwen3-4B-Instruct-2507` | *Pending* | | |
+
+---
+
+## <a id="benchmark"></a>5. Standardized Unifying Benchmark (`OmiBench` — [Phase 2](research.md#phase-2) / [F7](research.md#f7))
+
+> Existing benchmarks test isolated slices — static memory QA (*LoCoMo*, *LongMemEval*, *MemoryAgentBench*), synchronous task deadlines (Sehgal EMNLP 2026; *GAIA2* ICLR 2026), or sub-second audio overlap (*Full-Duplex-Bench v1–v3*). **`OmiBench`** standardizes all four pillars of our thesis — **Continuous-Time Synchrony**, **Online Adaptation & Stale-Fact Governance**, **Cross-Model Identity Survival**, and **Metabolic Efficiency (Value / Nats per Joule)** — on one deterministic, model-agnostic multi-session stream so any base model or external agent framework can be compared head-to-head.
+
+| Track | Standardized Multi-Session Stream (Identical Frozen $P_{\text{world}}$ Ruler + Identical Wall-Clock / GPU-Joule Meter) | External Baselines Compared Head-to-Head | Primary Basis & Calibration Metrics |
+|---|---|---|---|
+| **1. Continuous-Time Synchrony & Silence Respect** | Timestamped multi-day streams spanning `3s` active banter, `15m` thinking pauses, announced `3d` travel, unannounced ghosting, and `unseen` vs. `seen` delivery gaps ([H6](research.md#h6), [H10](research.md#h10), [H14](research.md#h14), [H25](research.md#h25)). | (A) Stateless frozen LLM · (B) Fixed-timer / engagement-maximizing proactive bot · (C) Omi (`K=3` mixture vs. monotone $\Lambda_\theta$). | Prequential $I_{\text{time}}$ (nats), **Time-Rescaling KS error** ($\Lambda(t_k) \sim \text{Exp}(1)$, Brown et al. 2002), false-ping rate during silence/unseen windows, and quiet-idle Watt-hours. |
+| **2. Longitudinal Memory, Drift & Stale-Fact Self-Correction** | 100+ turn multi-session streams adapted from *LongMemEval* / *MemoryAgentBench* augmented with real inter-session timestamps, cold topic switches (`A → B → C → A`), paraphrases, self-replies, and superseded facts ([H1](research.md#h1), [H5](research.md#h5), [H23](research.md#h23)). | (A) Full-context window LLM · (B) Standard top-$k$ RAG / *Mem0*-style static store · (C) Omi ($\mathcal{D}_i + \Delta_\psi$). | Prequential $I_{\text{adapt}}$ (nats), stale-fact override accuracy, general-domain forgetting $D_{\text{KL}}(Q_{\text{omi}} \Vert P_{\text{world}})$, and net $\Delta J = \Delta I_{\text{space}} - \beta(c_{\text{read}} + c_{\text{update}})$. |
+| **3. Cross-Architecture Identity Portability** | Mid-stream base-model upgrade (`Qwen2.5-1.5B → Qwen3-4B → Olmo-3-7B`) with zero raw-history loss ([F6](research.md#f6), [Check 6](#check-6)). | (A) Cold-reset upgraded LLM · (B) Prompt-only RAG over upgraded LLM · (C) Omi (`Layer 1` $\mathcal{D}_i$ + `Re-adapt` $\Delta_\psi$). | Post-hotswap $I_{\text{adapt}}$ recovery curve vs. `Re-adapt` Joules spent, and cross-family behavioral consistency. |
+| **4. Metabolic Pareto Frontier & Blind Human Trial ([F7](research.md#f7))** | Sweep $\beta \in [0.05, 2.0]$ on identical GPU hardware metering physical GPU-seconds/Joules (`nvidia-smi` power integral, [H21](research.md#h21)), paired with blind multi-day human A/B/C evaluation (`F7-solo` → `F7-network`). | (A) Stateless LLM · (B) Always-reply RAG assistant · (C) Engagement-bot baseline · (D) Omi. | **Realized $I_{\text{rel}}$ per Joule** (`nats / J`), **blind human utility & trust per Joule**, and zero coercive/parrot collapse ([F1](research.md#f1)–[F3](research.md#f3)). |
+

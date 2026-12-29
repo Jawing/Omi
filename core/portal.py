@@ -174,17 +174,43 @@ class OmiPortal:
     def add_friend(self, peer_node_id: str, *, node_id: str = "local") -> dict[str, Any]:
         with self._lock:
             if node_id in self.nodes and peer_node_id in self.nodes and peer_node_id != node_id:
+                added = peer_node_id not in self.friends.setdefault(node_id, set())
                 self.friends.setdefault(node_id, set()).add(peer_node_id)
                 self.friends.setdefault(peer_node_id, set()).add(node_id)
+                if added:
+                    nd = self.nodes[node_id]
+                    nd.logger.log(
+                        "peer_connect",
+                        {
+                            "node_id": node_id,
+                            "peer_id": peer_node_id,
+                            "step": nd.step_count,
+                            "t_rel": round(nd.now(), 2),
+                            "friend_count": len(self.friends[node_id]),
+                        },
+                    )
             self._maybe_autosave()
             return self.snapshot()
 
     def remove_friend(self, peer_node_id: str, *, node_id: str = "local") -> dict[str, Any]:
         with self._lock:
+            was_connected = peer_node_id in self.friends.get(node_id, set())
             self.friends.get(node_id, set()).discard(peer_node_id)
             self.friends.get(peer_node_id, set()).discard(node_id)
             if node_id in self.nodes:
-                self.nodes[node_id].drop_peer(peer_node_id)
+                nd = self.nodes[node_id]
+                nd.drop_peer(peer_node_id)
+                if was_connected:
+                    nd.logger.log(
+                        "peer_disconnect",
+                        {
+                            "node_id": node_id,
+                            "peer_id": peer_node_id,
+                            "step": nd.step_count,
+                            "t_rel": round(nd.now(), 2),
+                            "friend_count": len(self.friends.get(node_id, set())),
+                        },
+                    )
             if peer_node_id in self.nodes:
                 self.nodes[peer_node_id].drop_peer(node_id)
             self._maybe_autosave()

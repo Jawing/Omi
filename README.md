@@ -55,14 +55,15 @@ uv run omi serve
 # Use a larger local open-weight model (auto selects CUDA / MPS / CPU)
 uv run omi serve --model Qwen/Qwen2.5-1.5B-Instruct --device auto
 
-# Interactive terminal chat (use --ephemeral to run without disk persistence)
+# Interactive terminal chat (standalone, or attach to a running local/Colab `omi serve` with zero extra VRAM)
 uv run omi chat
+uv run omi chat --url http://127.0.0.1:8011
 
-# Verification suite, ablations, diff/Trackio, fast tests, lint & type check
+# Verification suite, ablations, diff/Trackio (works on local `runs/` or downloaded `MyDrive/Omi/omi_runs/`)
 uv run omi eval --substrate hf_instruct --out runs/eval.json
 uv run omi ablate --substrate hf_instruct --out runs/ablate.json
-uv run omi diff runs                                  # compact terminal/Markdown diff (+ --tail N for transcripts)
-# Optional interactive Trackio dashboard: uv sync --extra eval && uv run omi track runs --show
+uv run omi diff runs --tail 20                        # compact Markdown summary + last 20 transcript events
+uv sync --extra eval && uv run omi track runs --show  # interactive local Trackio dashboard (http://127.0.0.1:7860)
 uv run pytest -m "not slow"
 uv run ruff check . && uv run ty check
 
