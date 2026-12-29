@@ -49,7 +49,8 @@ def main(argv: list[str] | None = None) -> int:
     p_serve.add_argument("--log-dir", default="runs/omi_chat", help="Directory for session JSONL trace logs (default: runs/omi_chat)")
     p_serve.add_argument("--no-log", action="store_true")
 
-    p_chat = sub.add_parser("chat", help="Start an interactive terminal session")
+    p_chat = sub.add_parser("chat", help="Start an interactive terminal session (standalone or attached via --url)")
+    p_chat.add_argument("--url", default=None, help="Attach to a running `omi serve` URL (e.g. http://127.0.0.1:8011)")
     p_chat.add_argument("--substrate", default="hf_instruct")
     p_chat.add_argument("--model", default=None)
     p_chat.add_argument("--device", default="auto")
@@ -103,6 +104,7 @@ def main(argv: list[str] | None = None) -> int:
             hf_model=getattr(args, "model", None),
             device=getattr(args, "device", "auto"),
             state_path=state_path,
+            url=getattr(args, "url", None),
         )
         return 0
 

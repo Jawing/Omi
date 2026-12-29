@@ -878,3 +878,142 @@ def test_reset_cleanliness_width_lr_scaling_and_unified_trace(tmp_path) -> None:
     expected_lr = 2e-3 * math.sqrt(576.0 / 2560.0)
     assert abs(ad_4b.optimizer.param_groups[0]["lr"] - expected_lr) < 1e-7
     assert abs(sub_4b.adapter_stats("local")["eff_lr"] - round(expected_lr, 6)) < 1e-6
+
+
+def test_smooth_hazard_bellman_floor_clean_turn1_and_full_trace(tmp_path) -> None:
+    """Regression test for Session 1/2 L4 traces:
+    1. Smooth C^2 algebraic log-hazard preserves exact neutral birth and never hits zero gradient at high/low logits.
+    2. SMDP Bellman floor J_bar >= -beta * basal_cost_per_sec prevents negative-J_bar slow-spam advantage inversion.
+    3. Pre-Turn-1 boot-uptime silence does not shift Q_time or contaminate Turn-1 I_time (exact 0.0 on first live turn).
+    4. Spontaneous, consolidate, and grant_energy JSONL traces carry full verifiable SMDP telemetry & omi_substrate.
+    """
+    import json
+
+    import torch
+
+    from core.mind import build_policy_scalars
+
+    # 1. Exact neutral birth & strictly positive gradient even far past old [-8, +1] clamp
+    phy = ChatPhysicsConfig(metabolic_beta=0.35, basal_cost_per_sec=0.0006, log_dir=None)
+    mind = OmiChatMind(phy, RLConfig(seed=42, lr_policy=1e-2), ctx_dim=16, seed=42)
+    h = torch.zeros(16)
+    sc = torch.zeros(mind.SCALAR_DIM)
+    logits0, _ = mind.forward_heads(h, sc, is_silence_beat=True)
+    rate0 = float(mind._hazard_from_logits(logits0, base_rate_hz=0.05).item())
+    assert abs(rate0 - 0.05) < 1e-6
+
+    for bias_val in (3.0, -12.0):
+        mind.zero_grad()
+        with torch.no_grad():
+            mind.init_head.bias[MODE_EXPRESS] = bias_val
+            mind.init_head.bias[MODE_SILENCE] = 0.0
+        lg, _ = mind.forward_heads(h, sc, is_silence_beat=True)
+        dist, _ = mind.mode_distribution(lg, is_silence_beat=True, dt_beat=3.5, base_rate_hz=0.05)
+        loss = -(dist.log_prob(torch.tensor(MODE_EXPRESS)) * (-1.0))
+        loss.backward()
+        assert mind.init_head.bias.grad is not None
+        assert float(mind.init_head.bias.grad.norm().item()) > 1e-4
+
+    # 2. Bellman lower bound J_bar >= -beta * c_basal even after extreme negative transient
+    with torch.no_grad():
+        mind.init_head.bias[MODE_EXPRESS] = 2.0
+        mind.init_head.bias[MODE_SILENCE] = 0.0
+    rate_hi = mind.silence_hazard_rate(h, sc, base_rate_hz=0.05)
+    mind.avg_j_num = -5.0
+    mind.avg_j_den = 20.0
+    # Record a slow unreturned express step (11.3s, r=-0.08) + silence step (3.5s, r=-0.0007)
+    s_vec = build_policy_scalars(30.0, is_peer_msg=False)
+    mind.act(h, s_vec, is_silence_beat=True, dt_beat=3.5, dt_elapsed_sec=11.3, base_rate_hz=0.05, force_mode=MODE_EXPRESS)
+    mind.assign_last_reward(-0.08)
+    mind.act(h, s_vec, is_silence_beat=True, dt_beat=3.5, dt_elapsed_sec=3.5, base_rate_hz=0.05, force_mode=MODE_SILENCE)
+    mind.assign_last_reward(-phy.metabolic_beta * phy.basal_cost_per_sec * 3.5)
+    mind.update_ppo(epochs=3, flush_pending=True)
+    j_floor = -phy.metabolic_beta * phy.basal_cost_per_sec
+    assert mind.avg_j_rate >= j_floor - 1e-9
+    rate_after = mind.silence_hazard_rate(h, sc, base_rate_hz=0.05)
+    assert rate_after < rate_hi, f"Expected initiation hazard to drop after unreturned spam, got {rate_hi} -> {rate_after}"
+
+    # 3 & 4. Clean pre-Turn-1 silence + exact I_time=0 on Turn 1 + full verifiable JSONL traces
+    trace_dir = tmp_path / "traces_smdp"
+    room = OmiChatRoom(
+        physics=ChatPhysicsConfig(
+            log_dir=str(trace_dir),
+            energy_init=4.0,
+            allow_auto_pause=False,
+            idle_consolidate_interval_sec=1.0,
+        ),
+        substrate_cfg=SubstrateConfig(active_substrate="micro"),
+        rl_cfg=RLConfig(seed=42, online_update_every=2),
+    )
+    # 120s of boot-uptime silence before Turn 1 must NOT shift Q_time or contaminate Turn-1 I_time
+    for _ in range(10):
+        room.tick_continuous(dt_beat_override=12.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False, allow_idle_consolidate=False)
+    assert room.spacetime._get_peer("You").count == 0
+    assert abs(room.last_metrics["mu_tau"] - round(room.spacetime.mu0, 4)) < 1e-6
+
+    snap_t1 = room.send_message("You", "Hi Omi, testing clean Turn-1 clock.", force_mode=MODE_EXPRESS)
+    assert abs(snap_t1["metrics"]["i_time"]) < 1e-6, f"Expected exact 0.0 Turn-1 I_time, got {snap_t1['metrics']['i_time']}"
+    assert room.spacetime._get_peer("You").count == 0  # Turn 1 anchors t_1 without fake 20s training sample
+
+    # Trigger consolidate, spontaneous, and grant_energy trace records
+    snap_con = room.tick_continuous(dt_beat_override=5.0, force_mode=MODE_SILENCE, allow_spontaneous_express=False, allow_idle_consolidate=True)
+    assert snap_con["metrics"]["omi_substrate"] == "consolidate"
+    room.tick_continuous(dt_beat_override=5.0, force_mode=MODE_EXPRESS, allow_spontaneous_express=True, allow_idle_consolidate=False)
+    room.grant_energy(1.0)
+
+    evts = [
+        json.loads(line)
+        for line in sorted(trace_dir.glob("*.jsonl"))[0].read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    by_type = {e["event"]: e for e in evts}
+    for ev_name in ("spontaneous", "consolidate"):
+        assert ev_name in by_type
+        for k in ("dt_beat", "avg_j_rate", "policy_loss", "value_loss", "cost_breakdown_cum"):
+            assert k in by_type[ev_name], f"Missing {k} on {ev_name} trace"
+    assert by_type["grant_energy"]["step"] is not None
+    assert by_type["grant_energy"]["t_rel"] > 0.0
+    assert by_type["grant_energy"]["energy"] > 0.0
+
+
+def test_cli_remote_attach_and_formatting() -> None:
+    """Verify unified CLI helpers and _RemoteBackend attaching to a live Omi HTTP API server."""
+    import socket
+    import threading
+
+    from werkzeug.serving import make_server
+
+    from ui.cli import _format_msg_block, _format_status_line, _parse_duration_sec, _RemoteBackend
+    from ui.server import create_app
+
+    assert _parse_duration_sec("15m") == 900.0
+    assert _parse_duration_sec("1d") == 86400.0
+    assert _parse_duration_sec("30s") == 30.0
+    assert _parse_duration_sec("bogus") is None
+
+    app = create_app(default_substrate="micro", log_dir=None, state_path=None, enable_heartbeat=False)
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        port = int(s.getsockname()[1])
+    srv = make_server("127.0.0.1", port, app, threaded=True)
+    th = threading.Thread(target=srv.serve_forever, daemon=True)
+    th.start()
+    try:
+        remote = _RemoteBackend(f"http://127.0.0.1:{port}", timeout=15.0)
+        assert "attached http://127.0.0.1" in remote.header()
+        s0 = remote.snapshot()
+        assert "E=" in _format_status_line(s0)
+        s1 = remote.set_beta(0.55)
+        assert abs(float(s1["metrics"]["beta"]) - 0.55) < 1e-4
+        s2 = remote.send_message("Testing unified CLI attachment.")
+        assert len(s2["messages"]) >= 1
+        spont_blk = _format_msg_block(
+            {"kind": "omi", "text": "Checking in.", "dt_prev": 900.0, "dt_label": "15.0m", "meta": {"spontaneous": True}}
+        )
+        assert "15.0m quiet" in spont_blk and "(initiated)" in spont_blk
+        s_ff = remote.advance_clock(60.0)
+        assert s_ff["t_rel"] >= 60.0
+    finally:
+        srv.shutdown()
+        th.join(timeout=3.0)
+

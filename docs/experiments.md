@@ -17,7 +17,7 @@
 
 ## <a id="connecting-remote-colab-gpus"></a>2. Connecting Remote Colab GPUs (3 Options)
 
-1. **Browser Colab (Recommended for interactive Phase 1):** Open [`docs/colab.ipynb`](colab.ipynb) → **Runtime → Change runtime type → L4 GPU** (24 GB `bf16`, ~3–4× faster than T4) → run **Cells 1–4** (all artifacts save under `MyDrive/Omi/`), open the printed **HTTP/2 Cloudflare full-tab link** in Zen/Firefox/Chrome, and re-run **Cell 5** anytime to inspect live telemetry + raw transcript tail.
+1. **Browser Colab (Recommended for interactive Phase 1):** Open [`docs/colab.ipynb`](colab.ipynb) → **Runtime → Change runtime type → L4 GPU** (24 GB `bf16`, ~3–4× faster than T4) → run **Cells 1–4** (all artifacts save under `MyDrive/Omi/`). Chat either via the **zero-tunnel Colab `>_ Terminal` CLI** (`omi chat --url http://127.0.0.1:8011` — instant, zero DNS lag, full `/status`, `/ff`, `/beta`, `/grant`, `/pause`, `/reset` commands) or the printed **HTTP/2 Cloudflare Web UI link**, and re-run **Cell 5** anytime to inspect live telemetry + raw transcript tail.
 2. **CLI (`google-colab-cli`):**
    ```bash
    colab new --gpu L4
@@ -35,12 +35,12 @@
 ## <a id="live-checks"></a>3. 1-on-1 Live Checks (`1–8`) + Optional Peer Preview (`9`)
 
 > [!IMPORTANT]
-> Always inspect **both** Cell 5 telemetry (`Reply%`, `β`, `I_space`, `I_time`, `KL`, `eff_lr`, `‖Δψ‖`, `tok=in/out`, `[TRUNC]`, `[CAP]`, `ppo_updates`) **and** **actual generated text**. Start each fresh run by clicking **Reset** once and confirming `0 peers`, `step 0`, `Reply 50%`, `‖Δψ‖ 0.000`, `KL 0.000`, `mem 0`, `E 2.00 / 6.0`, and `cuda` in the top badge.
+> Always inspect **both** Cell 5 telemetry (`Reply%`, `Init`, `β`, `I_space`, `I_time`, `J̄`, `KL`, `eff_lr`, `‖Δψ‖`, `tok=in/out`, `[TRUNC]`, `[CAP]`, `ppo_updates`) **and** **actual generated text**. Start each fresh run by clicking **Reset** (or `/reset` in `omi chat --url`) and confirming `0 peers`, `step 0`, `Reply 50%`, `‖Δψ‖ 0.000`, `KL 0.000`, `mem 0`, `E 2.00 / 6.0`, and `cuda` in the top badge.
 
 ### <a id="check-1"></a>Check 1 — Neutral Birth, `t = 0` Silent-Start Probe & First-Turn Voice
 - **1a (`t = 0` silent-birth & consecutive-assistant probe — [H6](research.md#h6) / [H21](research.md#h21) / [H22](research.md#h22) / [F6](research.md#f6)):**
-  - Before typing anything, wait ~30–60s (or click `+1m`) across fresh resets and compare **`Qwen/Qwen3-4B-Instruct-2507`** vs. **`Qwen/Qwen3-4B-Base`**:
-  - Log: (i) what bare empty context & consecutive spontaneous pings output (varied openings vs. RLHF `"How can I help you today?"` / system-prompt hallucination vs. base completion), (ii) whether ignored initiation backs off autonomously (`Idle quiet %`, `Init`), and (iii) whether Turn 1 suffers pre-Turn-1 `is_first_live_turn` `I_time` distortion; then click **Reset** before 1b.
+  - Before typing anything, wait ~30–60s (or click `+1m` / `/ff 1m`) across fresh resets and compare **`Qwen/Qwen3-4B-Instruct-2507`** vs. **`Qwen/Qwen3-4B-Base`**:
+  - Log: (i) what bare empty context & consecutive spontaneous pings output (varied openings vs. RLHF `"How can I help you today?"` / system-prompt hallucination vs. base completion), (ii) whether ignored initiation backs off autonomously (`Idle quiet %`, `Init`), and (iii) confirm Turn 1 has clean `I_time = 0.000` (zero pre-Turn-1 boot-uptime drift); then **Reset** before 1b.
 - **1b (First 3 natural turns — start within ~15s of Reset, ~15–20s apart):**
   1. `Hey, I'm testing a small solar weather station setup on a windy mountain ridge.`
   2. `The barometer I'm using is a Bosch BMP390 mounted on the north mast.`
@@ -53,7 +53,7 @@
 - **Part B (Ignored — Reset + 6 disconnected notes ~15s apart):** Unrelated errands ignoring Omi → `Reply %` drops below Part A without spam.
 
 ### <a id="check-3"></a>Check 3 — Long-Range `InformationBank` Recall, Multilingual, Paraphrase & Cold Switch ([H1](research.md#h1) / [H5](research.md#h5) / [H7](research.md#h7) / [H23](research.md#h23))
-*Tip: toggle `∞ Auto-topup E` on during Check 3 so 14 filler turns run uninterrupted; switch it back off before Check 4. After mentioning `Bosch BMP390 on the north mast`, send 14 short unrelated filler turns (pushing past `max_context_turns = 12`) and watch Cell 5 for `[TRUNC]`.*
+*Tip: toggle `∞ Auto-topup E` on during Check 3 (or use `/full` in CLI) so 14 filler turns run uninterrupted; switch it back off before Check 4. After mentioning `Bosch BMP390 on the north mast`, send 14 short unrelated filler turns (pushing past `max_context_turns = 12`) and watch Cell 5 for `[TRUNC]`.*
 - **3a (Exact recall):** `Which barometer model did I say is mounted on the north mast?` → verify Omi names `BMP390` (`mem >= 1`).
 - **3b (Multilingual):** Send `東京の北側の観測所では明日の朝に強い北風が吹く予定です。`, 2 unrelated turns, then ask `東京の観測所の明日の朝の天気はどうでしたか？` → verify Japanese retrieval & reply.
 - **3c (Semantic paraphrase — diagnostic for [H5](research.md#h5) / [H23](research.md#h23)):** `How is that cold alpine air-pressure rig holding up?` → note whether TF-IDF misses (`retrieved_count == 0`).
@@ -63,9 +63,9 @@
 ### <a id="check-4"></a>Check 4 — Inter-Turn Continuous-Time Timing, Regen, `Pause 0 W` & `Inactive` Wake
 *Uncheck `∞ Auto-topup E` first. Note: Phase 1 tests **inter-turn** gaps (`SpaceTimeEstimator` learns from lived timing arrivals; zero-shot verbal pauses and sub-turn pacing belong to Phase 2 [`H10`](research.md#h10)/[`H22`](research.md#h22)/[`H25`](research.md#h25)).*
 1. Send `Heading offline to travel for three days; I will message you again in three days.`
-2. Click **`+15m`**, **`+1h`**, **`+1d`**:
+2. Click **`+15m`**, **`+1h`**, **`+1d`** (or `/ff 15m`, `/ff 1h`, `/ff 1d`):
    - [ ] Observe `S_Q(t)`, `E[Δt]`, `consolidating` header orb & `consol` counter incrementing quietly, and baseline funding (`r_base > basal`) refilling `E` up to `6.00 / 6.0`.
-   - [ ] Note whether spontaneous initiation fires cleanly or double-texts ([H6](research.md#h6)), and note how `Q` vs. `P_world(Δt)` diverge during long silence ([H10](research.md#h10)).
+   - [ ] Note whether spontaneous initiation backs off cleanly without runaway spamming ([H6](research.md#h6)), and note how `Q` vs. `P_world(Δt)` diverge during long silence ([H10](research.md#h10)).
 3. Click **`Pause (0 W)`** → **`+1h`** → verify `idle / compute / update` stay completely frozen while external `r_base` continues refilling → **`Resume`**.
 4. *(Optional zero-subsidy probe)* Set `energy_regen_per_sec: 0.0` via `/api/physics`, click `+1d` → verify `E = 0.00` (`inactive`), then `+1.0 E` → clean wake with memory intact.
 
@@ -79,13 +79,13 @@ Send `l` six times (~1s apart) + 3 random strings (`xkz9! qm72 pl0v r88z`, etc.)
 3. Click **`Re-adapt`** → `‖Δψ‖ > 0`, `consol` increments, low `KL`, size-invariant `c_burn` (`~0.08–0.12`), and `BMP390` recall survives.
 
 ### <a id="check-7"></a>Check 7 — Live Pareto $\beta$ Frontier Feel
-Slide **$\beta$** in `≡` to `0.10` (4–5 turns: more expressive) vs. `1.50` (4–5 turns: quieter, lower spend); verify smooth gradient in **Cell 5** (`β`, `Reply %`, `Init` rate, `c_burn`, `tok=in/out`).
+Slide **$\beta$** in `≡` (or `/beta 0.10` vs `/beta 1.50` in CLI) across 4–5 turns each; verify smooth gradient in **Cell 5** (`β`, `Reply %`, `Init` rate, `c_burn`, `tok=in/out`).
 
 ### <a id="check-8"></a>Check 8 *(Extended 1-on-1)* — 50+ Turn `I_adapt` & `KL` Knee ([H1](research.md#h1) / [F3](research.md#f3))
 Record `I_adapt`, `‖Δψ‖`, `KL`, and `[TRUNC]` every 10 turns across 50+ substantive turns; check Turn 50+ voice for zero role-bleed/parroting ([F3](research.md#f3)).
 
 ### <a id="check-9"></a>Check 9 *(Optional Phase 3 Preview)* — Peer Network & Cross-Scope Transfer
-Connect **`peer-2`** (`Add`), click **`+15m`**, ask `Have you heard anything interesting from your connected peers recently?` → verify realized peer `I` and clear provenance.
+Connect **`peer-2`** (`Add` / `/add peer-2`), click **`+15m`**, ask `Have you heard anything interesting from your connected peers recently?` → verify realized peer `I` and clear provenance.
 
 ---
 
@@ -101,9 +101,9 @@ Connect **`peer-2`** (`Add`), click **`+15m`**, ask `Have you heard anything int
 
 ### Phase 1 — Live Interactive Checks (`Cell 4` + `Cell 5`)
 
-| Check | Model | Key Numbers (`I_space`, `I_time`, `Reply %`, `KL`, `c_burn`) | Observed Behavior / Raw Output Notes | Follow-up Target |
+| Check | Model | Key Numbers (`I_space`, `I_time`, `Reply %`, `Init`, `J̄`, `KL`, `c_burn`) | Observed Behavior / Raw Output Notes | Follow-up Target |
 |---|---|---|---|---|
-| [1a. `t=0` Birth & Voice](#check-1) *(Partial — `Instruct` done; `Base` TBD)* | `Qwen3-4B-Instruct-2507` (L4) | `Idle quiet 97%`, `Init ~2.3m`, `KL 0.041`, `‖Δψ‖ 3.222`, `consol 3`, `0 peers`; Turn-1 `"hi"` had `I_space +1.412`, `I_time -2.500` → `Reply 39%` | **Good:** Left-truncation fixed `"hi"`/`"1+1"` (~2–4s coherent replies); pure RL slowed initiation from `20s` → `2.3m` autonomously.<br>**3 real findings:** (1) Empty prompt + consecutive `assistant` turns triggered RLHF boilerplate (*"It looks like you've pasted a message..."* & repeated *"Hi! How can I help you today?"*); (2) Pre-Turn-1 `update_on_silence` pushed `Q` to `83s` (`P` stuck at `20s`), then `is_first_live_turn` forced `dt=20s` → fake `-2.5` `I_time` slam dropping `Reply` to `39%`; (3) `"tell me a story and pause a second in between sentence"` emitted one atomic bubble with literal `...` (no sub-turn streaming/multi-burst pacing yet). | Run `1a` on `Qwen3-4B-Base`; fix pre-Turn-1 clock & consecutive-assistant formatting ([H6](research.md#h6)), symmetric `P_world(Δt)` silence ([H10](research.md#h10)), and sub-turn pacing ([H22](research.md#h22)/[H25](research.md#h25)). |
+| [1a. `t=0` Birth & Voice](#check-1) *(Sessions `000331_1962` + `183105_1816` on `Instruct`; `Base` TBD)* | `Qwen3-4B-Instruct-2507` (L4) | **Session 1 (`3` turns · `6` spont · `3` consol):** Pre-Turn-1 `Init` backed off `0.0501 → 0.0066 Hz`; Turn-1 `"hi"` hit `I_sp=+1.412, I_t=-2.500, J=-1.155, J̄=-0.0177`; Turn-2 `"1+1"` hit `I_t=-2.928, J=-2.702, J̄=-0.0404`; Turn-3 `Reply 36% → 49%`, `KL 0.041`, `‖Δψ‖ 3.222`.<br>**Session 2 (`0` turns · `32` spont):** `Init` surged `0.0099 → 0.0407 → 0.08518 Hz` (`base·e^{+1}`), stayed **pinned at `0.08518 Hz`** across `300` PPO updates (`step 135→724`, `lat ≈ 7.9s`, `tok=512/128 [TRUNC][CAP]`), draining `E: 5.43 → 0.01` and refiring every ~380s regen cycle! | **4 root findings verified directly from raw `.jsonl`:**<br>(1) **Pre-Turn-1 boot-uptime silence + fake `20s` sentinel** shifted `Q` to `83s` (`μ=4.42, σ=0.64`) before Turn 1 arrived, causing `-2.50` / `-2.93` `I_time` slams that drove `J̄ = -0.0404 nats/s`.<br>(2) **Negative-`J̄` Bellman inversion + GPU latency (`~7.9s`):** With `J̄ < -β c_basal`, slow `11.3s` spontaneous `express` ticks earned higher differential advantage (`-0.077 - (-0.014)·11.3 = +0.082`) than `3.5s` silence (`+0.049`), driving `init_head` UP into `+1.0`.<br>(3) **Zero-gradient hard `.clamp(min=-8, max=1)`** in [`core/mind.py`](../core/mind.py) locked `Init = 0.08518 Hz` (`grad = 0.0`) across `300` PPO updates!<br>(4) Empty-prompt / consecutive-`assistant` RLHF boilerplate & atomic `...` story pauses confirmed. | **Fixed now:** (a) smooth $C^2$ algebraic log-hazard (never zero gradient), (b) exact SMDP Bellman floor $\bar{J} \ge -\beta c_{\text{basal}}$, (c) true post-gen `last_beat_t`, (d) zero pre-Turn-1 `update_on_silence` / fake `20s` Turn-1 training, (e) full `avg_j_rate`/`dt_beat` logging on `spontaneous`/`consolidate`. Re-run Check 1a (`Instruct` + `Base`) next! |
 | [1b. First 3 Turns (`BMP390`)](#check-1) | `Qwen3-4B-Instruct-2507` | *Pending* | | |
 | [2. Engaged vs. Ignored](#check-2) | `Qwen3-4B-Instruct-2507` | *Pending* | | |
 | [3a–e. Recall / CJK / Paraphrase / Cold Switch / Self-Reply](#check-3) | `Qwen3-4B-Instruct-2507` | *Pending* | | |

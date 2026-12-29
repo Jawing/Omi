@@ -230,7 +230,11 @@ class OmiChatMind(nn.Module):
     def _hazard_from_logits(self, mode_logits: torch.Tensor, *, base_rate_hz: float | None = None) -> torch.Tensor:
         base = float(base_rate_hz) if base_rate_hz is not None else float(self.physics.world_cadence_rate)
         base = float(np.clip(base, 1.0 / (7.0 * 86400.0), 0.5))
-        delta = (mode_logits[MODE_EXPRESS] - mode_logits[MODE_SILENCE]).clamp(min=-8.0, max=1.0)
+        raw = mode_logits[MODE_EXPRESS] - mode_logits[MODE_SILENCE]
+        # C^2 smooth log-hazard shift: exact 0.0 & unit slope at neutral birth, strictly positive gradient on (-8, +1)
+        pos = raw / torch.sqrt(1.0 + raw * raw)
+        neg = raw / torch.sqrt(1.0 + (raw / 8.0) ** 2)
+        delta = torch.where(raw >= 0.0, pos, neg)
         return base * torch.exp(delta)
 
     def mode_distribution(
@@ -493,7 +497,9 @@ class OmiChatMind(nn.Module):
         decay_j = math.exp(-total_dt / tau_j)
         self.avg_j_num = float(decay_j * self.avg_j_num + total_r)
         self.avg_j_den = float(decay_j * self.avg_j_den + total_dt)
-        self.avg_j_rate = float(np.clip(self.avg_j_num / max(1e-3, self.avg_j_den), -0.25, 0.25))
+        # Exact feasible-policy SMDP Bellman lower bound: holding silence forever achieves -beta * basal_cost_per_sec
+        j_floor = -float(self.physics.metabolic_beta) * float(self.physics.basal_cost_per_sec)
+        self.avg_j_rate = float(np.clip(self.avg_j_num / max(1e-3, self.avg_j_den), j_floor, 0.25))
 
         adv, returns = self.compute_differential_returns(rewards, dts, old_vals, dones, next_val)
         # Preserve physical nat scale (no batch-RMS distortion); only cap extreme outlier gradients

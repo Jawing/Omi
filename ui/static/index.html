@@ -803,11 +803,19 @@
         meta.appendChild(dot);
         meta.appendChild(name);
 
+        if (m.kind === "omi" && m.meta && m.meta.spontaneous) {
+          const tag = document.createElement("span");
+          tag.style.cssText = "color:#6A75A8;background:#EEF1FA;border:1px solid #DDE3F4;border-radius:999px;padding:0 6px;font-size:10px;font-weight:500;";
+          tag.textContent = "initiated";
+          tag.title = "Omi initiated this message spontaneously during silence";
+          meta.appendChild(tag);
+        }
+
         const wall = fmtClock(m.ts_wall);
         const rel = m.t_label || fmtDuration(m.t_rel);
         const ts = document.createElement("span");
         ts.style.cssText = "color:#9AA2C2;font-size:10.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;";
-        ts.textContent = wall ? `${wall} · +${rel}` : `+${rel}`;
+        ts.textContent = wall || `+${rel}`;
         ts.title = `t_rel = ${Number(m.t_rel || 0).toFixed(1)}s (Δt = ${m.dt_label || "0s"})`;
         meta.appendChild(ts);
 
@@ -1113,7 +1121,7 @@
       }
 
       orb.style.animation = "breathe 4.4s ease-in-out infinite";
-      const isConsolidating = String(m.omi_substrate || "") === "consolidate";
+      const isConsolidating = String(m.omi_substrate || (snap.last_cost && snap.last_cost.substrate) || "") === "consolidate";
       orb.style.background = isConsolidating ? "#5E9A8B" : (sq > 0.65 ? "#7D8AE0" : (sq > 0.30 ? "#D6A44A" : "#D67A8C"));
       orb.title = isConsolidating
         ? "Consolidating memories quietly inside hold_silence"

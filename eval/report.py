@@ -294,6 +294,7 @@ def format_diff(paths: list[str], *, tail: int = 0) -> str:
                         f"- **step {e.get('step', '?')} [{e.get('event')}]** "
                         f"mode={ev_m.get('mode', e.get('omi_mode', '?'))} "
                         f"Reply={100.0 * float(ev_m.get('incoming_speak_prob', 0.5)):.0f}% "
+                        f"Init={float(ev_m.get('express_rate_hz', 0.0)):.4f}Hz "
                         f"β={float(ev_m.get('beta', 0.35)):.2f} "
                         f"I_sp={float(ev_m.get('i_space', 0.0)):.3f} "
                         f"I_t={float(ev_m.get('i_time', 0.0)):.3f} "
@@ -301,6 +302,8 @@ def format_diff(paths: list[str], *, tail: int = 0) -> str:
                         f"KL={float(e.get('read_kl', ev_m.get('kl_space', 0.0))):.4f} "
                         f"E={float(ev_m.get('energy', 0.0)):.2f}"
                     )
+                    if isinstance(e.get("avg_j_rate"), (int, float)):
+                        head += f" J̄={float(e['avg_j_rate']):+.4f}"
                     if e.get("tokens_in") or e.get("tokens_out"):
                         head += f" tok={int(e.get('tokens_in', 0))}/{int(e.get('tokens_out', 0))}"
                     if e.get("prompt_truncated"):
@@ -443,6 +446,7 @@ def sync_trackio(
                 ("value_loss", "trace/value_loss"),
                 ("ppo_updates", "trace/ppo_updates"),
                 ("avg_j_rate", "trace/avg_j_rate"),
+                ("dt_beat", "trace/dt_beat"),
             ):
                 if isinstance(e.get(src_k), (int, float)):
                     step_metrics[dst_k] = float(e[src_k])

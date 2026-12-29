@@ -404,7 +404,14 @@ class OmiChatRoom:
                 self._sync_energy_metrics(woke=woke)
                 self.logger.log(
                     "grant_energy",
-                    {"node_id": self.node_id, "amount": round(actual_added, 4), "energy": round(self.energy, 4)},
+                    {
+                        "node_id": self.node_id,
+                        "step": self.step_count,
+                        "t_rel": round(self.now(), 2),
+                        "amount": round(actual_added, 4),
+                        "energy": round(self.energy, 4),
+                        "metrics": dict(self.last_metrics),
+                    },
                 )
             return self.snapshot()
 
@@ -668,6 +675,7 @@ class OmiChatRoom:
             "ci_omi_to_peer": round(est.ci_omi_to_peer, 4),
             "ci_peer_to_omi": round(action.ci_peer_to_omi, 4),
             "mode": self.last_mode,
+            "omi_substrate": omi_sub_name,
             "mode_probs": list(action.mode_probs),
             "incoming_speak_prob": round(float(self.mind.last_incoming_speak_prob), 4),
             "idle_quiet_prob": round(idle_p_sil, 4),
@@ -838,15 +846,20 @@ class OmiChatRoom:
 
             st_steps = 5
             has_prior_ctx = float(np.linalg.norm(prev_h_ctx)) > 1e-6
-            st_loss = self.spacetime.update_on_arrival(
-                prev_h_ctx,
-                prev_mode_oh,
-                dt_sec,
-                peer_id=clean_sender,
-                steps=st_steps,
-                update_residual=has_prior_ctx,
-            )
-            st_batch = max(1, len(self.spacetime._replay)) if has_prior_ctx else 0
+            if is_first_live_turn:
+                # First live arrival anchors t_1: no prior arrival t_0 exists to form an inter-arrival interval dt_1
+                st_loss = 0.0
+                st_batch = 0
+            else:
+                st_loss = self.spacetime.update_on_arrival(
+                    prev_h_ctx,
+                    prev_mode_oh,
+                    dt_sec,
+                    peer_id=clean_sender,
+                    steps=st_steps,
+                    update_residual=has_prior_ctx,
+                )
+                st_batch = max(1, len(self.spacetime._replay)) if has_prior_ctx else 0
             st_mflops = (6.0 * self._n_params_st * st_batch * st_steps) / 1e6
             lora_learn_cost = read_update_cost + pg_update_cost
             learn_cost_total = self.physics.learn_cost_per_mflop * st_mflops + lora_learn_cost
@@ -918,6 +931,8 @@ class OmiChatRoom:
                         self._append_personal_message(omi_msg)
                     self.last_event_t = now_after
                     self.last_omi_speak_t = now_after
+                    if dt_override is None:
+                        self.last_beat_t = now_after
                     self._pending_speech[clean_sender] = {
                         "text": omi_text,
                         "context": ctx_before_reply,
@@ -1000,7 +1015,7 @@ class OmiChatRoom:
                     "value_loss": round(float(ppo_now.get("value_loss", 0.0)), 5),
                     "ppo_updates": int(self.mind.update_count),
                     "ppo_buffer_len": int(len(self.mind.buffer)),
-                    "avg_j_rate": round(float(self.mind.avg_j_rate), 5),
+                    "avg_j_rate": round(float(self.mind.avg_j_rate), 6),
                     "cost_breakdown_cum": {k: round(float(v), 5) for k, v in self.cost_breakdown_cum.items()},
                     "metrics": metrics,
                 },
@@ -1062,11 +1077,20 @@ class OmiChatRoom:
             elapsed_owner = max(0.5, now_t - self.peer_last_t.get(owner, 0.0))
             dt_omi = max(0.5, now_t - self.last_omi_speak_t)
 
-            # Symmetric silence survival across all active connected edges j in N(i) (evaluate owner last for display anchor)
-            active_peers = [p for p in self.peer_last_t if p != owner] + [owner]
+            # Symmetric silence survival across connected edges j in N(i) with an open inter-arrival interval (count > 0)
+            active_peers = [p for p in self.peer_last_t if p != owner and self.peer_msg_count.get(p, 0) > 0]
+            if self.peer_msg_count.get(owner, 0) > 0:
+                active_peers.append(owner)
             total_sil_i_time = 0.0
             sil_mflops = 0.0
-            est = self.spacetime.last_estimate
+            owner_ps = self.spacetime._get_peer(owner)
+            est = SpaceTimeEstimate(
+                mu_tau=owner_ps.pub_mu_t,
+                sigma_tau=owner_ps.pub_sigma_t,
+                pub_mu_tau=owner_ps.pub_mu_t,
+                pub_sigma_tau=owner_ps.pub_sigma_t,
+                expected_wait_sec=math.exp(owner_ps.pub_mu_t),
+            )
             for pid in active_peers:
                 elapsed_p = max(0.5, now_t - self.peer_last_t.get(pid, 0.0))
                 h_p = self.peer_last_h_ctx.get(pid, self.cached_h_ctx)
@@ -1081,7 +1105,7 @@ class OmiChatRoom:
                 )
                 if pid == owner:
                     est = est_p
-            if len(active_peers) > 1:
+            if len(active_peers) > 1 or (active_peers and active_peers[-1] != owner):
                 est.i_time = float(np.clip(total_sil_i_time, -2.5, 2.5))
                 est.i_rel = est.i_time
 
@@ -1165,6 +1189,8 @@ class OmiChatRoom:
                     self._append_personal_message(omi_msg)
                     self.last_event_t = now_after
                     self.last_omi_speak_t = now_after
+                    if dt_beat_override is None:
+                        self.last_beat_t = now_after
                     self._pending_speech[owner] = {
                         "text": omi_text,
                         "context": ctx_before_reply,
@@ -1209,6 +1235,7 @@ class OmiChatRoom:
             if spont_text or omi_sub_name == "consolidate":
                 sub_now = self.router.get()
                 ad_now = sub_now.adapter_stats(self.node_id)
+                ppo_now = self.mind.last_ppo_stats
                 evt_name = "spontaneous" if spont_text else "consolidate"
                 self.logger.log(
                     evt_name,
@@ -1216,6 +1243,7 @@ class OmiChatRoom:
                         "node_id": self.node_id,
                         "step": self.step_count,
                         "t_rel": round(now_t, 2),
+                        "dt_beat": round(dt_beat, 3),
                         "model_id": str(getattr(sub_now, "model_id", sub_now.name)),
                         "reply": spont_text,
                         "retrieved_memories": list(ret_mems),
@@ -1228,8 +1256,12 @@ class OmiChatRoom:
                         "eff_lr": round(float(ad_now.get("eff_lr", 0.0)), 6),
                         "read_kl": round(float(ad_now.get("kl_last", 0.0)), 5),
                         "kl_gamma": round(float(ad_now.get("kl_gamma", 0.0)), 4),
+                        "policy_loss": round(float(ppo_now.get("policy_loss", 0.0)), 5),
+                        "value_loss": round(float(ppo_now.get("value_loss", 0.0)), 5),
                         "ppo_updates": int(self.mind.update_count),
                         "ppo_buffer_len": int(len(self.mind.buffer)),
+                        "avg_j_rate": round(float(self.mind.avg_j_rate), 6),
+                        "cost_breakdown_cum": {k: round(float(v), 5) for k, v in self.cost_breakdown_cum.items()},
                         "metrics": metrics,
                     },
                 )
