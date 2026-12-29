@@ -73,5 +73,6 @@ uv run python eval/e2e_qa.py --spawn-micro
 ### Docs & Remote GPU
 
 - **Interactive Architecture:** [`docs/architecture.html`](docs/architecture.html) — visual walkthrough of the objective, continuous-time lifecycle, and system map (open in any browser).
-- **Research & Playbook:** [`docs/research.md`](docs/research.md) — [Roadmap](docs/research.md#roadmap), [Axioms (`F1–F7`)](docs/research.md#axioms), [Hypotheses (`H1–H24`)](docs/research.md#hypotheses), and [GPU Verification & Live Checks](docs/research.md#verification).
+- **Research Roadmap & Hypotheses:** [`docs/research.md`](docs/research.md) — [Roadmap](docs/research.md#roadmap), [Axioms (`F1–F7`)](docs/research.md#axioms), [Hypotheses (`H1–H25`)](docs/research.md#hypotheses), and [Shortcuts & Caveats](docs/research.md#shortcuts).
+- **Experiments & Observation Log:** [`docs/experiments.md`](docs/experiments.md) — [Verification Gates](docs/experiments.md#gates), [Remote Colab GPUs](docs/experiments.md#connecting-remote-colab-gpus), [Live Checks (`1–9`)](docs/experiments.md#live-checks), and [Observation Log](docs/experiments.md#log).
 - **Google Colab GPU:** [`docs/colab.ipynb`](docs/colab.ipynb) ([Open in Colab](https://colab.research.google.com/github/Jawing/Omi/blob/main/docs/colab.ipynb)) — run `1.5B–7B` open weights on Colab GPUs via browser, `google-colab-cli`, or Antigravity IDE.

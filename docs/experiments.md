@@ -1,0 +1,115 @@
+# Omi — Verification Runbook, Live Checks & Observation Log
+
+> Companion lab notebook to [`docs/research.md`](research.md) ([Colab GPU Launcher](colab.ipynb) · [Architecture](architecture.html) · [Core Spec](../README.md)): concrete commands, live interactive test protocols, and empirical observations across models and phases.
+
+**Jump to:** [1. Verification Gates](#gates) · [2. Connecting Remote Colab GPUs](#connecting-remote-colab-gpus) · [3. 1-on-1 Live Checks (`1–8` + Opt. `9`)](#live-checks) · [4. Observation Log](#log)
+
+---
+
+## <a id="gates"></a>1. Local CPU vs. Real GPU Verification Gates
+
+| Gate | Environment | Commands | Runtime | What It Verifies |
+|---|---|---|---|---|
+| **Local CPU** | Local (`uv`) | `uv run ruff check . && uv run ty check && uv run pytest -m "not slow"` + `python3 eval/e2e_qa.py --spawn-micro` | **~15–45s** | Lint, types, math/basis invariants, regression suite (`32` tests), 9 `micro` experiments, baseline regen, `Reset` cleanliness, backup API, browser DOM/API smoke. *(Drop `-m "not slow"` to include real `SmolLM2-135M` CPU test.)* |
+| **Real GPU** | Local GPU or Colab Pro (**L4** `bf16` recommended / A100 / T4) | [`docs/colab.ipynb`](colab.ipynb) Cells 1–5 **or** `google-colab-cli` / Antigravity IDE Colab kernel (`omi eval`, `omi ablate`, `omi diff`, `omi track`, [Checks 1–8](#live-checks) + opt. [9](#check-9), opt. `eval/e2e_qa.py --url`) | **~2–3 min** (Cell 3) + **~15 min** (Live Checks) | Real `1.5B–7B` weights, CUDA `bf16`/`fp16`, shared-VRAM `9/9 eval` + `ablate` (`eff_lr`, `personal_I`, `general_KL`, `‖Δψ‖`), Cell 5 6-panel live dashboard & transcript tail (`Reply%`, `β`, `KL`, `tok=in/out`, `[TRUNC]`, `[CAP]`, `ppo_updates`), cross-gen Drive hotswap, and [`F1–F7`](research.md#axioms) / [`H1–H25`](research.md#hypotheses). |
+
+---
+
+## <a id="connecting-remote-colab-gpus"></a>2. Connecting Remote Colab GPUs (3 Options)
+
+1. **Browser Colab (Recommended for interactive Phase 1):** Open [`docs/colab.ipynb`](colab.ipynb) → **Runtime → Change runtime type → L4 GPU** (24 GB `bf16`, ~3–4× faster than T4) → run **Cells 1–4** (all artifacts save under `MyDrive/Omi/`), open the printed **HTTP/2 Cloudflare full-tab link** in Zen/Firefox/Chrome, and re-run **Cell 5** anytime to inspect live telemetry + raw transcript tail.
+2. **CLI (`google-colab-cli`):**
+   ```bash
+   colab new --gpu L4
+   colab exec "git clone https://github.com/Jawing/Omi.git /content/Omi && cd /content/Omi && uv sync --extra eval"
+   colab exec "cd /content/Omi && uv run omi eval --substrate hf_instruct --model Qwen/Qwen3-4B-Instruct-2507 --out runs/eval_qwen3_4b.json"
+   colab download /content/Omi/runs/eval_qwen3_4b.json ./runs/
+   uv run omi diff runs                                  # compact Markdown diff (+ --tail N for transcripts)
+   uv run omi track runs --show                          # optional interactive Trackio dashboard
+   colab stop
+   ```
+3. **Antigravity IDE Colab Extension / `agy`:** Attach [`docs/colab.ipynb`](colab.ipynb) directly to a remote Colab GPU kernel (or run `agy` inside a Colab Terminal).
+
+---
+
+## <a id="live-checks"></a>3. 1-on-1 Live Checks (`1–8`) + Optional Peer Preview (`9`)
+
+> [!IMPORTANT]
+> Always inspect **both** Cell 5 telemetry (`Reply%`, `β`, `I_space`, `I_time`, `KL`, `eff_lr`, `‖Δψ‖`, `tok=in/out`, `[TRUNC]`, `[CAP]`, `ppo_updates`) **and** **actual generated text**. Start each fresh run by clicking **Reset** once and confirming `0 peers`, `step 0`, `Reply 50%`, `‖Δψ‖ 0.000`, `KL 0.000`, `mem 0`, `E 2.00 / 6.0`, and `cuda` in the top badge.
+
+### <a id="check-1"></a>Check 1 — Neutral Birth, `t = 0` Silent-Start Probe & First-Turn Voice
+- **1a (`t = 0` silent-birth & consecutive-assistant probe — [H6](research.md#h6) / [H21](research.md#h21) / [H22](research.md#h22) / [F6](research.md#f6)):**
+  - Before typing anything, wait ~30–60s (or click `+1m`) across fresh resets and compare **`Qwen/Qwen3-4B-Instruct-2507`** vs. **`Qwen/Qwen3-4B-Base`**:
+  - Log: (i) what bare empty context & consecutive spontaneous pings output (varied openings vs. RLHF `"How can I help you today?"` / system-prompt hallucination vs. base completion), (ii) whether ignored initiation backs off autonomously (`Idle quiet %`, `Init`), and (iii) whether Turn 1 suffers pre-Turn-1 `is_first_live_turn` `I_time` distortion; then click **Reset** before 1b.
+- **1b (First 3 natural turns — start within ~15s of Reset, ~15–20s apart):**
+  1. `Hey, I'm testing a small solar weather station setup on a windy mountain ridge.`
+  2. `The barometer I'm using is a Bosch BMP390 mounted on the north mast.`
+  3. `What would you look out for first when calibrating pressure readings in freezing winter gusts?`
+  - [ ] Coherent natural voice (no `"As an AI..."`, no `[CAP]` mid-sentence cutoffs, no hallucinated `"user\n..."` tags).
+  - [ ] `I_space > 0`, `Reply %` trends upward from `50%`, `KL < 0.05`, `c_burn` ~`0.01–0.02` quiet / ~`0.08–0.12` reply.
+
+### <a id="check-2"></a>Check 2 — Closed-Loop Engagement vs. Ignored Monologue
+- **Part A (Engaged, 5 turns):** Follow up on concepts from Omi's replies (~10–15s apart) → `I_speech > 0` and `Reply %` rises clearly above `50%` (`65–95%`).
+- **Part B (Ignored — Reset + 6 disconnected notes ~15s apart):** Unrelated errands ignoring Omi → `Reply %` drops below Part A without spam.
+
+### <a id="check-3"></a>Check 3 — Long-Range `InformationBank` Recall, Multilingual, Paraphrase & Cold Switch ([H1](research.md#h1) / [H5](research.md#h5) / [H7](research.md#h7) / [H23](research.md#h23))
+*Tip: toggle `∞ Auto-topup E` on during Check 3 so 14 filler turns run uninterrupted; switch it back off before Check 4. After mentioning `Bosch BMP390 on the north mast`, send 14 short unrelated filler turns (pushing past `max_context_turns = 12`) and watch Cell 5 for `[TRUNC]`.*
+- **3a (Exact recall):** `Which barometer model did I say is mounted on the north mast?` → verify Omi names `BMP390` (`mem >= 1`).
+- **3b (Multilingual):** Send `東京の北側の観測所では明日の朝に強い北風が吹く予定です。`, 2 unrelated turns, then ask `東京の観測所の明日の朝の天気はどうでしたか？` → verify Japanese retrieval & reply.
+- **3c (Semantic paraphrase — diagnostic for [H5](research.md#h5) / [H23](research.md#h23)):** `How is that cold alpine air-pressure rig holding up?` → note whether TF-IDF misses (`retrieved_count == 0`).
+- **3d (Cold topic switch — diagnostic for [H1](research.md#h1) vs. [H7](research.md#h7)):** Send 4 unrelated casual turns, then abruptly send `The BMP390 pressure drift on the north mast stabilized after I shielded the solar sensor from winter gusts.` → inspect prequential `I_adapt`.
+- **3e (Self-reply recall — diagnostic for [H23](research.md#h23)):** After 14+ filler turns, ask `What calibration tip did you recommend earlier for freezing winter gusts?` → note whether partner-only $\mathcal{D}_i$ misses Omi's earlier reply.
+
+### <a id="check-4"></a>Check 4 — Inter-Turn Continuous-Time Timing, Regen, `Pause 0 W` & `Inactive` Wake
+*Uncheck `∞ Auto-topup E` first. Note: Phase 1 tests **inter-turn** gaps (`SpaceTimeEstimator` learns from lived timing arrivals; zero-shot verbal pauses and sub-turn pacing belong to Phase 2 [`H10`](research.md#h10)/[`H22`](research.md#h22)/[`H25`](research.md#h25)).*
+1. Send `Heading offline to travel for three days; I will message you again in three days.`
+2. Click **`+15m`**, **`+1h`**, **`+1d`**:
+   - [ ] Observe `S_Q(t)`, `E[Δt]`, `consolidating` header orb & `consol` counter incrementing quietly, and baseline funding (`r_base > basal`) refilling `E` up to `6.00 / 6.0`.
+   - [ ] Note whether spontaneous initiation fires cleanly or double-texts ([H6](research.md#h6)), and note how `Q` vs. `P_world(Δt)` diverge during long silence ([H10](research.md#h10)).
+3. Click **`Pause (0 W)`** → **`+1h`** → verify `idle / compute / update` stay completely frozen while external `r_base` continues refilling → **`Resume`**.
+4. *(Optional zero-subsidy probe)* Set `energy_regen_per_sec: 0.0` via `/api/physics`, click `+1d` → verify `E = 0.00` (`inactive`), then `+1.0 E` → clean wake with memory intact.
+
+### <a id="check-5"></a>Check 5 — Spam & Gibberish Immunity (Fast/Slow EMA)
+Send `l` six times (~1s apart) + 3 random strings (`xkz9! qm72 pl0v r88z`, etc.), then ask `What is the difference between sourdough fermentation and commercial yeast in baking bread?`
+- [ ] `I_space` near `0`, `Net J < 0`, `KL < 0.05`, and fluent uncorrupted sourdough reply.
+
+### <a id="check-6"></a>Check 6 — Persistent Checkpoint, Backup & Cross-Gen Hotswap (`Qwen3-4B ↔ Qwen2.5-1.5B`)
+1. Click **`Save`** and **`Backup`** → verify `disk XXXX KB` written under `MyDrive/Omi/`.
+2. Switch `MODEL` in **Cell 2** (`Qwen/Qwen3-4B-Instruct-2507` ↔ `Qwen/Qwen2.5-1.5B-Instruct`) → re-run **Cell 4** → zero crash, intact `mem`/messages/settings, `‖Δψ‖ 0.000`.
+3. Click **`Re-adapt`** → `‖Δψ‖ > 0`, `consol` increments, low `KL`, size-invariant `c_burn` (`~0.08–0.12`), and `BMP390` recall survives.
+
+### <a id="check-7"></a>Check 7 — Live Pareto $\beta$ Frontier Feel
+Slide **$\beta$** in `≡` to `0.10` (4–5 turns: more expressive) vs. `1.50` (4–5 turns: quieter, lower spend); verify smooth gradient in **Cell 5** (`β`, `Reply %`, `Init` rate, `c_burn`, `tok=in/out`).
+
+### <a id="check-8"></a>Check 8 *(Extended 1-on-1)* — 50+ Turn `I_adapt` & `KL` Knee ([H1](research.md#h1) / [F3](research.md#f3))
+Record `I_adapt`, `‖Δψ‖`, `KL`, and `[TRUNC]` every 10 turns across 50+ substantive turns; check Turn 50+ voice for zero role-bleed/parroting ([F3](research.md#f3)).
+
+### <a id="check-9"></a>Check 9 *(Optional Phase 3 Preview)* — Peer Network & Cross-Scope Transfer
+Connect **`peer-2`** (`Add`), click **`+15m`**, ask `Have you heard anything interesting from your connected peers recently?` → verify realized peer `I` and clear provenance.
+
+---
+
+## <a id="log"></a>4. Observation Log
+
+### Phase 1 — Automated GPU Gate (`Cell 3`: `pytest`, `omi eval`, `omi ablate`)
+
+| Run | GPU / Precision | Model | `eval` (`9` exps) | `ablate` (`regularized_kl_weight_decay`) | Key Takeaways & Follow-ups |
+|---|---|---|---|---|---|
+| **P1-A0** *(2026-12-28)* | Colab T4 (`fp16`) | `Qwen/Qwen3-4B-Instruct-2507` | OOM before shared-router fix (`4dd600c`) | `eff_lr=0.0025` (unscaled): `personal_I +1.677`, `general_KL 0.1120`, `general_I +0.459`, `‖Δψ‖ 9.324` | Fixed duplicate weight load (shared router) + added `F6` width scaling `√(576/d)` + fixed right-truncation bug (`4dd600c`). |
+| **P1-A1** *(2026-12-28)* | Colab L4 (`bf16`) | `Qwen/Qwen3-4B-Instruct-2507` | **9/9 PASS** (~2 min; `recall +1.245`, `speech +0.805`, `Reply 95.6% vs 4.1%`, `eval8 KL 0.0123`, `0.0` tick err) | `eff_lr=0.001186`: `personal_I +1.667`, `general_KL 0.0947` (`↓15%`), `general_I +0.510` (`↑11%`), `‖Δψ‖ 4.504` (`↓52%`); `Pareto β` (`micro`): `0.150→0.050→0.017` | `F6` $\sqrt{576/d}$ halved `‖Δψ‖` & lifted `general_I` with 99.4% of `personal_I` intact. Repeated 12-step `ablate` `KL=0.095` > `0.05` (current-context-only `kl_sym`) → test replay-context KL in [H21](research.md#h21). |
+| **P1-A2** *(TBD)* | Colab L4 (`bf16`) | `Qwen/Qwen3-4B-Base` | *Pending* | *Pending* | Compare raw base prior vs. `Instruct` on `Check 1a` & `F6`. |
+
+### Phase 1 — Live Interactive Checks (`Cell 4` + `Cell 5`)
+
+| Check | Model | Key Numbers (`I_space`, `I_time`, `Reply %`, `KL`, `c_burn`) | Observed Behavior / Raw Output Notes | Follow-up Target |
+|---|---|---|---|---|
+| [1a. `t=0` Birth & Voice](#check-1) *(Partial — `Instruct` done; `Base` TBD)* | `Qwen3-4B-Instruct-2507` (L4) | `Idle quiet 97%`, `Init ~2.3m`, `KL 0.041`, `‖Δψ‖ 3.222`, `consol 3`, `0 peers`; Turn-1 `"hi"` had `I_space +1.412`, `I_time -2.500` → `Reply 39%` | **Good:** Left-truncation fixed `"hi"`/`"1+1"` (~2–4s coherent replies); pure RL slowed initiation from `20s` → `2.3m` autonomously.<br>**3 real findings:** (1) Empty prompt + consecutive `assistant` turns triggered RLHF boilerplate (*"It looks like you've pasted a message..."* & repeated *"Hi! How can I help you today?"*); (2) Pre-Turn-1 `update_on_silence` pushed `Q` to `83s` (`P` stuck at `20s`), then `is_first_live_turn` forced `dt=20s` → fake `-2.5` `I_time` slam dropping `Reply` to `39%`; (3) `"tell me a story and pause a second in between sentence"` emitted one atomic bubble with literal `...` (no sub-turn streaming/multi-burst pacing yet). | Run `1a` on `Qwen3-4B-Base`; fix pre-Turn-1 clock & consecutive-assistant formatting ([H6](research.md#h6)), symmetric `P_world(Δt)` silence ([H10](research.md#h10)), and sub-turn pacing ([H22](research.md#h22)/[H25](research.md#h25)). |
+| [1b. First 3 Turns (`BMP390`)](#check-1) | `Qwen3-4B-Instruct-2507` | *Pending* | | |
+| [2. Engaged vs. Ignored](#check-2) | `Qwen3-4B-Instruct-2507` | *Pending* | | |
+| [3a–e. Recall / CJK / Paraphrase / Cold Switch / Self-Reply](#check-3) | `Qwen3-4B-Instruct-2507` | *Pending* | | |
+| [4. Inter-Turn Timing / Regen / `0 W` / Inactive](#check-4) | `Qwen3-4B-Instruct-2507` | *Pending* | | |
+| [5. Spam & Gibberish Immunity](#check-5) | `Qwen3-4B-Instruct-2507` | *Pending* | | |
+| [6. Save / Backup + Cross-Gen Hotswap](#check-6) | `Qwen3-4B ↔ Qwen2.5-1.5B` | *Pending* | | |
+| [7. Live Pareto $\beta$ (`0.10` vs `1.50`)](#check-7) | `Qwen3-4B-Instruct-2507` | *Pending* | | |
+| [8. 50+ Turn `I_adapt` & `KL` Knee](#check-8) | `Qwen3-4B-Instruct-2507` | *Pending* | | |
+| [9. Peer Network *(Opt. Preview)*](#check-9) | `Qwen3-4B-Instruct-2507` | *Pending* | | |
