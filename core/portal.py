@@ -347,9 +347,9 @@ class OmiPortal:
     ) -> dict[str, Any]:
         with self._lock:
             node = self.nodes.get(node_id, self.primary)
-        node.send_message(node.owner_name, text, dt_override=dt_override, force_mode=force_mode)
+        turn_snap = node.send_message(node.owner_name, text, dt_override=dt_override, force_mode=force_mode)
         self._maybe_autosave()
-        return self.snapshot()
+        return self.snapshot(primary_snap=turn_snap if node.node_id == self.primary.node_id else None)
 
     def grant_energy(self, amount: float = 1.0, *, node_id: str = "local") -> dict[str, Any]:
         with self._lock:
@@ -495,9 +495,9 @@ class OmiPortal:
             self._maybe_autosave()
             return self.snapshot()
 
-    def snapshot(self) -> dict[str, Any]:
+    def snapshot(self, *, primary_snap: dict[str, Any] | None = None) -> dict[str, Any]:
         with self._lock:
-            snap = self.primary.snapshot()
+            snap = dict(primary_snap) if primary_snap is not None else self.primary.snapshot()
             snap["heartbeat_active"] = bool(self._hb_thread is not None and self._hb_thread.is_alive())
             snap["state_path"] = self.state_path
             snap["last_saved"] = dict(self.last_saved_info)

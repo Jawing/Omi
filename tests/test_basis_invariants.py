@@ -1266,3 +1266,74 @@ def test_b12_low_energy_offpolicy_zeno_and_zero_lag_ppo_critic_consistency() -> 
     )
 
 
+def test_b13_memory_preserved_under_truncation_and_portal_turn_snapshot_atomicity() -> None:
+    """Verify B13 fixes:
+    1. HFOpenSubstrate never amputates retrieved_memories when long context exceeds 384/512-token truncation cap.
+    2. OmiPortal.send_user_message returns the atomic turn snapshot even if a background tick runs during autosave.
+    """
+    import torch
+
+    from substrates.hf_open import HFOpenSubstrate
+
+    class _WordTokenizer:
+        chat_template = None
+
+        def __init__(self) -> None:
+            self.vocab: dict[str, int] = {"<pad>": 0}
+
+        def _encode_words(self, text: str) -> list[int]:
+            ids: list[int] = []
+            for w in text.split():
+                if w not in self.vocab:
+                    self.vocab[w] = len(self.vocab)
+                ids.append(self.vocab[w])
+            return ids
+
+        def __call__(self, text: str, return_tensors: str | None = None, **kwargs):
+            ids = self._encode_words(text)
+            if return_tensors == "pt":
+                t = torch.tensor([ids], dtype=torch.long)
+                return {"input_ids": t, "attention_mask": torch.ones_like(t)}
+            return {"input_ids": ids}
+
+    tok = _WordTokenizer()
+    sub = HFOpenSubstrate(model_id="mock-hf-b13", is_base_model=True)
+    sub.tokenizer = tok
+    sub.device = torch.device("cpu")
+
+    # 12 long turns (~720 words > 512 & 384 caps) + 1 short retrieved memory containing BMP390_TOKEN
+    long_ctx = [{"sender": "You" if i % 2 == 0 else "omi", "text": " ".join(f"filler{i}_{j}" for j in range(60))} for i in range(12)]
+    mems = ["[user] North mast barometer is BMP390_TOKEN mounted high."]
+
+    enc_gen = sub._encode_context_prompt(long_ctx, add_gen_prompt=True, retrieved_memories=mems, max_length=512)
+    ids_gen = enc_gen["input_ids"][0].tolist()
+    assert len(ids_gen) <= 512
+    assert sub._last_prompt_truncated is True
+    assert tok.vocab["BMP390_TOKEN"] in ids_gen, "Retrieved memory was amputated by generate() truncation!"
+    assert tok.vocab["filler11_59"] in ids_gen, "Latest context turn was lost during memory-preserving truncation!"
+
+    f_ids, start = sub._tokenize_turn("TARGET_QUERY_WORD", long_ctx, retrieved_memories=mems, sender="You")
+    ids_tok = f_ids[0].tolist()
+    assert len(ids_tok) <= 384
+    assert tok.vocab["BMP390_TOKEN"] in ids_tok, "Retrieved memory was amputated by _tokenize_turn() truncation!"
+    assert tok.vocab["TARGET_QUERY_WORD"] in ids_tok[start:]
+
+    # 2. Portal send_user_message preserves atomic turn snapshot even if a heartbeat tick runs during _maybe_autosave
+    portal = OmiPortal(
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=5.0, allow_auto_pause=False),
+        substrate_cfg=SubstrateConfig(active_substrate="micro"),
+        rl_cfg=RLConfig(seed=42),
+    )
+    orig_autosave = portal._maybe_autosave
+
+    def _racy_autosave() -> None:
+        # Simulate background heartbeat firing during slow Drive autosave and overwriting primary.last_metrics!
+        portal.primary.tick_continuous(dt_beat_override=3.5, force_mode=MODE_SILENCE, allow_spontaneous_express=False)
+        orig_autosave()
+
+    portal._maybe_autosave = _racy_autosave  # type: ignore[method-assign]
+    snap = portal.send_user_message("Testing atomic turn snapshot during autosave.", force_mode=MODE_EXPRESS)
+    assert snap["metrics"]["mode"] == "express_outward", f"Heartbeat overwrote turn snapshot: {snap['metrics']}"
+
+
+

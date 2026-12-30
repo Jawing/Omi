@@ -574,29 +574,45 @@ class HFOpenSubstrate(WorldNormSubstrate):
         retrieved_memories: list[str] | None = None,
         sender: str = "You",
     ) -> tuple[torch.Tensor, int]:
-        """Template-agnostic tokenization returning (input_ids [1, L], target_start_index)."""
-        clean_txt = (text or "").strip() or "."
-        marker = "__OMI_TARGET_SPLIT__"
-        if self._use_chat_template():
-            ctx_probe = [*context, {"sender": sender, "text": marker}]
-            rendered = self._format_context(ctx_probe, add_gen_prompt=False, retrieved_memories=retrieved_memories)
-            idx = rendered.rfind(marker)
-            if idx >= 0:
-                prefix = rendered[:idx]
-                full = prefix + clean_txt
-            else:
-                prefix = self._format_context(context, add_gen_prompt=False, retrieved_memories=retrieved_memories)
-                full = prefix + clean_txt
-        else:
-            prefix_base = self._format_context(context, add_gen_prompt=False, retrieved_memories=retrieved_memories)
-            who = "Omi" if sender == "omi" else sender
-            sep = f"\n{who}: " if prefix_base else f"{who}: "
-            prefix = prefix_base + sep
-            full = prefix + clean_txt
+        """Template-agnostic tokenization returning (input_ids [1, L], target_start_index).
 
+        Preserves retrieved_memories when context exceeds max_total by dropping oldest context turns first.
+        """
+        clean_txt = (text or "").strip() or "."
+        clean_mems = [m.strip() for m in (retrieved_memories or []) if m and m.strip()]
+        marker = "__OMI_TARGET_SPLIT__"
         max_total = 384
-        p_toks = list(self.tokenizer(prefix, add_special_tokens=True)["input_ids"])
-        f_toks = list(self.tokenizer(full, add_special_tokens=True)["input_ids"])
+
+        def _render_pair(ctx_slice: list[dict[str, Any]]) -> tuple[list[int], list[int]]:
+            if self._use_chat_template():
+                ctx_probe = [*ctx_slice, {"sender": sender, "text": marker}]
+                rendered = self._format_context(ctx_probe, add_gen_prompt=False, retrieved_memories=clean_mems)
+                idx = rendered.rfind(marker)
+                if idx >= 0:
+                    prefix = rendered[:idx]
+                    full = prefix + clean_txt
+                else:
+                    prefix = self._format_context(ctx_slice, add_gen_prompt=False, retrieved_memories=clean_mems)
+                    full = prefix + clean_txt
+            else:
+                prefix_base = self._format_context(ctx_slice, add_gen_prompt=False, retrieved_memories=clean_mems)
+                who = "Omi" if sender == "omi" else sender
+                sep = f"\n{who}: " if prefix_base else f"{who}: "
+                prefix = prefix_base + sep
+                full = prefix + clean_txt
+            p_t = list(self.tokenizer(prefix, add_special_tokens=True)["input_ids"])
+            f_t = list(self.tokenizer(full, add_special_tokens=True)["input_ids"])
+            return p_t, f_t
+
+        p_toks, f_toks = _render_pair(context)
+        if clean_mems and len(f_toks) > max_total and context:
+            # Drop oldest conversation turns first so retrieved_memories are never amputated by left-truncation
+            for drop_i in range(1, len(context) + 1):
+                p_try, f_try = _render_pair(context[drop_i:])
+                if len(f_try) <= max_total or drop_i == len(context):
+                    p_toks, f_toks = p_try, f_try
+                    break
+
         lim = min(len(p_toks), len(f_toks))
         lcp = 0
         while lcp < lim and p_toks[lcp] == f_toks[lcp]:
@@ -900,6 +916,51 @@ class HFOpenSubstrate(WorldNormSubstrate):
         self._last_prompt_truncated = truncated
         return out
 
+    def _encode_context_prompt(
+        self,
+        context: list[dict[str, Any]],
+        *,
+        add_gen_prompt: bool,
+        retrieved_memories: list[str] | None,
+        max_length: int,
+    ) -> dict[str, torch.Tensor]:
+        """Encode context + retrieved memories within max_length without amputating retrieved memories."""
+        clean_mems = [m.strip() for m in (retrieved_memories or []) if m and m.strip()]
+        prompt = self._format_context(context, add_gen_prompt=add_gen_prompt, retrieved_memories=clean_mems)
+        lim = max(16, int(max_length))
+        if not clean_mems or not context:
+            return self._encode_prompt_left(prompt, max_length=lim)
+
+        enc = self.tokenizer(prompt, return_tensors="pt", truncation=False)
+        ids = enc.get("input_ids")
+        if not (isinstance(ids, torch.Tensor) and ids.dim() >= 2 and ids.shape[-1] > lim):
+            self._last_prompt_truncated = False
+            return {k: v.to(self.device) for k, v in enc.items() if isinstance(v, torch.Tensor)}
+
+        # Prompt exceeds limit: drop oldest context turns first (keeping at least the latest turn when feasible)
+        for drop_i in range(1, len(context)):
+            p_try = self._format_context(context[drop_i:], add_gen_prompt=add_gen_prompt, retrieved_memories=clean_mems)
+            enc_try = self.tokenizer(p_try, return_tensors="pt", truncation=False)
+            ids_try = enc_try.get("input_ids")
+            if isinstance(ids_try, torch.Tensor) and ids_try.dim() >= 2 and ids_try.shape[-1] <= lim:
+                self._last_prompt_truncated = True
+                return {k: v.to(self.device) for k, v in enc_try.items() if isinstance(v, torch.Tensor)}
+
+        # Even latest single turn + memories exceeds lim: keep capped memory prefix + tail of latest turn
+        mem_prompt = self._format_context([], add_gen_prompt=False, retrieved_memories=clean_mems)
+        tail_prompt = self._format_context(context[-1:], add_gen_prompt=add_gen_prompt, retrieved_memories=None)
+        mem_enc = self.tokenizer(mem_prompt, return_tensors="pt", truncation=False)
+        tail_enc = self.tokenizer(tail_prompt, return_tensors="pt", truncation=False)
+        mem_ids = mem_enc.get("input_ids")
+        tail_ids = tail_enc.get("input_ids")
+        if isinstance(mem_ids, torch.Tensor) and isinstance(tail_ids, torch.Tensor) and mem_ids.dim() >= 2 and tail_ids.dim() >= 2:
+            mem_cap = min(int(mem_ids.shape[-1]), max(16, lim // 3))
+            tail_cap = max(8, lim - mem_cap)
+            comb_ids = torch.cat([mem_ids[:, :mem_cap], tail_ids[:, -tail_cap:]], dim=-1).to(self.device)
+            self._last_prompt_truncated = True
+            return {"input_ids": comb_ids, "attention_mask": torch.ones_like(comb_ids)}
+        return self._encode_prompt_left(prompt, max_length=lim)
+
     @torch.no_grad()
     def encode_context(
         self,
@@ -916,7 +977,9 @@ class HFOpenSubstrate(WorldNormSubstrate):
             prompt = self._format_context(context, add_gen_prompt=False, retrieved_memories=retrieved_memories)
             if not prompt.strip():
                 return np.zeros(self._d_model, dtype=np.float32)
-            inp = self._encode_prompt_left(prompt, max_length=320)
+            inp = self._encode_context_prompt(
+                context, add_gen_prompt=False, retrieved_memories=retrieved_memories, max_length=320
+            )
             with self._activate_adapter(node_id, dt_peer_sec=dt_peer_sec, dt_omi_sec=dt_omi_sec, detach_boundary=False):
                 out = self.model(**inp, use_cache=False, output_hidden_states=True)
             h_last = out.hidden_states[-1][0, -min(16, out.hidden_states[-1].shape[1]) :].mean(dim=0)
@@ -938,11 +1001,12 @@ class HFOpenSubstrate(WorldNormSubstrate):
         t0 = time.perf_counter()
 
         used_ctx = list(context) if context else []
-        prompt = self._format_context(used_ctx, add_gen_prompt=True, retrieved_memories=retrieved_memories)
         tok_cap = max(8, int(max_new_tokens))
 
         with self._infer_lock:
-            inp = self._encode_prompt_left(prompt, max_length=512)
+            inp = self._encode_context_prompt(
+                used_ctx, add_gen_prompt=True, retrieved_memories=retrieved_memories, max_length=512
+            )
             prompt_truncated = bool(getattr(self, "_last_prompt_truncated", False))
             n_in = int(inp["input_ids"].shape[1])
 
