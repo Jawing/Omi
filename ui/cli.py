@@ -10,6 +10,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from typing import Any
 
 from core.portal import OmiPortal
@@ -109,6 +110,43 @@ def _format_notice_line(notice: dict[str, Any] | str, *, ts_wall: Any = None, co
     return _ansi(line, "2", color=color)
 
 
+_ACTION_LABELS: dict[str, str] = {
+    "hold_silence": "holding silence",
+    "reading": "reading…",
+    "writing": "writing…",
+    "consolidating": "consolidating quietly…",
+    "paused": "paused · 0 W",
+    "inactive": "inactive · E=0",
+}
+
+
+def _action_label(activity: str) -> str:
+    return _ACTION_LABELS.get(str(activity or "").strip(), str(activity or "holding silence"))
+
+
+def _snap_activity(snap: dict[str, Any]) -> str:
+    act = str(snap.get("live_activity") or "").strip()
+    if act:
+        return act
+    st = str(snap.get("status", "active")).strip()
+    return "hold_silence" if st == "active" else st
+
+
+def _format_prompt(activity: str, *, color: bool = False) -> str:
+    badge = _ansi(f"[{_action_label(activity)}]", "2", color=color)
+    return f"{badge} {_ansi('You', '1;33', color=color)} > "
+
+
+def _format_async_redraw(lines: list[str], prompt_str: str, *, is_tty: bool) -> str:
+    """Erase the idle prompt line in place on a TTY so background Omi turns never leave a ghost 'You >' line."""
+    prefix = "\r\x1b[2K" if is_tty else "\n"
+    return f"{prefix}" + "\n".join(lines) + f"\n{prompt_str}"
+
+
+def _format_transient_action(activity: str, *, color: bool = False) -> str:
+    return "\r\x1b[2K" + _ansi(f"  · Omi is {_action_label(activity)}", "2;36", color=color)
+
+
 def _format_msg_block(msg: dict[str, Any], *, show_divider: bool = True, color: bool = False) -> str:
     lines: list[str] = []
     if show_divider and float(msg.get("dt_prev", 0.0) or 0.0) >= 60.0:
@@ -148,6 +186,9 @@ class _LocalBackend:
         model_id = getattr(sub, "model_id", sub.name)
         dev = getattr(sub, "device", "cpu")
         return f"Omi Chat (local) · {model_id} ({dev}) · state: {self.state_path or 'ephemeral'}"
+
+    def live_activity(self) -> str:
+        return self.portal.primary.live_activity
 
     def snapshot(self) -> dict[str, Any]:
         return self.portal.snapshot()
@@ -195,12 +236,19 @@ class _RemoteBackend:
         self.timeout = float(timeout)
         self._health = self._req("GET", "/api/health")
 
-    def _req(self, method: str, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    def _req(
+        self,
+        method: str,
+        path: str,
+        payload: dict[str, Any] | None = None,
+        *,
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
         headers = {"Content-Type": "application/json"} if data is not None else {}
         req = urllib.request.Request(f"{self.base_url}{path}", data=data, headers=headers, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with urllib.request.urlopen(req, timeout=(self.timeout if timeout is None else float(timeout))) as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             body = exc.read().decode("utf-8", errors="ignore")
@@ -217,6 +265,10 @@ class _RemoteBackend:
         dev = self._health.get("device", "?")
         st = self._health.get("state_path") or "ephemeral"
         return f"Omi Chat (attached {self.base_url}) · {model_id} ({dev}) · state: {st}"
+
+    def live_activity(self) -> str:
+        info = self._req("GET", "/api/health", timeout=3.0)
+        return str(info.get("live_activity") or "hold_silence")
 
     def snapshot(self) -> dict[str, Any]:
         return self._req("GET", "/api/state")
@@ -286,15 +338,21 @@ def run_cli_chat(
         )
         backend = _LocalBackend(portal, state_path)
 
+    is_tty = bool(sys.stdout.isatty())
     color = _use_color()
-    prompt_str = _ansi("You", "1;33", color=color) + " > "
 
     init_snap = backend.snapshot()
     seen_lock = threading.Lock()
+    term_lock = threading.Lock()
     seen_ids: set[int] = {int(m["id"]) for m in init_snap.get("messages", [])}
     seen_notice_ids: set[int] = {int(n["id"]) for n in init_snap.get("notices", [])}
+    current_activity = [_snap_activity(init_snap)]
+    transient_shown = [""]
     in_flight = threading.Event()
     stop_evt = threading.Event()
+
+    def _prompt() -> str:
+        return _format_prompt(current_activity[0], color=color)
 
     def _sync_seen(snap: dict[str, Any], *, include_omi_replies: bool = True, include_notices: bool = True) -> list[str]:
         """Collect unseen messages & observational notices in chronological order under seen_lock."""
@@ -321,9 +379,62 @@ def run_cli_chat(
                 out.append(_format_notice_line(obj, color=color))
         return out
 
+    def _run_with_live_action(fn: Callable[[], dict[str, Any]], *, default_activity: str | None = None) -> dict[str, Any]:
+        """Execute a foreground backend call while showing live lock-free Omi action in place on TTY."""
+        box: list[Any] = [None, None]
+        done = threading.Event()
+
+        def _worker() -> None:
+            try:
+                box[0] = fn()
+            except Exception as exc:
+                box[1] = exc
+            finally:
+                done.set()
+
+        th = threading.Thread(target=_worker, daemon=True)
+        th.start()
+        shown = ""
+        try:
+            while not done.wait(0.25):
+                if not is_tty:
+                    continue
+                try:
+                    act = backend.live_activity()
+                except Exception:
+                    act = ""
+                disp = act if act in ("reading", "writing", "consolidating") else (default_activity or "")
+                if disp and disp != shown:
+                    with term_lock:
+                        sys.stdout.write(_format_transient_action(disp, color=color))
+                        sys.stdout.flush()
+                    shown = disp
+        finally:
+            if shown and is_tty:
+                with term_lock:
+                    sys.stdout.write("\r\x1b[2K")
+                    sys.stdout.flush()
+        if box[1] is not None:
+            raise box[1]
+        return box[0]
+
     def _watch_spontaneous() -> None:
-        while not stop_evt.wait(1.0):
+        while not stop_evt.wait(0.35 if transient_shown[0] else 1.0):
             if in_flight.is_set():
+                continue
+            try:
+                act = backend.live_activity()
+            except Exception:
+                continue
+            if in_flight.is_set():
+                continue
+            if act in ("reading", "writing", "consolidating"):
+                if is_tty and transient_shown[0] != act:
+                    with term_lock:
+                        if not in_flight.is_set():
+                            sys.stdout.write(_format_transient_action(act, color=color))
+                            sys.stdout.flush()
+                            transient_shown[0] = act
                 continue
             try:
                 snap = backend.snapshot()
@@ -332,8 +443,20 @@ def run_cli_chat(
             if in_flight.is_set():
                 continue
             lines = _sync_seen(snap, include_omi_replies=True, include_notices=True)
-            if lines:
-                print("\n" + "\n".join(lines) + f"\n{prompt_str}", end="", flush=True)
+            rest_act = _snap_activity(snap)
+            with term_lock:
+                if in_flight.is_set():
+                    continue
+                prev_act = current_activity[0]
+                current_activity[0] = rest_act
+                had_transient = bool(transient_shown[0])
+                transient_shown[0] = ""
+                if lines:
+                    sys.stdout.write(_format_async_redraw(lines, _prompt(), is_tty=is_tty))
+                    sys.stdout.flush()
+                elif is_tty and (had_transient or rest_act != prev_act):
+                    sys.stdout.write("\r\x1b[2K" + _prompt())
+                    sys.stdout.flush()
 
     watcher = threading.Thread(target=_watch_spontaneous, daemon=True)
     watcher.start()
@@ -358,7 +481,7 @@ def run_cli_chat(
     try:
         while True:
             try:
-                raw = input(prompt_str).strip()
+                raw = input(_prompt()).strip()
             except (EOFError, KeyboardInterrupt):
                 print("\nExiting.")
                 break
@@ -371,12 +494,15 @@ def run_cli_chat(
                 continue
             try:
                 if raw == "/status":
-                    print(_format_notice_line(_format_status_line(backend.snapshot()), color=color))
+                    st_snap = backend.snapshot()
+                    current_activity[0] = _snap_activity(st_snap)
+                    print(_format_notice_line(_format_status_line(st_snap), color=color))
                     continue
                 if raw == "/reset":
                     in_flight.set()
                     try:
                         s = backend.reset()
+                        current_activity[0] = _snap_activity(s)
                         with seen_lock:
                             seen_ids.clear()
                             seen_notice_ids.clear()
@@ -389,7 +515,8 @@ def run_cli_chat(
                     steps = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 4
                     in_flight.set()
                     try:
-                        s = backend.readapt(steps=steps)
+                        s = _run_with_live_action(lambda _steps=steps: backend.readapt(steps=_steps), default_activity="consolidating")
+                        current_activity[0] = _snap_activity(s)
                     finally:
                         in_flight.clear()
                     ad = s.get("adapter") or {}
@@ -409,6 +536,7 @@ def run_cli_chat(
                     in_flight.set()
                     try:
                         s = backend.grant_energy(amt)
+                        current_activity[0] = _snap_activity(s)
                         _sync_seen(s, include_omi_replies=False, include_notices=False)
                     finally:
                         in_flight.clear()
@@ -420,6 +548,7 @@ def run_cli_chat(
                         cur = backend.snapshot()
                         need = max(0.05, float(cur.get("energy_max", 6.0)) - float(cur.get("energy", 0.0)))
                         s = backend.grant_energy(min(20.0, need))
+                        current_activity[0] = _snap_activity(s)
                         _sync_seen(s, include_omi_replies=False, include_notices=False)
                     finally:
                         in_flight.clear()
@@ -433,7 +562,8 @@ def run_cli_chat(
                         continue
                     in_flight.set()
                     try:
-                        s = backend.advance_clock(sec)
+                        s = _run_with_live_action(lambda _sec=sec: backend.advance_clock(_sec), default_activity=None)
+                        current_activity[0] = _snap_activity(s)
                         new_lines = _sync_seen(s, include_omi_replies=True, include_notices=True)
                     finally:
                         in_flight.clear()
@@ -454,6 +584,7 @@ def run_cli_chat(
                     in_flight.set()
                     try:
                         s = backend.set_paused(True)
+                        current_activity[0] = _snap_activity(s)
                         _sync_seen(s, include_omi_replies=False, include_notices=False)
                     finally:
                         in_flight.clear()
@@ -463,6 +594,7 @@ def run_cli_chat(
                     in_flight.set()
                     try:
                         s = backend.set_paused(False)
+                        current_activity[0] = _snap_activity(s)
                         _sync_seen(s, include_omi_replies=False, include_notices=False)
                     finally:
                         in_flight.clear()
@@ -494,11 +626,13 @@ def run_cli_chat(
                 in_flight.set()
                 try:
                     pre = backend.snapshot()
+                    current_activity[0] = _snap_activity(pre)
                     if pre["status"] != "active":
                         hint = "/resume" if pre["status"] == "paused" else "/grant"
                         print(_format_notice_line(f"{pre['status']} (message not sent; use {hint})", color=color))
                         continue
-                    snap = backend.send_message(raw)
+                    snap = _run_with_live_action(lambda _msg=raw: backend.send_message(_msg), default_activity="reading")
+                    current_activity[0] = _snap_activity(snap)
                     lines = _sync_seen(snap, include_omi_replies=True, include_notices=True)
                 finally:
                     in_flight.clear()

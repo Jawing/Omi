@@ -1086,9 +1086,12 @@ def test_cli_remote_attach_and_formatting() -> None:
     from werkzeug.serving import make_server
 
     from ui.cli import (
+        _format_async_redraw,
         _format_msg_block,
         _format_notice_line,
+        _format_prompt,
         _format_status_line,
+        _format_transient_action,
         _merge_timeline,
         _parse_duration_sec,
         _RemoteBackend,
@@ -1108,6 +1111,18 @@ def test_cli_remote_attach_and_formatting() -> None:
     )
     assert [k for k, _ in merged] == ["msg", "notice", "msg"]
 
+    # TTY async redraw erases idle prompt in place (\r\x1b[2K, zero leading newline -> no ghost 'You > ' line)
+    prompt_sil = _format_prompt("hold_silence", color=False)
+    assert "[holding silence]" in prompt_sil and "You > " in prompt_sil
+    assert "[paused · 0 W]" in _format_prompt("paused", color=False)
+    assert "[inactive · E=0]" in _format_prompt("inactive", color=False)
+    tty_out = _format_async_redraw(["Omi [18:07:37] > Hello"], prompt_sil, is_tty=True)
+    assert tty_out.startswith("\r\x1b[2K") and not tty_out.startswith("\n")
+    assert tty_out.endswith(f"\n{prompt_sil}")
+    pipe_out = _format_async_redraw(["Omi [18:07:37] > Hello"], prompt_sil, is_tty=False)
+    assert "\x1b[2K" not in pipe_out and pipe_out.startswith("\n")
+    assert "Omi is writing…" in _format_transient_action("writing", color=False)
+
     app = create_app(default_substrate="micro", log_dir=None, state_path=None, enable_heartbeat=False)
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
@@ -1118,10 +1133,38 @@ def test_cli_remote_attach_and_formatting() -> None:
     try:
         remote = _RemoteBackend(f"http://127.0.0.1:{port}", timeout=15.0)
         assert "attached http://127.0.0.1" in remote.header()
+        assert remote.live_activity() == "hold_silence"
         s0 = remote.snapshot()
         assert "E=" in _format_status_line(s0)
         s1 = remote.set_beta(0.55)
         assert abs(float(s1["metrics"]["beta"]) - 0.55) < 1e-4
+        # Verify lock-free /api/health reports 'writing' while generate() holds room._lock
+        room = app.config["OMI_ROOM"]
+        orig_gen = room.router.get().generate
+        in_gen = threading.Event()
+        release_gen = threading.Event()
+
+        def _blocked_gen(*args, **kwargs):
+            in_gen.set()
+            release_gen.wait(timeout=5.0)
+            return orig_gen(*args, **kwargs)
+
+        room.router.get().generate = _blocked_gen  # type: ignore[method-assign]
+        try:
+            res_box: list[dict] = []
+            t_send = threading.Thread(
+                target=lambda: res_box.append(room.send_message("You", "Live writing probe.", force_mode=MODE_EXPRESS)),
+                daemon=True,
+            )
+            t_send.start()
+            assert in_gen.wait(timeout=5.0)
+            assert remote.live_activity() == "writing"
+            release_gen.set()
+            t_send.join(timeout=5.0)
+            assert res_box and res_box[0]["live_activity"] == "hold_silence"
+        finally:
+            release_gen.set()
+            room.router.get().generate = orig_gen  # type: ignore[method-assign]
         s2 = remote.send_message("Testing unified CLI attachment.")
         assert len(s2["messages"]) >= 1
         spont_blk = _format_msg_block(

@@ -279,11 +279,37 @@
       box-shadow: 0 1px 2px rgba(44, 49, 73, 0.03);
     }
 
+    /* Live Agent Action Bar inside Chatbox */
+    .chat-action-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 8px 7px;
+      font-size: 12px;
+      line-height: 1.3;
+      color: #5C6488;
+      font-variant-numeric: tabular-nums;
+      user-select: none;
+    }
+    .action-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #7D8AE0;
+      box-shadow: 0 0 0 3px rgba(125, 138, 224, 0.20);
+      transition: background-color 0.35s ease, border-color 0.35s ease;
+      flex-shrink: 0;
+    }
+    @keyframes actionPulse {
+      0%, 100% { transform: scale(1); opacity: 1; box-shadow: 0 0 0 2px rgba(125, 138, 224, 0.30); }
+      50% { transform: scale(1.26); opacity: 0.72; box-shadow: 0 0 0 6px rgba(125, 138, 224, 0.06); }
+    }
+
     /* Composer */
     .composer-wrap {
       width: 100%;
       max-width: 720px;
-      padding: 8px 20px 20px;
+      padding: 6px 20px 20px;
       flex-shrink: 0;
     }
     .composer-card {
@@ -565,7 +591,7 @@
       .inspector { position: absolute; right: 0; top: 0; bottom: 0; z-index: 30; box-shadow: -8px 0 24px rgba(44,49,73,0.08); }
     }
     @media (prefers-reduced-motion: reduce) {
-      .presence-orb { animation: none !important; }
+      .presence-orb, .action-dot { animation: none !important; }
       .stream { scroll-behavior: auto; }
     }
   </style>
@@ -576,7 +602,7 @@
       <div id="presenceOrb" class="presence-orb" aria-hidden="true" title="Continuous-time presence"></div>
       <div>
         <div class="brand-title">Omi Chat</div>
-        <div id="presenceSub" class="brand-sub" role="status" aria-live="polite">0s quiet</div>
+        <div id="presenceSub" class="brand-sub" role="status" aria-live="polite">active · 0s quiet</div>
       </div>
     </div>
 
@@ -592,6 +618,10 @@
       <div id="stream" class="stream"></div>
 
       <div class="composer-wrap">
+        <div id="chatActionBar" class="chat-action-bar" role="status" aria-live="polite" title="Omi's live physical action">
+          <span id="chatActionDot" class="action-dot" aria-hidden="true"></span>
+          <span id="chatActionText">Omi is holding silence · 0s</span>
+        </div>
         <div class="composer-card">
           <input id="msgInput" class="composer-input" type="text" placeholder="Message Omi…" autocomplete="off" />
           <button id="btnQuickEnergy" class="btn btn-sage" type="button" style="display:none;" title="Grant +1.0 E to wake Omi">+1 E</button>
@@ -751,15 +781,51 @@
   <script>
     const state = {
       busy: false,
+      busyAction: "",
+      liveActivity: "",
+      inFlightPoll: false,
       lastSnap: null,
       lastSyncMs: Date.now(),
       baseSilenceSec: 0,
       lastRenderedSig: "",
       lastSeenId: null,
       manualPaused: false,
+      _probeDelay: null,
+      _probeTimer: null,
     };
 
     const $ = (id) => document.getElementById(id);
+
+    async function probeLiveActivityOnce() {
+      try {
+        const res = await fetch("/api/health");
+        if (!res.ok) return;
+        const data = await res.json();
+        const act = String(data.live_activity || "");
+        if (act && act !== state.liveActivity) {
+          state.liveActivity = act;
+          if (state.lastSnap) updatePresenceHeader(state.lastSnap);
+        }
+      } catch (_) {}
+    }
+
+    function startActivityProbe() {
+      if (state._probeDelay || state._probeTimer) return;
+      state._probeDelay = setTimeout(() => {
+        state._probeDelay = null;
+        probeLiveActivityOnce();
+        state._probeTimer = setInterval(probeLiveActivityOnce, 650);
+      }, 350);
+    }
+
+    function stopActivityProbe() {
+      if (state._probeDelay) { clearTimeout(state._probeDelay); state._probeDelay = null; }
+      if (state._probeTimer) { clearInterval(state._probeTimer); state._probeTimer = null; }
+      if (!state.busy && !state.inFlightPoll && state.liveActivity) {
+        state.liveActivity = "";
+        if (state.lastSnap) updatePresenceHeader(state.lastSnap);
+      }
+    }
 
     function isTabAttentive() {
       return !document.hidden && (typeof document.hasFocus !== "function" || document.hasFocus());
@@ -794,11 +860,21 @@
       return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
 
-    function setBusy(b) {
+    function setBusy(b, action = "") {
       state.busy = b;
+      state.busyAction = b ? String(action || "") : "";
+      if (b) {
+        if (action === "reading" || action === "consolidating" || action === "clock") {
+          startActivityProbe();
+        }
+      } else {
+        state.liveActivity = "";
+        stopActivityProbe();
+      }
       const active = state.lastSnap ? state.lastSnap.active !== false : true;
       $("btnSend").disabled = b || !active;
       $("btnSend").textContent = b ? "…" : "Send";
+      if (state.lastSnap) updatePresenceHeader(state.lastSnap);
     }
 
     async function api(path, opts = {}) {
@@ -1194,45 +1270,132 @@
       }
     }
 
+    function applyIndicatorStyle(el, { bg, border, shadow, anim }) {
+      if (!el) return;
+      el.style.background = bg;
+      el.style.border = border;
+      el.style.boxShadow = shadow;
+      el.style.animation = anim;
+    }
+
     function updatePresenceHeader(snap) {
       const m = snap.metrics || {};
       const orb = $("presenceOrb");
+      const dot = $("chatActionDot");
+      const bar = $("chatActionBar");
+      const barTxt = $("chatActionText");
       const active = snap.active !== false;
       const manualPaused = Boolean(snap.manual_paused);
       const isInactive = Boolean(snap.inactive);
       const sq = Number(snap.live_sq ?? m.sq_survival ?? 1);
+      const liveAct = String(state.liveActivity || "");
+      const busyAct = String(state.busyAction || "");
+      const act = liveAct || (busyAct === "reading" || busyAct === "consolidating" ? busyAct : "") || String(snap.live_activity || "");
 
-      if (manualPaused) {
-        orb.style.background = "transparent";
-        orb.style.border = "2px solid #7981A4";
-        orb.style.boxShadow = "none";
-        orb.style.animation = "none";
+      if (act === "paused" || (manualPaused && act !== "reading" && act !== "writing" && act !== "consolidating")) {
+        const st = { bg: "transparent", border: "2px solid #7981A4", shadow: "none", anim: "none" };
+        applyIndicatorStyle(orb, st);
+        applyIndicatorStyle(dot, st);
         orb.title = "Paused (0 W) — click Resume in ≡";
         $("presenceSub").textContent = `paused · 0 W · ${fmtDuration(state.baseSilenceSec)}`;
+        if (barTxt) barTxt.textContent = "Omi is paused · 0 W standby";
+        if (bar) bar.title = "Manual 0 W standby pause — open ≡ to resume";
         return;
       }
-      if (isInactive || !active) {
-        orb.style.background = "transparent";
-        orb.style.border = "2px dashed #C58F2E";
-        orb.style.boxShadow = "none";
-        orb.style.animation = "none";
+      if (act === "inactive" || ((isInactive || !active) && act !== "reading" && act !== "writing" && act !== "consolidating")) {
+        const st = { bg: "transparent", border: "2px dashed #C58F2E", shadow: "none", anim: "none" };
+        applyIndicatorStyle(orb, st);
+        applyIndicatorStyle(dot, st);
         orb.title = "Inactive (E = 0, 0 W) — supply +E in ≡ to activate";
-        $("presenceSub").textContent = `inactive · E = 0 · state intact`;
+        $("presenceSub").textContent = "inactive · E = 0 · state intact";
+        if (barTxt) barTxt.textContent = "Omi is inactive · E = 0 · 0 W standby";
+        if (bar) bar.title = "Energy reservoir depleted (0 W standby) — click +1 E or wait for regen";
         return;
       }
 
-      const isConsolidating = String(m.omi_substrate || (snap.last_cost && snap.last_cost.substrate) || "") === "consolidate";
-      orb.style.animation = "breathe 4.4s ease-in-out infinite";
-      orb.style.background = isConsolidating ? "#5E9A8B" : (sq > 0.65 ? "#7D8AE0" : (sq > 0.30 ? "#D6A44A" : "#D67A8C"));
-      orb.style.border = (!isConsolidating && sq <= 0.30) ? "2px solid #A84A5E" : "none";
-      orb.style.boxShadow = isConsolidating
-        ? "0 0 0 2px #F7F8FD, 0 0 0 4px rgba(94, 154, 139, 0.55)"
-        : "0 0 0 4px rgba(125, 138, 224, 0.22)";
-      orb.title = isConsolidating
-        ? "Consolidating memories quietly inside hold_silence"
-        : `Active · S_Q(t) = ${sq.toFixed(2)} (periwinkle >0.65, gold 0.30–0.65, rose <0.30)`;
+      if (act === "writing") {
+        const st = {
+          bg: "#5463C7",
+          border: "none",
+          shadow: "0 0 0 4px rgba(84, 99, 199, 0.28)",
+          anim: "actionPulse 1.15s ease-in-out infinite",
+        };
+        applyIndicatorStyle(orb, st);
+        applyIndicatorStyle(dot, st);
+        orb.title = "Decoding outward expression (express_outward)";
+        $("presenceSub").textContent = "writing…";
+        if (barTxt) barTxt.textContent = "Omi is writing…";
+        if (bar) bar.title = "Omi is generating an outward message";
+        return;
+      }
+      if (act === "reading") {
+        const st = {
+          bg: "#7D8AE0",
+          border: "none",
+          shadow: "0 0 0 4px rgba(125, 138, 224, 0.26)",
+          anim: "actionPulse 1.35s ease-in-out infinite",
+        };
+        applyIndicatorStyle(orb, st);
+        applyIndicatorStyle(dot, st);
+        orb.title = "Reading incoming message & updating adapter/timing";
+        $("presenceSub").textContent = "reading…";
+        if (barTxt) barTxt.textContent = "Omi is reading…";
+        if (bar) bar.title = "Scoring incoming message and choosing hold_silence vs express_outward";
+        return;
+      }
+
       const elapsed = Math.max(0, state.baseSilenceSec + (Date.now() - state.lastSyncMs) / 1000);
-      $("presenceSub").textContent = isConsolidating ? `consolidating · ${fmtDuration(elapsed)} quiet` : `${fmtDuration(elapsed)} quiet`;
+      const isLiveConsolidating = act === "consolidating";
+      const isRecentConsolidate = String(m.omi_substrate || (snap.last_cost && snap.last_cost.substrate) || "") === "consolidate";
+      if (isLiveConsolidating || isRecentConsolidate) {
+        const st = {
+          bg: "#5E9A8B",
+          border: "none",
+          shadow: "0 0 0 2px #F7F8FD, 0 0 0 4px rgba(94, 154, 139, 0.55)",
+          anim: isLiveConsolidating ? "actionPulse 1.35s ease-in-out infinite" : "breathe 4.4s ease-in-out infinite",
+        };
+        applyIndicatorStyle(orb, st);
+        applyIndicatorStyle(dot, st);
+        orb.title = "Consolidating memories quietly inside hold_silence";
+        $("presenceSub").textContent = isLiveConsolidating ? "consolidating…" : `consolidating · ${fmtDuration(elapsed)} quiet`;
+        if (barTxt) {
+          barTxt.textContent = isLiveConsolidating
+            ? "Omi is consolidating memories quietly…"
+            : `Omi is consolidating quietly · ${fmtDuration(elapsed)}`;
+        }
+        if (bar) bar.title = "Quiet episodic replay (InformationBank D_i → Δψ) inside hold_silence";
+        return;
+      }
+
+      if (busyAct === "clock") {
+        const st = {
+          bg: "#7D8AE0",
+          border: "none",
+          shadow: "0 0 0 4px rgba(125, 138, 224, 0.24)",
+          anim: "actionPulse 1.35s ease-in-out infinite",
+        };
+        applyIndicatorStyle(orb, st);
+        applyIndicatorStyle(dot, st);
+        $("presenceSub").textContent = "advancing clock…";
+        if (barTxt) barTxt.textContent = "Advancing continuous-time clock…";
+        if (bar) bar.title = "Simulating quiet elapsed time";
+        return;
+      }
+
+      const bg = sq > 0.65 ? "#7D8AE0" : (sq > 0.30 ? "#D6A44A" : "#D67A8C");
+      const border = sq <= 0.30 ? "2px solid #A84A5E" : "none";
+      const st = {
+        bg,
+        border,
+        shadow: "0 0 0 4px rgba(125, 138, 224, 0.22)",
+        anim: "breathe 4.4s ease-in-out infinite",
+      };
+      applyIndicatorStyle(orb, st);
+      applyIndicatorStyle(dot, { ...st, shadow: "0 0 0 3px rgba(125, 138, 224, 0.18)" });
+      orb.title = `Active · S_Q(t) = ${sq.toFixed(2)} (periwinkle >0.65, gold 0.30–0.65, rose <0.30)`;
+      $("presenceSub").textContent = `active · ${fmtDuration(elapsed)} quiet`;
+      if (barTxt) barTxt.textContent = `Omi is holding silence · ${fmtDuration(elapsed)}`;
+      if (bar) bar.title = `Active · holding silence · S_Q(t) = ${sq.toFixed(2)}`;
     }
 
     function renderSnapshot(snap) {
@@ -1341,12 +1504,14 @@
       const text = inp.value.trim();
       if (!text || state.busy || inp.disabled) return;
       inp.value = "";
-      setBusy(true);
+      setBusy(true, "reading");
       try {
         const snap = await api("/api/message", {
           method: "POST",
           body: JSON.stringify({ text }),
         });
+        state.liveActivity = "";
+        state.busyAction = "";
         renderSnapshot(snap);
       } finally {
         setBusy(false);
@@ -1428,9 +1593,12 @@
 
     $("btnReadapt").onclick = async () => {
       if (state.busy) return;
-      setBusy(true);
+      setBusy(true, "consolidating");
       try {
-        renderSnapshot(await api("/api/readapt", { method: "POST", body: JSON.stringify({ steps: 4 }) }));
+        const snap = await api("/api/readapt", { method: "POST", body: JSON.stringify({ steps: 4 }) });
+        state.liveActivity = "";
+        state.busyAction = "";
+        renderSnapshot(snap);
       } finally {
         setBusy(false);
       }
@@ -1483,9 +1651,12 @@
       btn.onclick = async () => {
         if (state.busy) return;
         const sec = Number(btn.getAttribute("data-sec") || 60);
-        setBusy(true);
+        setBusy(true, "clock");
         try {
-          renderSnapshot(await api("/api/advance_clock", { method: "POST", body: JSON.stringify({ seconds: sec }) }));
+          const snap = await api("/api/advance_clock", { method: "POST", body: JSON.stringify({ seconds: sec }) });
+          state.liveActivity = "";
+          state.busyAction = "";
+          renderSnapshot(snap);
         } finally {
           setBusy(false);
         }
@@ -1497,12 +1668,13 @@
       if (state.lastSnap) updatePresenceHeader(state.lastSnap);
     }, 1000);
 
-    let inFlightPoll = false;
     setInterval(async () => {
-      if (state.busy || inFlightPoll) return;
-      inFlightPoll = true;
+      if (state.busy || state.inFlightPoll) return;
+      state.inFlightPoll = true;
+      startActivityProbe();
       try {
         const snap = await api("/api/state");
+        state.liveActivity = "";
         renderSnapshot(snap);
         if (state.unlimitedTestE && !snap.manual_paused && (snap.inactive || Number(snap.energy || 0) < 1.5)) {
           const topped = await api("/api/grant_energy", {
@@ -1513,7 +1685,8 @@
         }
       } catch (_) {
       } finally {
-        inFlightPoll = false;
+        state.inFlightPoll = false;
+        stopActivityProbe();
       }
     }, 2500);
 

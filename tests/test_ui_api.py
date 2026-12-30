@@ -20,6 +20,7 @@ def test_flask_api_model_display_readapt_save_fast_forward_and_ui() -> None:
         assert "#EEF0FA" in html and "#F7F8FD" in html and "#7D8AE0" in html
         assert "inspector collapsed" in html
         assert "activeModelBadge" in html
+        assert "chatActionBar" in html and "chatActionText" in html
         assert "modelMetaLine" in html
         assert "btnReadapt" in html and "btnBackup" in html and "btnRestore" in html
         assert "probReply" in html and "probIdle" in html and "lblInitRate" in html
@@ -45,8 +46,9 @@ def test_flask_api_model_display_readapt_save_fast_forward_and_ui() -> None:
 
         h = client.get("/api/health").get_json()
         assert h["app"] == "Omi Chat" and h["status"] == "ok" and "model_id" in h
+        assert h["live_activity"] == "hold_silence"
         s0 = client.get("/api/state").get_json()
-        assert s0["step"] == 0 and s0["active"] is True
+        assert s0["step"] == 0 and s0["active"] is True and s0["live_activity"] == "hold_silence"
         assert s0["energy_regen_per_sec"] > 0.0
         assert abs(s0["metrics"]["i_rel"]) < 1e-6
         assert len(s0["metrics"]["mode_probs"]) == 2
@@ -60,7 +62,7 @@ def test_flask_api_model_display_readapt_save_fast_forward_and_ui() -> None:
         assert client.post("/api/message", json={"text": "   "}).status_code == 400
 
         s1 = client.post("/api/message", json={"text": "Hello, checking in about alpine barometer calibration."}).get_json()
-        assert s1["step"] == 1
+        assert s1["step"] == 1 and s1["live_activity"] == "hold_silence"
         assert s1["metrics"]["expected_wait_sec"] >= 10.0
         assert s1["adapter"]["delta_norm"] > 0.0
         assert s1["adapter"]["memory_count"] == 1
@@ -91,6 +93,8 @@ def test_flask_api_model_display_readapt_save_fast_forward_and_ui() -> None:
 
         # 0 W Standby Pause: zero compute burn while external r_base continues refilling toward E_max
         s_p = client.post("/api/pause", json={"paused": True}).get_json()
+        assert s_p["live_activity"] == "paused"
+        assert client.get("/api/health").get_json()["live_activity"] == "paused"
         burn_paused = sum(s_p["cost_breakdown_cum"].values())
         e_paused = s_p["energy"]
         s_p2 = client.post("/api/advance_clock", json={"seconds": 3600}).get_json()
@@ -102,10 +106,12 @@ def test_flask_api_model_display_readapt_save_fast_forward_and_ui() -> None:
         assert client.post("/api/physics", json={"energy_regen_per_sec": 0.0}).get_json()["energy_regen_per_sec"] == 0.0
         s_ap = client.post("/api/advance_clock", json={"seconds": 86_400}).get_json()
         assert s_ap["inactive"] is True and s_ap["active"] is False and s_ap["energy"] == 0.0
+        assert s_ap["live_activity"] == "inactive"
         assert abs((s_ap["total_energy_granted"] - s_ap["energy"]) - sum(s_ap["cost_breakdown_cum"].values())) < 1e-3
 
         s_grant = client.post("/api/grant_energy", json={"amount": 1.5}).get_json()
         assert s_grant["active"] is True and s_grant["inactive"] is False and abs(s_grant["energy"] - 1.5) < 1e-5
+        assert s_grant["live_activity"] == "hold_silence"
         assert len(s_grant["messages"]) >= 1
 
         assert abs(client.post("/api/physics", json={"metabolic_beta": 2.75}).get_json()["physics"]["metabolic_beta"] - 2.75) < 1e-5

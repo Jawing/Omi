@@ -40,11 +40,11 @@
 
 | Surface Element | Visual Representation (Color + Shape + Motion) | Meaning |
 |---|---|---|
-| **Presence Orb** (`#presenceOrb`) | **Solid breathing circle** (periwinkle $S_Q > 0.65$ · warm gold $0.30$–$0.65$ · rose + outer outline $S_Q \le 0.30$) | Active continuous-time presence (`hold_silence` / `express_outward`) |
-| **Presence Orb** *(Consolidating)* | **Solid sage circle + double-ring halo** (breathing) | Quiet internal replay (`D_i → Δ_fast/slow`) inside `hold_silence` |
-| **Presence Orb** *(Standby)* | **Hollow solid slate ring** (static) · **Hollow dashed amber ring** (static) | `paused · 0 W` (manual standby) · `inactive · E = 0 · 0 W` (empty reservoir, state intact) |
+| **Presence Orb & Chatbox Action Bar** (`#presenceOrb` · `#chatActionBar`) | **Solid breathing dot** (periwinkle $S_Q > 0.65$ · warm gold $0.30$–$0.65$ · rose + outer outline $S_Q \le 0.30$) + plain-English action directly above the composer (`Omi is holding silence · …`) | Active resting state visible both in the top bar and directly inside the chatbox |
+| **Live Working States** *(Lock-Free `/api/health`)* | **Pulsing periwinkle dot** (`Omi is reading…` / `Omi is writing…`) · **Solid sage dot + double-ring halo** (`Omi is consolidating memories quietly…`) | Real-time physical GPU action polled lock-free even while `generate()` or $\mathcal{D}_i \to \Delta\psi$ replay holds the room lock |
+| **Standby States** | **Hollow solid slate ring** (static, `Omi is paused · 0 W standby`) · **Hollow dashed amber ring** (static, `Omi is inactive · E = 0 · 0 W standby`) | Manual 0 W pause vs. depleted reservoir (`E = 0`, state intact, baseline regen continues) |
 | **Message Bubbles & Grouping** | Speaker label (`Omi` / `You`) once per consecutive `< 60s` burst; subtle `HH:MM:SS` clock inside bottom-right of every bubble; `1.1m quiet` divider on gaps `≥ 60s`; `New` divider + `(N) Omi Chat` tab badge for unseen background messages | Zero repeated speaker clutter, exact second-level burst timing, and tab-level unread state (foundation for `message_seen` in [H25](research.md#h25)) |
-| **Timeline Notices & CLI** | Persistent observational notices (`held_silence`, `consolidate`, `paused`, `inactive`, `active`) interleaved chronologically with timestamps in Web UI and CLI (dim ANSI notices vs. bold `Omi` / `You`, auto-plain if `NO_COLOR` or non-TTY) | Never lost on browser refresh or CLI quit/reopen; never injected into LLM context or $\mathcal{D}_i$ |
+| **Timeline Notices & CLI** | Persistent observational notices (`held_silence`, `consolidate`, `paused`, `inactive`, `active`) interleaved chronologically with timestamps in Web UI and CLI; CLI shows `[holding silence] You > ` live action prompt, transient in-place `Omi is reading/writing/consolidating…`, and TTY `\r\x1b[2K` in-place redraw (zero phantom `You > ` lines) | Never lost on browser refresh or CLI quit/reopen; never injected into LLM context or $\mathcal{D}_i$ |
 
 ---
 

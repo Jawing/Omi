@@ -176,6 +176,7 @@ class OmiChatRoom:
         self.portal_turns: int = 0
         self.last_mode: str = "hold_silence"
         self.last_sq: float = 1.0
+        self._live_activity: str = ""
 
         self._next_id = 1
         self._next_notice_id = 1
@@ -294,6 +295,15 @@ class OmiChatRoom:
     @property
     def status(self) -> str:
         return self.reservoir.status
+
+    @property
+    def live_activity(self) -> str:
+        """Lock-free current physical action for live UI/CLI status while GPU work holds _lock."""
+        act = self._live_activity
+        if act:
+            return act
+        st = self.reservoir.status
+        return "hold_silence" if st == "active" else st
 
     @property
     def cost_breakdown_cum(self) -> dict[str, float]:
@@ -533,36 +543,41 @@ class OmiChatRoom:
         rec = self.memory.sample_for_consolidation(self._sim_rng)
         if rec is None:
             return 0.0
-        prev_con_t = self._last_consolidate_t
-        idle_dt = (
-            float(ema_dt_override)
-            if ema_dt_override is not None
-            else max(1.0, min(300.0, float(now_t - prev_con_t)))
-        )
-        self.consolidate_steps += 1
-        self._last_consolidate_t = now_t
-        sub = self.router.get()
-        info = sub.learn_read_step(
-            rec.text,
-            rec.context_tail,
-            dt_peer_sec=rec.dt_peer,
-            dt_omi_sec=rec.dt_omi,
-            node_id=self.node_id,
-            steps=1,
-            ema_dt_sec=idle_dt,
-            sender=rec.sender,
-        )
-        self._sync_ctx_dim(sub.hidden_size, model_id=str(getattr(sub, "model_id", sub.name) or sub.name))
-        owner = self.owner_name
-        self.cached_h_ctx = sub.encode_context(
-            self.context[-self.physics.max_context_turns :],
-            dt_peer_sec=max(0.5, now_t - self.peer_last_t.get(owner, 0.0)),
-            dt_omi_sec=max(0.5, now_t - self.last_omi_speak_t),
-            node_id=self.node_id,
-        )
-        mflops = float(info.get("mflops", 0.0))
-        u_cost = float(info.get("update_cost", 0.0004 * (mflops / 1000.0)))
-        return max(0.0, u_cost)
+        prev_act = self._live_activity
+        self._live_activity = "consolidating"
+        try:
+            prev_con_t = self._last_consolidate_t
+            idle_dt = (
+                float(ema_dt_override)
+                if ema_dt_override is not None
+                else max(1.0, min(300.0, float(now_t - prev_con_t)))
+            )
+            self.consolidate_steps += 1
+            self._last_consolidate_t = now_t
+            sub = self.router.get()
+            info = sub.learn_read_step(
+                rec.text,
+                rec.context_tail,
+                dt_peer_sec=rec.dt_peer,
+                dt_omi_sec=rec.dt_omi,
+                node_id=self.node_id,
+                steps=1,
+                ema_dt_sec=idle_dt,
+                sender=rec.sender,
+            )
+            self._sync_ctx_dim(sub.hidden_size, model_id=str(getattr(sub, "model_id", sub.name) or sub.name))
+            owner = self.owner_name
+            self.cached_h_ctx = sub.encode_context(
+                self.context[-self.physics.max_context_turns :],
+                dt_peer_sec=max(0.5, now_t - self.peer_last_t.get(owner, 0.0)),
+                dt_omi_sec=max(0.5, now_t - self.last_omi_speak_t),
+                node_id=self.node_id,
+            )
+            mflops = float(info.get("mflops", 0.0))
+            u_cost = float(info.get("update_cost", 0.0004 * (mflops / 1000.0)))
+            return max(0.0, u_cost)
+        finally:
+            self._live_activity = prev_act
 
     def _express_outward(
         self,
@@ -573,6 +588,8 @@ class OmiChatRoom:
     ) -> tuple[str, np.ndarray, dict[str, Any], MetabolicCost]:
         sub_gen = self.router.get()
         use_ctx = self.context[-self.physics.max_context_turns :]
+        prev_act = self._live_activity
+        self._live_activity = "writing"
         try:
             omi_text, h_ctx, gen_meta, gen_cost = sub_gen.generate(
                 use_ctx,
@@ -602,6 +619,8 @@ class OmiChatRoom:
             )
             self.router.record_cost(gen_cost)
             return omi_text, h_ctx, {**gen_meta, "substrate": fallback.name, "fallback_reason": str(exc)[:120]}, gen_cost
+        finally:
+            self._live_activity = prev_act
 
     def _commit_step(
         self,
@@ -755,7 +774,30 @@ class OmiChatRoom:
         with self._lock:
             if not clean_text or not self.is_active:
                 return None, self.snapshot()
+            prev_act = self._live_activity
+            self._live_activity = "reading"
+            try:
+                reply_text = self._process_incoming_locked(
+                    clean_sender,
+                    clean_text,
+                    is_portal_omi=is_portal_omi,
+                    dt_override=dt_override,
+                    force_mode=force_mode,
+                )
+            finally:
+                self._live_activity = prev_act
+            return reply_text, self.snapshot()
 
+    def _process_incoming_locked(
+        self,
+        clean_sender: str,
+        clean_text: str,
+        *,
+        is_portal_omi: bool = False,
+        dt_override: float | None = None,
+        force_mode: int | None = None,
+    ) -> str | None:
+        with self._lock:
             if dt_override is not None and dt_override > 0:
                 self.time_offset_sec += float(dt_override)
             now_t = self.now()
@@ -1089,7 +1131,7 @@ class OmiChatRoom:
                     "metrics": metrics,
                 },
             )
-            return reply_text, self.snapshot()
+            return reply_text
 
     def send_message(
         self,
@@ -1546,15 +1588,20 @@ class OmiChatRoom:
             now_t = self.now()
             owner = self.owner_name
             total_upd = 0.0
-            for _ in range(n_run):
-                if not self.is_active:
-                    break
-                c_u = self._run_consolidate(now_t, ema_dt_override=float(self.substrate_cfg.ema_tau_sec))
-                if c_u > 0.0:
-                    burned, _ = self._burn_fuel({"update": c_u}, now_t, merge_last=(total_upd > 0.0))
-                    total_upd += burned
-                    self.cum_cost += burned
-                    self.cum_j -= float(self.physics.metabolic_beta) * burned
+            prev_act = self._live_activity
+            self._live_activity = "consolidating"
+            try:
+                for _ in range(n_run):
+                    if not self.is_active:
+                        break
+                    c_u = self._run_consolidate(now_t, ema_dt_override=float(self.substrate_cfg.ema_tau_sec))
+                    if c_u > 0.0:
+                        burned, _ = self._burn_fuel({"update": c_u}, now_t, merge_last=(total_upd > 0.0))
+                        total_upd += burned
+                        self.cum_cost += burned
+                        self.cum_j -= float(self.physics.metabolic_beta) * burned
+            finally:
+                self._live_activity = prev_act
             if n_run > 0:
                 self.peer_last_h_ctx[owner] = self.cached_h_ctx.copy()
             elif self.context:
@@ -1887,6 +1934,7 @@ class OmiChatRoom:
                 "manual_paused": bool(self.manual_paused),
                 "inactive": bool(self.inactive),
                 "status": self.status,
+                "live_activity": self.live_activity,
                 "energy": round(self.energy, 4),
                 "energy_debt": round(self.energy_debt, 4),
                 "energy_max": round(float(self.physics.energy_max), 4),

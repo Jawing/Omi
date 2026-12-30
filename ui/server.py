@@ -70,6 +70,7 @@ def create_app(
                 "model_id": str(getattr(sub, "model_id", sub.name)),
                 "device": str(getattr(sub, "device", "cpu")),
                 "state_path": active_portal.state_path,
+                "live_activity": active_portal.primary.live_activity,
             }
         )
 
