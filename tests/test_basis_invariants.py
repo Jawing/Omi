@@ -1178,3 +1178,91 @@ def test_cli_remote_attach_and_formatting() -> None:
         srv.shutdown()
         th.join(timeout=3.0)
 
+
+def test_b12_low_energy_offpolicy_zeno_and_zero_lag_ppo_critic_consistency() -> None:
+    """Verify B12 fixes:
+    1. Low-energy silence beats (E < est_speak_cost) never record hallucinated free-lunch MODE_EXPRESS into PPO.
+    2. advance_clock near E ~= est_speak_cost cleanly clears threshold in 1 step (no 48-step Zeno loop or off-policy PPO).
+    3. Pre-act 0-lag PPO + single-critic V_cur keeps exact approx_kl_epoch0 == 0 across multi-update post-turn silence
+       and eliminates cross-update pending_tail phantom TD errors.
+    """
+    import torch
+
+    from core.mind import build_policy_scalars
+
+    # 1. Low-energy tick_continuous must NOT record hallucinated free-lunch MODE_EXPRESS when E < est_speak_cost
+    room_low = OmiChatRoom(
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=0.05, energy_max=6.0, energy_regen_per_sec=0.0012, allow_auto_pause=False),
+        substrate_cfg=SubstrateConfig(active_substrate="micro"),
+        rl_cfg=RLConfig(seed=42),
+    )
+    room_low.router.ema_cost["micro"] = 0.25
+    with torch.no_grad():
+        # Bias init_head high so an unguarded act() would sample MODE_EXPRESS while E=0.05 < 0.25
+        room_low.mind.init_head.bias[MODE_EXPRESS] = 4.0
+        room_low.mind.init_head.bias[MODE_SILENCE] = 0.0
+    for _ in range(6):
+        snap = room_low.tick_continuous(dt_beat_override=3.5, allow_spontaneous_express=True, allow_idle_consolidate=False)
+        assert snap["metrics"]["mode"] == "hold_silence"
+    assert len(room_low.mind.buffer) == 0, "Low-energy forced silence must stay off-policy (zero hallucinated MODE_EXPRESS)"
+
+    # 2. advance_clock starting just below est_speak_cost clears threshold cleanly without Zeno oscillation
+    room_zeno = OmiChatRoom(
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=2.0, energy_max=6.0, energy_regen_per_sec=0.0012),
+        substrate_cfg=SubstrateConfig(active_substrate="micro"),
+        rl_cfg=RLConfig(seed=42),
+    )
+    room_zeno._n_params_st = 125_000
+    room_zeno._n_params_mind = 125_000
+    room_zeno.router.ema_cost["micro"] = 0.22
+    room_zeno.send_message("You", "Checking low-energy fast-forward threshold.", force_mode=MODE_SILENCE)
+    room_zeno.reservoir.energy = 0.219
+    steps_before = room_zeno.step_count
+    room_zeno.advance_clock(900.0, simulate=True)
+    assert (room_zeno.step_count - steps_before) < 20, f"Expected no Zeno loop, got {room_zeno.step_count - steps_before} steps"
+    assert room_zeno.mind.last_ppo_stats["approx_kl_epoch0"] < 1e-6
+
+    # 3. Direct update_ppo(flush_pending=False) evaluates all step values under single consistent current critic V_cur
+    mind = OmiChatMind(ChatPhysicsConfig(), RLConfig(seed=11, lr_policy=1e-2), ctx_dim=16, seed=11)
+    h0 = np.ones(16, dtype=np.float32) / 4.0
+    sc0 = build_policy_scalars(10.0, is_peer_msg=False)
+    for _ in range(3):
+        mind.act(h0, sc0, is_silence_beat=True, dt_beat=3.5, force_mode=MODE_SILENCE)
+        mind.assign_last_reward(-0.000735)
+    # Inject a stale pre-update value on step 0; update_ppo must ignore stale s.value and use live V_cur
+    mind.buffer[0].value = 5.0
+    mind.update_ppo(epochs=1, flush_pending=False)
+    assert abs(mind.last_ppo_stats["value_loss"]) < 1e-2, f"Stale s.value leaked into TD target: {mind.last_ppo_stats}"
+
+    # 4. Multi-update post-turn silence in OmiChatRoom keeps exact approx_kl_epoch0 == 0 and backs off cleanly
+    room_sil = OmiChatRoom(
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=6.0, energy_max=6.0, energy_regen_per_sec=0.0012, metabolic_beta=0.35),
+        substrate_cfg=SubstrateConfig(active_substrate="micro"),
+        rl_cfg=RLConfig(seed=42),
+    )
+    sub = room_sil.router.get()
+    orig_score = sub.score_turn
+
+    def _pos_score(*args, **kwargs):
+        ts = orig_score(*args, **kwargs)
+        ts.i_space = 1.2
+        ts.i_speech = 1.2
+        return ts
+
+    sub.score_turn = _pos_score  # type: ignore[method-assign]
+    try:
+        for idx in range(4):
+            room_sil.send_message("You", f"Substantive alpine barometer check {idx}.", dt_override=15.0, force_mode=MODE_EXPRESS)
+    finally:
+        sub.score_turn = orig_score  # type: ignore[method-assign]
+    hz_start = room_sil._current_silence_hazard()
+    max_kl0 = 0.0
+    for _ in range(150):
+        room_sil.tick_continuous(dt_beat_override=3.5, allow_spontaneous_express=True, allow_idle_consolidate=False)
+        max_kl0 = max(max_kl0, abs(float(room_sil.mind.last_ppo_stats.get("approx_kl_epoch0", 0.0))))
+    assert max_kl0 < 1e-6, f"Expected exact 0-KL at epoch 0 across all silence updates, got {max_kl0}"
+    assert room_sil._current_silence_hazard() < hz_start, (
+        f"Expected silence initiation hazard to back off, got {hz_start} -> {room_sil._current_silence_hazard()}"
+    )
+
+

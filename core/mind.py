@@ -460,15 +460,23 @@ class OmiChatMind(nn.Module):
 
         rewards = [float(s.reward) for s in steps]
         dts = [max(0.05, float(s.dt_sec)) for s in steps]
-        old_vals = [float(s.value) for s in steps]
         old_logps = torch.tensor([s.logp for s in steps], dtype=torch.float32)
         dones = [bool(s.done) for s in steps]
 
+        # Evaluate ALL state values under the single current critic V_cur before GAE so
+        # cross-update pending tails never inject phantom V_new(s_{t+1}) - V_old(s_t) TD errors.
         with torch.no_grad():
+            _, cur_vals_t = self._eval_buffer(steps)
+            old_vals = [float(v.item()) for v in cur_vals_t]
             if dones[-1]:
                 next_val = 0.0
             elif pending_tail:
-                next_val = float(pending_tail[0].value)
+                _, nv = self.forward_heads(
+                    pending_tail[0].h_ctx,
+                    pending_tail[0].scalars,
+                    is_silence_beat=pending_tail[0].is_silence_beat,
+                )
+                next_val = float(nv.item())
             else:
                 hc_n = self._fit_ctx(last_h_ctx if last_h_ctx is not None else steps[-1].h_ctx)
                 sc_n = (

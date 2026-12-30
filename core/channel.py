@@ -622,6 +622,46 @@ class OmiChatRoom:
         finally:
             self._live_activity = prev_act
 
+    def _maybe_run_pre_act_ppo(
+        self,
+        *,
+        est: SpaceTimeEstimate,
+        now_t: float,
+        is_incoming: bool,
+        next_h_ctx: np.ndarray,
+        next_scalars: np.ndarray,
+        will_record_step: bool,
+    ) -> float:
+        """Run on-policy SMDP PPO over completed credited steps BEFORE sampling a_k (0-lag, exact 0-KL)."""
+        if not will_record_step:
+            return 0.0
+        n_completed = len(self.mind.buffer)
+        if n_completed < 2:
+            return 0.0
+        has_pending_event = any(not s.is_silence_beat for s in self.mind.buffer)
+        last_partner_t = max(self.peer_last_t.values(), default=0.0)
+        elapsed_since_partner = max(0.0, float(now_t - last_partner_t))
+        past_reply_horizon = (
+            est.sq_survival < 0.10
+            and elapsed_since_partner >= max(60.0, 2.0 * min(86400.0, float(est.expected_wait_sec)))
+        )
+        will_ppo = (
+            (is_incoming and n_completed >= self.rl_cfg.online_update_every)
+            or ((not is_incoming) and (not has_pending_event) and n_completed >= self.rl_cfg.online_update_every)
+            or (has_pending_event and (past_reply_horizon or n_completed >= 256))
+        )
+        if not will_ppo:
+            return 0.0
+        ppo_epochs = 3
+        self.mind.update_ppo(
+            last_h_ctx=next_h_ctx,
+            last_scalars=next_scalars,
+            epochs=ppo_epochs,
+            flush_pending=True,
+        )
+        ppo_mflops = (6.0 * self._n_params_mind * n_completed * ppo_epochs) / 1e6
+        return max(0.0, self.physics.learn_cost_per_mflop * ppo_mflops)
+
     def _commit_step(
         self,
         *,
@@ -641,7 +681,7 @@ class OmiChatRoom:
         recorded_step: bool = True,
         dt_step: float = 0.0,
     ) -> dict[str, Any]:
-        """Unified step finalizer: exact energy conservation + Semi-Markov differential PPO + telemetry."""
+        """Unified step finalizer: exact energy conservation + terminal SMDP PPO flush + telemetry."""
         total_c, newly_paused = self._burn_fuel(breakdown, now_t, merge_last=False, dt_sec=dt_step)
         beta_now = float(self.physics.metabolic_beta)
 
@@ -652,31 +692,14 @@ class OmiChatRoom:
         else:
             self.mind.credit_last_step(-beta_now * total_c, done=newly_paused, add_dt_sec=dt_step)
 
-        n_completed = len(self.mind.buffer) if newly_paused else max(0, len(self.mind.buffer) - 1)
-        has_pending_event = any(not s.is_silence_beat for s in self.mind.buffer[:-1])
-        last_partner_t = max(self.peer_last_t.values(), default=0.0)
-        elapsed_since_partner = max(0.0, float(now_t - last_partner_t))
-        past_reply_horizon = (
-            est.sq_survival < 0.10
-            and elapsed_since_partner >= max(60.0, 2.0 * min(86400.0, float(est.expected_wait_sec)))
-        )
-        if recorded_step:
-            will_ppo = (
-                newly_paused
-                or (is_incoming and n_completed >= self.rl_cfg.online_update_every)
-                or ((not is_incoming) and (not has_pending_event) and n_completed >= self.rl_cfg.online_update_every)
-                or (has_pending_event and (past_reply_horizon or n_completed >= 256))
-            )
-        else:
-            will_ppo = bool(newly_paused)
-
-        if will_ppo and n_completed >= 2:
+        if newly_paused and len(self.mind.buffer) >= 2:
+            n_completed = len(self.mind.buffer)
             ppo_epochs = 3
             self.mind.update_ppo(
                 last_h_ctx=self.cached_h_ctx,
                 last_scalars=last_scalars,
                 epochs=ppo_epochs,
-                flush_pending=newly_paused,
+                flush_pending=True,
             )
             ppo_mflops = (6.0 * self._n_params_mind * n_completed * ppo_epochs) / 1e6
             ppo_raw = self.physics.learn_cost_per_mflop * ppo_mflops
@@ -973,7 +996,15 @@ class OmiChatRoom:
 
             self.cached_h_ctx = ts.h_ctx.copy()
 
-            # 3. Choose between symmetric outward modes: hold_silence vs express_outward
+            # 3. Update policy on completed credited transitions BEFORE sampling a_k, then choose outward mode
+            ppo_pre_cost = self._maybe_run_pre_act_ppo(
+                est=est,
+                now_t=now_t,
+                is_incoming=True,
+                next_h_ctx=self.cached_h_ctx,
+                next_scalars=scalars,
+                will_record_step=True,
+            )
             base_rate = self.spacetime.peer_cadence_rate(clean_sender)
             action = self.mind.act(
                 self.cached_h_ctx,
@@ -988,7 +1019,7 @@ class OmiChatRoom:
             dt_step_eff = dt_since_beat
             c_idle = self.physics.basal_cost_per_sec * dt_since_beat
             c_compute = float(ts.cost.c_scalar) + (self.physics.net_cost_per_msg if is_portal_omi else 0.0)
-            c_update = learn_cost_total
+            c_update = learn_cost_total + ppo_pre_cost
             reply_text: str | None = None
             omi_sub_name = "idle"
             omi_cost_obj = MetabolicCost(substrate="idle")
@@ -1220,10 +1251,15 @@ class OmiChatRoom:
                 est.i_time = float(np.clip(total_sil_i_time, -2.5, 2.5))
                 est.i_rel = est.i_time
 
+            net_basal = max(0.0, float(self.physics.basal_cost_per_sec) - max(0.0, float(self.physics.energy_regen_per_sec)))
+            est_speak_cost = float(self.router.ema_cost.get(self.router.active_name, self.router.get().nominal_cost))
+            can_afford_spontaneous = (force_mode is not None) or (self.energy >= est_speak_cost)
+            effective_allow_spont = bool(allow_spontaneous_express and can_afford_spontaneous)
+
             record_step = (
                 bool(record_rl)
                 if record_rl is not None
-                else (force_mode is None and allow_spontaneous_express)
+                else (force_mode is None and effective_allow_spont)
             )
             if self.mind.buffer:
                 if record_step:
@@ -1246,8 +1282,16 @@ class OmiChatRoom:
                 is_peer_msg=False,
                 is_portal_omi=False,
             )
+            ppo_pre_cost = self._maybe_run_pre_act_ppo(
+                est=est,
+                now_t=now_t,
+                is_incoming=False,
+                next_h_ctx=self.cached_h_ctx,
+                next_scalars=scalars,
+                will_record_step=record_step,
+            )
             effective_force_mode = force_mode
-            if (not allow_spontaneous_express) and effective_force_mode is None:
+            if (not effective_allow_spont) and effective_force_mode is None:
                 effective_force_mode = MODE_SILENCE
 
             act = self.mind.act(
@@ -1263,17 +1307,14 @@ class OmiChatRoom:
 
             dt_step_eff = dt_beat
             c_compute = 0.0
-            c_update = self.physics.learn_cost_per_mflop * sil_mflops
+            c_update = self.physics.learn_cost_per_mflop * sil_mflops + ppo_pre_cost
             omi_sub_name = "idle"
             omi_cost_obj = MetabolicCost(substrate="idle")
             omi_meta: dict[str, Any] = {}
             ret_mems: list[str] = []
             spont_text = ""
 
-            net_basal = max(0.0, float(self.physics.basal_cost_per_sec) - max(0.0, float(self.physics.energy_regen_per_sec)))
-            est_speak_cost = float(self.router.ema_cost.get(self.router.active_name, self.router.get().nominal_cost))
-            can_afford_spontaneous = (force_mode is not None) or (self.energy >= est_speak_cost)
-            if act.mode == MODE_EXPRESS and allow_spontaneous_express and can_afford_spontaneous:
+            if act.mode == MODE_EXPRESS and effective_allow_spont:
                 ctx_before_reply = list(self.context[-self.physics.max_context_turns :])
                 last_q = str(ctx_before_reply[-1].get("text", "")) if ctx_before_reply else ""
                 ret_mems = self._retrieve_memories(last_q, ctx_before_reply)
@@ -1522,7 +1563,9 @@ class OmiChatRoom:
                     dt_empty = float("inf")
 
                 if (not can_afford) and on_policy and net_drain < -1e-12:
-                    dt_afford = ((est_speak_cost - self.energy) / (-net_drain)) + 0.05
+                    n_act = max(1, sum(1 for c in self.peer_msg_count.values() if c > 0))
+                    c_sil_step = self.physics.learn_cost_per_mflop * (6.0 * self._n_params_st * n_act / 1e6)
+                    dt_afford = ((est_speak_cost + c_sil_step - self.energy) / (-net_drain)) + 0.5
                 else:
                     dt_afford = float("inf")
 
@@ -1545,7 +1588,7 @@ class OmiChatRoom:
                         force_mode=MODE_SILENCE,
                         allow_spontaneous_express=False,
                         allow_idle_consolidate=True,
-                        record_rl=on_policy,
+                        record_rl=(on_policy and can_afford),
                     )
                 remaining -= dt_step
 

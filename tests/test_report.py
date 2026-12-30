@@ -114,6 +114,7 @@ def test_diff_and_real_trackio_sync(tmp_path: Path, monkeypatch, capsys) -> None
             }
         ),
         "{corrupted line ignored",
+        json.dumps({"ts": 2.0, "event": "advance_clock", "node_id": "local", "step": 2, "t_rel": 910.0, "seconds": 900.0}),
     ]
     (traces_dir / "session.jsonl").write_text("\n".join(trace_lines) + "\n", encoding="utf-8")
     (runs_dir / "unrelated.json").write_text(json.dumps({"hello": "world"}), encoding="utf-8")
@@ -123,11 +124,12 @@ def test_diff_and_real_trackio_sync(tmp_path: Path, monkeypatch, capsys) -> None
     assert len(bundle["ablations"]) == 1
     assert len(bundle["sessions"]) == 1
 
-    # CLI `omi diff` prints delta & transcript tail cleanly
-    assert main(["diff", str(runs_dir), "--tail", "1"]) == 0
+    # CLI `omi diff` prints delta, preserves last non-missing delta_norm past audit tail, & transcript tail cleanly
+    assert main(["diff", str(runs_dir), "--tail", "2"]) == 0
     diff_out = capsys.readouterr().out
     assert "pause_vs_ghosting" in diff_out
     assert "+0.3000" in diff_out
+    assert "0.0120" in diff_out
     assert "BMP390 on north mast" in diff_out
     assert "No Omi artifacts found" in format_diff([str(tmp_path / "missing")])
 

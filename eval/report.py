@@ -264,7 +264,10 @@ def format_diff(paths: list[str], *, tail: int = 0) -> str:
             mean_j = sum(float(m.get("j_net", 0.0)) for m in ms) / max(1, len(ms))
             tot_c = sum(float(m.get("c_burn", 0.0)) for m in ms)
             last_e = float(ms[-1].get("energy", 0.0)) if ms else 0.0
-            last_dn = float(evs[-1].get("delta_norm", 0.0))
+            last_dn = next(
+                (float(e["delta_norm"]) for e in reversed(evs) if isinstance(e.get("delta_norm"), (int, float))),
+                0.0,
+            )
             s_rows.append(
                 [
                     s["label"],
