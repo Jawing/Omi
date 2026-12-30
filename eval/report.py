@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 
-def collect_run_provenance(device_pref: str = "auto") -> dict[str, str]:
+def collect_run_provenance(device_pref: str = "auto", *, substrate: str = "") -> dict[str, str]:
     """Capture run timestamp, git commit SHA (with -dirty suffix), device, GPU name, and dtype."""
     run_at_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     repo_root = Path(__file__).resolve().parents[1]
@@ -48,24 +48,26 @@ def collect_run_provenance(device_pref: str = "auto") -> dict[str, str]:
         git_sha = ""
 
     pref = str(device_pref or "auto").strip().lower()
+    sub_name = str(substrate or "").strip().lower()
     device = "cpu"
     dtype = "float32"
     gpu = "cpu"
-    try:
-        import torch
+    if sub_name != "micro":
+        try:
+            import torch
 
-        if pref == "cuda" or (pref == "auto" and torch.cuda.is_available()):
-            device = "cuda"
-            dtype = "bfloat16" if torch.cuda.is_bf16_supported() else "float16"
-            gpu = str(torch.cuda.get_device_name(0))
-        elif pref == "mps" or (
-            pref == "auto" and hasattr(torch.backends, "mps") and torch.backends.mps.is_available()
-        ):
-            device = "mps"
-            dtype = "float32"
-            gpu = "mps"
-    except Exception:
-        pass
+            if pref == "cuda" or (pref == "auto" and torch.cuda.is_available()):
+                device = "cuda"
+                dtype = "bfloat16" if torch.cuda.is_bf16_supported() else "float16"
+                gpu = str(torch.cuda.get_device_name(0))
+            elif pref == "mps" or (
+                pref == "auto" and hasattr(torch.backends, "mps") and torch.backends.mps.is_available()
+            ):
+                device = "mps"
+                dtype = "float32"
+                gpu = "mps"
+        except Exception:
+            pass
 
     return {
         "run_at_utc": run_at_utc,

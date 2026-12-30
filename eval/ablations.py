@@ -145,7 +145,7 @@ def run_ablations(
         "substrate": substrate,
         "model": model_name,
         "seed": seed,
-        **collect_run_provenance(device),
+        **collect_run_provenance(device, substrate=substrate),
         "adaptation_ablation": adaptation_ablation,
         "pareto_beta_sweep": pareto_sweep,
     }

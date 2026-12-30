@@ -927,7 +927,7 @@ def run_all_experiments(
         "substrate": substrate,
         "model": model_name,
         "seed": seed,
-        **collect_run_provenance(device),
+        **collect_run_provenance(device, substrate=substrate),
         "all_passed": all(r["passed"] for r in results),
         "passed_count": sum(1 for r in results if r["passed"]),
         "total": len(results),
