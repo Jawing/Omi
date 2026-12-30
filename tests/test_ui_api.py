@@ -39,6 +39,7 @@ def test_flask_api_model_display_readapt_save_fast_forward_and_ui() -> None:
             'value="ollama"',
             "apiModal",
             "btnApi",
+            "substrateSelect",
         ):
             assert forbidden not in html, f"Unexpected legacy UI string found: {forbidden}"
 
@@ -108,8 +109,6 @@ def test_flask_api_model_display_readapt_save_fast_forward_and_ui() -> None:
         assert len(s_grant["messages"]) >= 1
 
         assert abs(client.post("/api/physics", json={"metabolic_beta": 2.75}).get_json()["physics"]["metabolic_beta"] - 2.75) < 1e-5
-        assert client.post("/api/substrate", json={"substrate": "micro"}).get_json()["substrate_active"] == "micro"
-        assert client.post("/api/substrate", json={"substrate": "does_not_exist"}).status_code == 400
 
         # Reset wipes live state, then /api/backup/restore brings back memory + messages + saved regen setting
         sr = client.post("/api/reset", json={}).get_json()

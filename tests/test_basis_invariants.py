@@ -2,7 +2,7 @@
 
 Basis domains verified:
   1. InformationBank (D_i): multilingual retrieval (Latin, CJK, code), unbiased consolidation (no noise bias),
-     capacity eviction, exact serialization, and v1 legacy migration.
+     capacity eviction, and exact v3 serialization.
   2. Markov-blanket anti-wireheading & global pairwise symmetry: agents score only external arrivals (never
      self-generated tokens); two connected peers obey the identical symmetric law with model-agnostic compatibility.
   3. Semi-Markov continuous-time differential TD invariance: exact multi-step discount composition exp(-rho*(t1+t2))

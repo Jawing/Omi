@@ -216,17 +216,6 @@ class OmiChatMind(nn.Module):
         _, val = self.forward_heads(hc, sc, is_silence_beat=False)
         return float(val.item())
 
-    def reset_state(self) -> None:
-        self.last_mode_onehot = torch.zeros(NUM_MODES, dtype=torch.float32)
-        self.last_mode_probs = [0.5, 0.5]
-        self.last_incoming_speak_prob = 0.5
-        self.last_express_rate_hz = float(self.physics.world_cadence_rate)
-        self.last_ci_peer_to_omi = 0.0
-        self.avg_j_num = 0.0
-        self.avg_j_den = 0.0
-        self.avg_j_rate = 0.0
-        self.buffer.clear()
-
     def _hazard_from_logits(self, mode_logits: torch.Tensor, *, base_rate_hz: float | None = None) -> torch.Tensor:
         base = float(base_rate_hz) if base_rate_hz is not None else float(self.physics.world_cadence_rate)
         base = float(np.clip(base, 1.0 / (7.0 * 86400.0), 0.5))

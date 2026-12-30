@@ -109,17 +109,6 @@
       font-size: 13px;
       color: #2C3149;
     }
-    .ctrl-select {
-      background: #FFFFFF;
-      border: 1px solid #D4DAF0;
-      border-radius: 9px;
-      padding: 5px 9px;
-      cursor: pointer;
-      outline: none;
-      max-width: 195px;
-      transition: border-color 0.2s;
-    }
-    .ctrl-select:hover, .ctrl-select:focus { border-color: #7D8AE0; }
     .btn {
       background: #FFFFFF;
       border: 1px solid #D4DAF0;
@@ -593,10 +582,6 @@
 
     <div class="topbar-controls">
       <span id="activeModelBadge" class="model-pill" title="Active open-weight model">SmolLM2-135M-Instruct · cpu</span>
-      <select id="substrateSelect" class="ctrl-select" title="Switch open-weight model substrate">
-        <option value="hf_instruct">Local Instruct</option>
-        <option value="hf_base">Local Base</option>
-      </select>
       <button id="btnInspector" class="btn" type="button" title="Toggle Inspector (I)">≡</button>
       <button id="btnReset" class="btn" type="button" title="Reset agent state">Reset</button>
     </div>
@@ -1277,15 +1262,6 @@
       updatePresenceHeader(snap);
       renderStream(snap);
 
-      const sel = $("substrateSelect");
-      if (snap.substrate_active && !Array.from(sel.options).some((o) => o.value === snap.substrate_active)) {
-        const opt = document.createElement("option");
-        opt.value = snap.substrate_active;
-        opt.textContent = snap.substrate_active;
-        sel.appendChild(opt);
-      }
-      if (snap.substrate_active) sel.value = snap.substrate_active;
-
       $("badgeStep").textContent = `step ${snap.step || 0}`;
       // Keep all 5 Objective KPIs on the same scope so J = I_rel - β × c always adds up cleanly
       const showLastTurn = Boolean(lt.step && Number(lt.step) < Number(snap.step || 0) && (lt.c_burn !== undefined));
@@ -1404,7 +1380,7 @@
       if (state.busy) return;
       setBusy(true);
       try {
-        state.lastRenderedMsgIds = "";
+        state.lastRenderedSig = "";
         renderSnapshot(await api("/api/reset", { method: "POST" }));
       } finally {
         setBusy(false);
@@ -1442,7 +1418,7 @@
         const res = await fetch("/api/backup/restore", { method: "POST", body: form });
         const data = await res.json();
         if (res.ok && data && !data.error) {
-          state.lastRenderedMsgIds = "";
+          state.lastRenderedSig = "";
           renderSnapshot(data);
         }
       } finally {
@@ -1485,18 +1461,6 @@
       setBusy(true);
       try {
         renderSnapshot(await api("/api/pause", { method: "POST", body: JSON.stringify({ paused: !state.manualPaused }) }));
-      } finally {
-        setBusy(false);
-      }
-    };
-
-    $("substrateSelect").onchange = async (e) => {
-      if (state.busy) return;
-      setBusy(true);
-      try {
-        renderSnapshot(await api("/api/substrate", { method: "POST", body: JSON.stringify({ substrate: e.target.value }) }));
-      } catch (_) {
-        if (state.lastSnap?.substrate_active) e.target.value = state.lastSnap.substrate_active;
       } finally {
         setBusy(false);
       }
