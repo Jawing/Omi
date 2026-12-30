@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
+import sys
 import threading
 import time
 import urllib.error
@@ -11,6 +13,14 @@ import urllib.request
 from typing import Any
 
 from core.portal import OmiPortal
+
+
+def _use_color() -> bool:
+    return bool(sys.stdout.isatty()) and not bool(os.environ.get("NO_COLOR"))
+
+
+def _ansi(text: str, code: str, *, color: bool) -> str:
+    return f"\x1b[{code}m{text}\x1b[0m" if color else text
 
 
 def _parse_duration_sec(token: str) -> float | None:
@@ -83,16 +93,49 @@ def _format_status_line(snap: dict[str, Any]) -> str:
     )
 
 
-def _format_msg_block(msg: dict[str, Any], *, show_divider: bool = True) -> str:
+def _format_notice_line(notice: dict[str, Any] | str, *, ts_wall: Any = None, color: bool = False) -> str:
+    if isinstance(notice, dict):
+        text = str(notice.get("text", "")).strip()
+        wall = _fmt_clock(notice.get("ts_wall")) or _fmt_clock(ts_wall)
+        kind = str(notice.get("kind", "status"))
+    else:
+        text = str(notice).strip()
+        wall = _fmt_clock(ts_wall or time.time())
+        kind = "status"
+    prefix = f"[{wall}] " if wall else ""
+    line = f"  · {prefix}{text}"
+    if kind == "consolidate":
+        return _ansi(line, "2;36", color=color)
+    return _ansi(line, "2", color=color)
+
+
+def _format_msg_block(msg: dict[str, Any], *, show_divider: bool = True, color: bool = False) -> str:
     lines: list[str] = []
     if show_divider and float(msg.get("dt_prev", 0.0) or 0.0) >= 60.0:
         lbl = str(msg.get("dt_label") or _fmt_interval(float(msg.get("dt_prev", 0.0))))
-        lines.append(f"─── {lbl} quiet ───")
+        lines.append(_ansi(f"─── {lbl} quiet ───", "2", color=color))
     wall = _fmt_clock(msg.get("ts_wall"))
-    ts = f" [{wall}]" if wall else ""
-    sender = "Omi" if msg.get("kind") == "omi" else str(msg.get("sender") or "You")
+    ts = _ansi(f" [{wall}]", "2", color=color) if wall else ""
+    is_omi = msg.get("kind") == "omi"
+    sender_raw = "Omi" if is_omi else str(msg.get("sender") or "You")
+    sender = _ansi(sender_raw, "1;36" if is_omi else "1;33", color=color)
     lines.append(f"{sender}{ts} > {msg.get('text', '')}")
     return "\n".join(lines)
+
+
+def _merge_timeline(
+    messages: list[dict[str, Any]], notices: list[dict[str, Any]]
+) -> list[tuple[str, dict[str, Any]]]:
+    """Chronologically interleave chat messages and observational timeline notices."""
+    items: list[tuple[float, int, int, str, dict[str, Any]]] = []
+    for idx, m in enumerate(messages):
+        t_key = float(m.get("ts_wall") or m.get("t_rel") or 0.0)
+        items.append((t_key, 0, idx, "msg", m))
+    for idx, n in enumerate(notices):
+        t_key = float(n.get("ts_wall") or n.get("t_rel") or 0.0)
+        items.append((t_key, 1, idx, "notice", n))
+    items.sort(key=lambda x: (x[0], x[1], x[2]))
+    return [(kind, obj) for _, _, _, kind, obj in items]
 
 
 class _LocalBackend:
@@ -243,68 +286,79 @@ def run_cli_chat(
         )
         backend = _LocalBackend(portal, state_path)
 
+    color = _use_color()
+    prompt_str = _ansi("You", "1;33", color=color) + " > "
+
     init_snap = backend.snapshot()
     seen_lock = threading.Lock()
     seen_ids: set[int] = {int(m["id"]) for m in init_snap.get("messages", [])}
-    state_track: dict[str, Any] = {
-        "status": str(init_snap.get("status", "active")),
-        "consol": int((init_snap.get("adapter") or {}).get("consolidate_steps", 0)),
-    }
+    seen_notice_ids: set[int] = {int(n["id"]) for n in init_snap.get("notices", [])}
+    in_flight = threading.Event()
     stop_evt = threading.Event()
+
+    def _sync_seen(snap: dict[str, Any], *, include_omi_replies: bool = True, include_notices: bool = True) -> list[str]:
+        """Collect unseen messages & observational notices in chronological order under seen_lock."""
+        new_msgs: list[dict[str, Any]] = []
+        new_notices: list[dict[str, Any]] = []
+        with seen_lock:
+            for msg in snap.get("messages", []):
+                mid = int(msg["id"])
+                if mid not in seen_ids:
+                    seen_ids.add(mid)
+                    if include_omi_replies and msg.get("kind") == "omi":
+                        new_msgs.append(msg)
+            for nt in snap.get("notices", []):
+                nid = int(nt["id"])
+                if nid not in seen_notice_ids:
+                    seen_notice_ids.add(nid)
+                    if include_notices:
+                        new_notices.append(nt)
+        out: list[str] = []
+        for kind, obj in _merge_timeline(new_msgs, new_notices):
+            if kind == "msg":
+                out.append(_format_msg_block(obj, show_divider=True, color=color))
+            else:
+                out.append(_format_notice_line(obj, color=color))
+        return out
 
     def _watch_spontaneous() -> None:
         while not stop_evt.wait(1.0):
+            if in_flight.is_set():
+                continue
             try:
                 snap = backend.snapshot()
             except Exception:
                 continue
-            notices: list[str] = []
-            with seen_lock:
-                for msg in snap.get("messages", []):
-                    mid = int(msg["id"])
-                    if mid not in seen_ids:
-                        seen_ids.add(mid)
-                        if msg.get("kind") == "omi":
-                            notices.append(_format_msg_block(msg, show_divider=True))
-                cur_status = str(snap.get("status", "active"))
-                if cur_status != str(state_track["status"]):
-                    state_track["status"] = cur_status
-                    if cur_status == "inactive":
-                        notices.append("— inactive (E = 0 · 0 W standby; regenerating or /grant) —")
-                    elif cur_status == "paused":
-                        notices.append("— paused (0 W standby) —")
-                    else:
-                        notices.append("— active —")
-                cur_consol = int((snap.get("adapter") or {}).get("consolidate_steps", 0))
-                if cur_consol > int(state_track["consol"]):
-                    state_track["consol"] = cur_consol
-                    ad = snap.get("adapter") or {}
-                    notices.append(
-                        f"— consolidated quietly (consol={cur_consol}, ‖Δψ‖={float(ad.get('delta_norm', 0.0)):.3f}, "
-                        f"KL={float(ad.get('kl_last', 0.0)):.3f}) —"
-                    )
-            if notices:
-                print("\n" + "\n".join(notices) + "\nYou > ", end="", flush=True)
+            if in_flight.is_set():
+                continue
+            lines = _sync_seen(snap, include_omi_replies=True, include_notices=True)
+            if lines:
+                print("\n" + "\n".join(lines) + f"\n{prompt_str}", end="", flush=True)
 
     watcher = threading.Thread(target=_watch_spontaneous, daemon=True)
     watcher.start()
 
-    print(backend.header())
-    print(_HELP_LINE)
-    print(f"  {_format_status_line(init_snap)}\n")
-    existing = init_snap.get("messages", [])
-    if existing:
-        tail_msgs = existing[-6:]
-        if len(existing) > len(tail_msgs):
-            print(f"  … showing last {len(tail_msgs)} of {len(existing)} messages …")
-        for idx, msg in enumerate(tail_msgs):
-            print(_format_msg_block(msg, show_divider=(idx > 0)))
+    print(_ansi(backend.header(), "1", color=color))
+    print(_ansi(_HELP_LINE, "2", color=color))
+    print(_ansi(f"  {_format_status_line(init_snap)}", "2", color=color) + "\n")
+    timeline = _merge_timeline(list(init_snap.get("messages", [])), list(init_snap.get("notices", [])))
+    if timeline:
+        tail_items = timeline[-10:]
+        if len(timeline) > len(tail_items):
+            print(_ansi(f"  … showing last {len(tail_items)} of {len(timeline)} events …", "2", color=color))
+        seen_first_msg = False
+        for kind, obj in tail_items:
+            if kind == "msg":
+                print(_format_msg_block(obj, show_divider=seen_first_msg, color=color))
+                seen_first_msg = True
+            else:
+                print(_format_notice_line(obj, color=color))
         print()
 
     try:
         while True:
             try:
-                raw = input("You > ").strip()
+                raw = input(prompt_str).strip()
             except (EOFError, KeyboardInterrupt):
                 print("\nExiting.")
                 break
@@ -313,101 +367,119 @@ def run_cli_chat(
             if raw in ("/quit", "/exit"):
                 break
             if raw == "/help":
-                print(_HELP_LINE)
+                print(_ansi(_HELP_LINE, "2", color=color))
                 continue
             try:
                 if raw == "/status":
-                    print(f"— {_format_status_line(backend.snapshot())} —")
+                    print(_format_notice_line(_format_status_line(backend.snapshot()), color=color))
                     continue
                 if raw == "/reset":
-                    s = backend.reset()
-                    with seen_lock:
-                        seen_ids.clear()
-                        state_track["status"] = str(s.get("status", "active"))
-                        state_track["consol"] = int((s.get("adapter") or {}).get("consolidate_steps", 0))
-                    print(f"— reset to neutral birth ({_format_status_line(s)}) —")
+                    in_flight.set()
+                    try:
+                        s = backend.reset()
+                        with seen_lock:
+                            seen_ids.clear()
+                            seen_notice_ids.clear()
+                    finally:
+                        in_flight.clear()
+                    print(_format_notice_line(f"reset to neutral birth ({_format_status_line(s)})", color=color))
                     continue
                 if raw.startswith("/readapt"):
                     parts = raw.split()
                     steps = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 4
-                    s = backend.readapt(steps=steps)
+                    in_flight.set()
+                    try:
+                        s = backend.readapt(steps=steps)
+                    finally:
+                        in_flight.clear()
                     ad = s.get("adapter") or {}
-                    print(f"— re-adapted Delta_psi ({ad.get('memory_count', 0)} memories, ‖Δψ‖={float(ad.get('delta_norm', 0.0)):.3f}) —")
+                    print(_format_notice_line(f"re-adapted Delta_psi ({ad.get('memory_count', 0)} memories, ‖Δψ‖={float(ad.get('delta_norm', 0.0)):.3f})", color=color))
                     continue
                 if raw == "/save":
                     info = backend.save()
-                    print(f"— saved checkpoint ({info.get('size_kb', '?')} KB -> {info.get('path', '?')}) —")
+                    print(_format_notice_line(f"saved checkpoint ({info.get('size_kb', '?')} KB -> {info.get('path', '?')})", color=color))
                     continue
                 if raw == "/backup":
                     info = backend.backup()
-                    print(f"— created backup ({info.get('size_kb', '?')} KB -> {info.get('path', '?')}) —")
+                    print(_format_notice_line(f"created backup ({info.get('size_kb', '?')} KB -> {info.get('path', '?')})", color=color))
                     continue
                 if raw.startswith("/grant"):
                     parts = raw.split()
                     amt = float(parts[1]) if len(parts) > 1 else 1.0
-                    s = backend.grant_energy(amt)
-                    print(f"— granted +{amt:.2f} E (now {float(s['energy']):.2f}/{float(s['energy_max']):.1f} · {s['status']}) —")
+                    in_flight.set()
+                    try:
+                        s = backend.grant_energy(amt)
+                        _sync_seen(s, include_omi_replies=False, include_notices=False)
+                    finally:
+                        in_flight.clear()
+                    print(_format_notice_line(f"granted +{amt:.2f} E (now {float(s['energy']):.2f}/{float(s['energy_max']):.1f} · {s['status']})", color=color))
                     continue
                 if raw == "/full":
-                    cur = backend.snapshot()
-                    need = max(0.05, float(cur.get("energy_max", 6.0)) - float(cur.get("energy", 0.0)))
-                    s = backend.grant_energy(min(20.0, need))
-                    print(f"— energy full ({float(s['energy']):.2f}/{float(s['energy_max']):.1f} · {s['status']}) —")
+                    in_flight.set()
+                    try:
+                        cur = backend.snapshot()
+                        need = max(0.05, float(cur.get("energy_max", 6.0)) - float(cur.get("energy", 0.0)))
+                        s = backend.grant_energy(min(20.0, need))
+                        _sync_seen(s, include_omi_replies=False, include_notices=False)
+                    finally:
+                        in_flight.clear()
+                    print(_format_notice_line(f"energy full ({float(s['energy']):.2f}/{float(s['energy_max']):.1f} · {s['status']})", color=color))
                     continue
                 if raw.startswith("/ff"):
                     parts = raw.split()
                     sec = _parse_duration_sec(parts[1]) if len(parts) > 1 else 900.0
                     if sec is None:
-                        print("— usage: /ff <1m|15m|1h|1d|3d|seconds> —")
+                        print(_format_notice_line("usage: /ff <1m|15m|1h|1d|3d|seconds>", color=color))
                         continue
-                    s = backend.advance_clock(sec)
-                    new_blocks: list[str] = []
-                    with seen_lock:
-                        for msg in s.get("messages", []):
-                            mid = int(msg["id"])
-                            if mid not in seen_ids:
-                                seen_ids.add(mid)
-                                if msg.get("kind") == "omi":
-                                    new_blocks.append(_format_msg_block(msg, show_divider=True))
-                        state_track["status"] = str(s.get("status", "active"))
-                        state_track["consol"] = int((s.get("adapter") or {}).get("consolidate_steps", 0))
-                    print(f"— fast-forwarded +{_fmt_interval(sec)} ({_format_status_line(s)}) —")
-                    for blk in new_blocks:
-                        print(blk)
+                    in_flight.set()
+                    try:
+                        s = backend.advance_clock(sec)
+                        new_lines = _sync_seen(s, include_omi_replies=True, include_notices=True)
+                    finally:
+                        in_flight.clear()
+                    print(_format_notice_line(f"fast-forwarded +{_fmt_interval(sec)} ({_format_status_line(s)})", color=color))
+                    for line in new_lines:
+                        print(line)
                     continue
                 if raw.startswith("/beta"):
                     parts = raw.split()
                     if len(parts) < 2:
-                        print("— usage: /beta <value> (e.g. /beta 0.10 or /beta 1.50) —")
+                        print(_format_notice_line("usage: /beta <value> (e.g. /beta 0.10 or /beta 1.50)", color=color))
                         continue
                     beta_val = float(parts[1])
                     s = backend.set_beta(beta_val)
-                    print(f"— β set to {float((s.get('metrics') or {}).get('beta', beta_val)):.2f} —")
+                    print(_format_notice_line(f"β set to {float((s.get('metrics') or {}).get('beta', beta_val)):.2f}", color=color))
                     continue
                 if raw == "/pause":
-                    backend.set_paused(True)
-                    with seen_lock:
-                        state_track["status"] = "paused"
-                    print("— paused (0 W standby; baseline regen continues) —")
+                    in_flight.set()
+                    try:
+                        s = backend.set_paused(True)
+                        _sync_seen(s, include_omi_replies=False, include_notices=False)
+                    finally:
+                        in_flight.clear()
+                    print(_format_notice_line("paused · 0 W standby (baseline regen continues)", color=color))
                     continue
                 if raw == "/resume":
-                    s = backend.set_paused(False)
-                    with seen_lock:
-                        state_track["status"] = str(s.get("status", "active"))
+                    in_flight.set()
+                    try:
+                        s = backend.set_paused(False)
+                        _sync_seen(s, include_omi_replies=False, include_notices=False)
+                    finally:
+                        in_flight.clear()
                     if s["status"] == "inactive":
-                        print("— inactive (E = 0; regenerating or use /grant) —")
+                        print(_format_notice_line("inactive · E = 0 · regenerating or /grant", color=color))
                     else:
-                        print(f"— {s['status']} —")
+                        print(_format_notice_line(str(s["status"]), color=color))
                     continue
                 if raw.startswith("/add "):
                     pid = raw[5:].strip()
                     backend.add_friend(pid)
-                    print(f"— connected peer {pid} —")
+                    print(_format_notice_line(f"connected peer {pid}", color=color))
                     continue
                 if raw.startswith("/remove "):
                     pid = raw[8:].strip()
                     backend.remove_friend(pid)
-                    print(f"— removed peer {pid} —")
+                    print(_format_notice_line(f"removed peer {pid}", color=color))
                     continue
                 if raw in ("/peers", "/portal"):
                     p = backend.snapshot()["portal"]
@@ -416,34 +488,27 @@ def run_cli_chat(
                         print(f"  {n['node_id']} ({n['owner']} · {tag}) · E={n['energy']:.2f}/{n['energy_max']:.1f} · {n['status']}")
                     continue
                 if raw.startswith("/"):
-                    print(f"— unknown command '{raw}' (try /help) —")
+                    print(_format_notice_line(f"unknown command '{raw}' (try /help)", color=color))
                     continue
 
-                pre = backend.snapshot()
-                if pre["status"] != "active":
-                    hint = "/resume" if pre["status"] == "paused" else "/grant"
-                    print(f"— {pre['status']} (message not sent; use {hint}) —")
-                    continue
-
-                snap = backend.send_message(raw)
-                replies: list[str] = []
-                with seen_lock:
-                    for msg in snap.get("messages", []):
-                        mid = int(msg["id"])
-                        if mid not in seen_ids:
-                            seen_ids.add(mid)
-                            if msg.get("kind") == "omi":
-                                replies.append(_format_msg_block(msg, show_divider=False))
-                    state_track["status"] = str(snap.get("status", "active"))
-                    state_track["consol"] = int((snap.get("adapter") or {}).get("consolidate_steps", 0))
-                if replies:
-                    for blk in replies:
-                        print(blk)
+                in_flight.set()
+                try:
+                    pre = backend.snapshot()
+                    if pre["status"] != "active":
+                        hint = "/resume" if pre["status"] == "paused" else "/grant"
+                        print(_format_notice_line(f"{pre['status']} (message not sent; use {hint})", color=color))
+                        continue
+                    snap = backend.send_message(raw)
+                    lines = _sync_seen(snap, include_omi_replies=True, include_notices=True)
+                finally:
+                    in_flight.clear()
+                if lines:
+                    for line in lines:
+                        print(line)
                 else:
-                    print("— Omi held silence —")
-                time.sleep(0.05)
+                    print(_format_notice_line("Omi held silence", color=color))
             except Exception as exc:
-                print(f"— error: {exc} —")
+                print(_format_notice_line(f"error: {exc}", color=color))
     finally:
         stop_evt.set()
         backend.close()

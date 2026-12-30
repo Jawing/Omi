@@ -163,6 +163,7 @@ class OmiChatRoom:
         self.last_event_t = 0.0
         self.last_omi_speak_t = -60.0
         self.last_beat_t = 0.0
+        self._last_gen_dt = 0.0
         self._last_consolidate_t = -60.0
 
         self.peer_last_t: dict[str, float] = {self.owner_name: 0.0}
@@ -177,7 +178,9 @@ class OmiChatRoom:
         self.last_sq: float = 1.0
 
         self._next_id = 1
+        self._next_notice_id = 1
         self.messages: list[ChatMessage] = []
+        self.notices: list[dict[str, Any]] = []
         self.context: list[dict[str, Any]] = []
         self._pending_speech: dict[str, dict[str, Any]] = {}
         self.telemetry: list[dict[str, Any]] = []
@@ -357,9 +360,25 @@ class OmiChatRoom:
         elif (woke or self.is_active) and self.last_metrics.get("mode") in ("inactive", "paused"):
             self.last_metrics["mode"] = "hold_silence"
 
+    def _add_notice(self, kind: str, text: str, *, t_rel: float | None = None) -> dict[str, Any]:
+        """Record an observational UI/CLI timeline event (never enters LLM context or InformationBank)."""
+        rec = {
+            "id": int(self._next_notice_id),
+            "kind": str(kind),
+            "text": str(text),
+            "t_rel": round(float(self.now() if t_rel is None else t_rel), 2),
+            "ts_wall": round(time.time(), 3),
+        }
+        self._next_notice_id += 1
+        self.notices.append(rec)
+        if len(self.notices) > 80:
+            self.notices = self.notices[-80:]
+        return rec
+
     def _regen_while_standby(self, dt_sec: float, now_t: float) -> tuple[float, bool]:
         actual_regen, woke = self.reservoir.regen_while_standby(dt_sec)
         if woke:
+            self._add_notice("status", "active (regenerated from standby)", t_rel=now_t)
             self.logger.log(
                 "auto_wake_regen",
                 {
@@ -382,6 +401,7 @@ class OmiChatRoom:
     ) -> tuple[float, bool]:
         c_burned, newly_inactive = self.reservoir.burn(breakdown, merge_last=merge_last, dt_sec=dt_sec)
         if newly_inactive:
+            self._add_notice("status", "inactive · E = 0 · 0 W standby", t_rel=now_t)
             self.logger.log(
                 "auto_pause_empty",
                 {
@@ -399,7 +419,9 @@ class OmiChatRoom:
         with self._lock:
             actual_added, woke = self.reservoir.grant(amount)
             if woke:
-                self.last_beat_t = self.now()
+                now_w = self.now()
+                self.last_beat_t = now_w
+                self._add_notice("status", "active", t_rel=now_w)
             if float(amount) > 0.0:
                 self._sync_energy_metrics(woke=woke)
                 self.logger.log(
@@ -426,6 +448,10 @@ class OmiChatRoom:
             _, woke = self.reservoir.set_paused(paused, dt_paused=dt_paused)
             self._sync_energy_metrics(woke=woke)
             if changed:
+                lbl = "paused · 0 W standby" if self.manual_paused else (
+                    "inactive · E = 0 · 0 W standby" if self.inactive else "active"
+                )
+                self._add_notice("status", lbl, t_rel=now_t)
                 self.logger.log(
                     "set_paused",
                     {
@@ -609,10 +635,11 @@ class OmiChatRoom:
 
         n_completed = len(self.mind.buffer) if newly_paused else max(0, len(self.mind.buffer) - 1)
         has_pending_event = any(not s.is_silence_beat for s in self.mind.buffer[:-1])
-        elapsed_since_event = max(0.0, float(now_t - self.last_event_t))
+        last_partner_t = max(self.peer_last_t.values(), default=0.0)
+        elapsed_since_partner = max(0.0, float(now_t - last_partner_t))
         past_reply_horizon = (
             est.sq_survival < 0.10
-            and elapsed_since_event >= max(60.0, 2.0 * min(86400.0, float(est.expected_wait_sec)))
+            and elapsed_since_partner >= max(60.0, 2.0 * min(86400.0, float(est.expected_wait_sec)))
         )
         if recorded_step:
             will_ppo = (
@@ -827,8 +854,10 @@ class OmiChatRoom:
             # 2. Strictly causal credit to preceding action a_{k-1} + exact Semi-Markov Speech PG + KL-anchored Read update
             pg_update_cost = 0.0
             pg_res: dict[str, float] = {}
+            dt_prev_sojourn = self._last_gen_dt + dt_since_beat
+            self._last_gen_dt = 0.0
             if self.mind.buffer:
-                self.mind.credit_last_step(est.i_rel, dt_sec=dt_since_beat)
+                self.mind.credit_last_step(est.i_rel, dt_sec=dt_prev_sojourn)
 
             ps_info = self._pending_speech.pop(clean_sender, None)
             if ps_info is not None:
@@ -948,6 +977,7 @@ class OmiChatRoom:
                     dt_step_eff += dt_gen
                     c_idle += self.physics.basal_cost_per_sec * dt_gen
                     self.last_beat_t = now_after
+                    self._last_gen_dt = dt_gen
                 if omi_text.strip():
                     reply_text = omi_text
                     if is_portal_omi:
@@ -978,6 +1008,8 @@ class OmiChatRoom:
                         "dt_peer": dt_sec,
                         "dt_omi": dt_omi,
                     }
+            elif not is_portal_omi:
+                self._add_notice("held_silence", "Omi held silence", t_rel=now_t)
 
             breakdown = {
                 "idle": c_idle,
@@ -1153,7 +1185,9 @@ class OmiChatRoom:
             )
             if self.mind.buffer:
                 if record_step:
-                    self.mind.credit_last_step(est.i_rel, dt_sec=dt_beat)
+                    dt_prev_sojourn = self._last_gen_dt + dt_beat
+                    self._last_gen_dt = 0.0
+                    self.mind.credit_last_step(est.i_rel, dt_sec=dt_prev_sojourn)
                 else:
                     self.mind.credit_last_step(est.i_rel)
 
@@ -1216,6 +1250,7 @@ class OmiChatRoom:
                     dt_step_eff += dt_gen
                     c_basal += self.physics.basal_cost_per_sec * dt_gen
                     self.last_beat_t = now_after
+                    self._last_gen_dt = dt_gen
                 if omi_text.strip():
                     spont_text = omi_text
                     omi_msg = ChatMessage(
@@ -1276,6 +1311,12 @@ class OmiChatRoom:
             if spont_text or omi_sub_name == "consolidate":
                 sub_now = self.router.get()
                 ad_now = sub_now.adapter_stats(self.node_id)
+                if omi_sub_name == "consolidate":
+                    self._add_notice(
+                        "consolidate",
+                        f"consolidated quietly (consol={self.consolidate_steps}, ‖Δψ‖={float(ad_now.get('delta_norm', 0.0)):.3f}, KL={float(ad_now.get('kl_last', 0.0)):.3f})",
+                        t_rel=now_t,
+                    )
                 ppo_now = self.mind.last_ppo_stats
                 evt_name = "spontaneous" if spont_text else "consolidate"
                 self.logger.log(
@@ -1661,7 +1702,9 @@ class OmiChatRoom:
                 "last_mode": self.last_mode,
                 "last_sq": self.last_sq,
                 "next_id": self._next_id,
+                "next_notice_id": self._next_notice_id,
                 "messages": [m.to_dict() for m in self.messages],
+                "notices": list(self.notices),
                 "context": list(self.context),
                 "telemetry": list(self.telemetry),
                 "step_count": self.step_count,
@@ -1738,6 +1781,7 @@ class OmiChatRoom:
             self.last_event_t = float(st.get("last_event_t", 0.0))
             self.last_omi_speak_t = float(st.get("last_omi_speak_t", -60.0))
             self.last_beat_t = float(st.get("last_beat_t", 0.0))
+            self._last_gen_dt = 0.0
             self._last_consolidate_t = float(st.get("last_consolidate_t", -60.0))
             self.peer_last_t = {str(k): float(v) for k, v in (st.get("peer_last_t") or {self.owner_name: 0.0}).items()}
             self.peer_msg_count = {str(k): int(v) for k, v in (st.get("peer_msg_count") or {self.owner_name: 0.0}).items()}
@@ -1752,7 +1796,9 @@ class OmiChatRoom:
             self.last_mode = str(st.get("last_mode", "hold_silence"))
             self.last_sq = float(st.get("last_sq", 1.0))
             self._next_id = int(st.get("next_id", 1))
+            self._next_notice_id = int(st.get("next_notice_id", 1))
             self.messages = [ChatMessage.from_dict(m) for m in (st.get("messages") or [])]
+            self.notices = [dict(n) for n in (st.get("notices") or []) if isinstance(n, dict)][-80:]
             self.context = list(st.get("context") or [])
             if st.get("memory_bank"):
                 self.memory.load_state(st["memory_bank"])
@@ -1883,5 +1929,6 @@ class OmiChatRoom:
                 "last_cost": self.last_cost.to_dict(),
                 "survival_curve": curve,
                 "messages": [m.to_dict() for m in self.messages[-80:]],
+                "notices": list(self.notices[-80:]),
                 "telemetry": list(self.telemetry[-80:]),
             }

@@ -248,13 +248,34 @@
     .dot-omi { width: 7px; height: 7px; border-radius: 50%; background: #7D8AE0; display: inline-block; }
 
     .bubble {
-      padding: 11px 16px;
+      padding: 10px 15px 7px;
       border-radius: 16px;
       font-size: 14.5px;
       line-height: 1.55;
       white-space: pre-wrap;
       word-break: break-word;
     }
+    .bubble-time {
+      display: block;
+      text-align: right;
+      margin-top: 3px;
+      font-size: 10px;
+      line-height: 1.15;
+      color: #8D95B5;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+      user-select: none;
+    }
+    .peer-you .bubble-time { color: #A8946E; }
+    .notice-row {
+      align-self: center;
+      font-size: 11px;
+      color: #848CAF;
+      font-variant-numeric: tabular-nums;
+      padding: 1px 8px;
+      text-align: center;
+    }
+    .notice-row.consolidate { color: #4A8577; }
     .peer-you .bubble {
       background: #FBF5E8;
       border: 1px solid #E7D4AD;
@@ -816,6 +837,7 @@
 
     function renderStream(snap) {
       const msgs = snap.messages || [];
+      const notices = snap.notices || [];
       if (msgs.length === 0) {
         state.lastSeenId = 0;
         document.title = "Omi Chat";
@@ -832,14 +854,32 @@
       }
       const firstUnreadId = unreadOmi.length > 0 ? Number(unreadOmi[0].id || 0) : -1;
 
-      const sig = `${msgs.map((m) => m.id).join(",")}|seen:${state.lastSeenId}`;
+      const sig = `${msgs.map((m) => m.id).join(",")}|n:${notices.map((n) => n.id).join(",")}|seen:${state.lastSeenId}`;
       if (sig === state.lastRenderedSig) return;
       state.lastRenderedSig = sig;
 
+      const timeline = [];
+      msgs.forEach((m, i) => timeline.push({ type: "msg", t: Number(m.ts_wall || m.t_rel || 0), ord: 0, idx: i, obj: m }));
+      notices.forEach((n, i) => timeline.push({ type: "notice", t: Number(n.ts_wall || n.t_rel || 0), ord: 1, idx: i, obj: n }));
+      timeline.sort((a, b) => (a.t - b.t) || (a.ord - b.ord) || (a.idx - b.idx));
+
       const stream = $("stream");
       stream.innerHTML = "";
-      msgs.forEach((m, idx) => {
-        const hasGap = idx > 0 && Number(m.dt_prev || 0) >= 60;
+      let prevMsg = null;
+      let prevWasNotice = false;
+      timeline.forEach((item) => {
+        if (item.type === "notice") {
+          const n = item.obj;
+          const nrow = document.createElement("div");
+          nrow.className = `notice-row${n.kind === "consolidate" ? " consolidate" : ""}`;
+          const wall = fmtClock(n.ts_wall);
+          nrow.textContent = wall ? `${wall} · ${n.text}` : String(n.text || "");
+          stream.appendChild(nrow);
+          prevWasNotice = true;
+          return;
+        }
+        const m = item.obj;
+        const hasGap = Boolean(prevMsg && Number(m.dt_prev || 0) >= 60);
         if (hasGap) {
           const div = document.createElement("div");
           div.className = "time-divider";
@@ -854,13 +894,13 @@
           stream.appendChild(udiv);
         }
 
-        const prev = idx > 0 ? msgs[idx - 1] : null;
         const grouped = Boolean(
-          prev &&
+          prevMsg &&
+          !prevWasNotice &&
           !hasGap &&
           !isFirstUnread &&
-          prev.kind === m.kind &&
-          (prev.sender || "") === (m.sender || "")
+          prevMsg.kind === m.kind &&
+          (prevMsg.sender || "") === (m.sender || "")
         );
 
         const row = document.createElement("div");
@@ -880,22 +920,24 @@
           name.textContent = m.kind === "omi" ? "Omi" : (m.sender || "You");
           meta.appendChild(dot);
           meta.appendChild(name);
-
-          const ts = document.createElement("span");
-          ts.style.cssText = "color:#9AA2C2;font-size:10.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;";
-          ts.textContent = wall || `+${rel}`;
-          ts.title = hoverTip;
-          meta.appendChild(ts);
           row.appendChild(meta);
         }
 
         const bub = document.createElement("div");
         bub.className = "bubble";
-        bub.textContent = m.text;
-        if (grouped) bub.title = hoverTip;
+        bub.title = hoverTip;
+        const body = document.createElement("span");
+        body.textContent = m.text;
+        bub.appendChild(body);
+        const ts = document.createElement("span");
+        ts.className = "bubble-time";
+        ts.textContent = wall || `+${rel}`;
+        bub.appendChild(ts);
 
         row.appendChild(bub);
         stream.appendChild(row);
+        prevMsg = m;
+        prevWasNotice = false;
       });
       stream.scrollTop = stream.scrollHeight;
     }

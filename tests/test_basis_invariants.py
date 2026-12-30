@@ -1018,7 +1018,7 @@ def test_smooth_hazard_bellman_floor_clean_turn1_and_full_trace(tmp_path) -> Non
         assert "t_rel" in by_type[audit_ev]
     assert by_type["grant_energy"]["energy"] > 0.0
 
-    # 5. Exact wall-clock & energy conservation across slow GPU generate() (dt_gen folded into dt_step_eff)
+    # 5. Exact wall-clock, energy, and SMDP sojourn conservation across slow GPU generate()
     orig_express = room._express_outward
     room.time_offset_sec += 4.0  # 4s since last beat before tick starts
 
@@ -1030,11 +1030,52 @@ def test_smooth_hazard_bellman_floor_clean_turn1_and_full_trace(tmp_path) -> Non
     room._express_outward = _slow_express  # type: ignore[method-assign]
     try:
         idle_before = float(room.cost_breakdown_cum["idle"])
-        room.tick_continuous(force_mode=MODE_EXPRESS, allow_spontaneous_express=True, allow_idle_consolidate=False)
+        room.tick_continuous(force_mode=MODE_EXPRESS, allow_spontaneous_express=True, allow_idle_consolidate=False, record_rl=True)
         idle_delta = float(room.cost_breakdown_cum["idle"]) - idle_before
         assert idle_delta >= room.physics.basal_cost_per_sec * 11.49, f"Expected >=11.5s basal idle conserved, got {idle_delta}"
+        # Next silence beat 3.5s later must preserve _last_gen_dt (7.5s) + dt_beat (3.5s) = 11.0s on the credited step!
+        room.time_offset_sec += 3.5
+        room.tick_continuous(force_mode=MODE_SILENCE, allow_spontaneous_express=True, allow_idle_consolidate=False, record_rl=True)
+        assert len(room.mind.buffer) >= 2
+        assert room.mind.buffer[-2].dt_sec >= 10.95, f"Expected >=11.0s sojourn dt_sec preserved, got {room.mind.buffer[-2].dt_sec}"
     finally:
         room._express_outward = orig_express  # type: ignore[method-assign]
+
+    # 6. Post-turn spontaneous burst must NOT starve PPO via self.last_event_t resets (Session 3 L4 regression)
+    burst_room = OmiChatRoom(
+        physics=ChatPhysicsConfig(log_dir=None, energy_init=6.0, allow_auto_pause=False, metabolic_beta=0.35),
+        substrate_cfg=SubstrateConfig(active_substrate="micro"),
+        rl_cfg=RLConfig(seed=42, online_update_every=4, lr_policy=1e-2),
+    )
+    burst_room.send_message("You", "Hi there!", force_mode=MODE_EXPRESS)
+    burst_room.send_message("You", "I'm okay.", dt_override=20.0, force_mode=MODE_EXPRESS)
+    ppo_before = int(burst_room.mind.update_count)
+    # Simulate 80s of silence with Omi repeatedly initiating every 15s (previously reset last_event_t and blocked PPO!)
+    for idx in range(16):
+        mode = MODE_EXPRESS if (idx % 3 == 2) else MODE_SILENCE
+        burst_room.tick_continuous(
+            dt_beat_override=5.0,
+            force_mode=mode,
+            allow_spontaneous_express=True,
+            allow_idle_consolidate=False,
+            record_rl=True,
+        )
+    assert burst_room.mind.update_count > ppo_before, "Expected past_reply_horizon to trigger PPO despite spontaneous self-pings"
+
+    # 7. Observational notices (held_silence, consolidate, paused, active) persist across snapshot & checkpoint reload
+    snap_nt = room.snapshot()
+    kinds = {n["kind"] for n in snap_nt["notices"]}
+    assert {"consolidate", "status"} <= kinds
+    room.send_message("You", "Quiet turn for held_silence notice.", dt_override=12.0, force_mode=MODE_SILENCE)
+    assert any(n["kind"] == "held_silence" for n in room.snapshot()["notices"])
+    exported = room.export_state()
+    room_reloaded = OmiChatRoom(
+        physics=ChatPhysicsConfig(log_dir=None),
+        substrate_cfg=SubstrateConfig(active_substrate="micro"),
+        rl_cfg=RLConfig(seed=42),
+    )
+    room_reloaded.load_state(exported)
+    assert len(room_reloaded.snapshot()["notices"]) == len(room.snapshot()["notices"])
 
 
 def test_cli_remote_attach_and_formatting() -> None:
@@ -1044,13 +1085,28 @@ def test_cli_remote_attach_and_formatting() -> None:
 
     from werkzeug.serving import make_server
 
-    from ui.cli import _format_msg_block, _format_status_line, _parse_duration_sec, _RemoteBackend
+    from ui.cli import (
+        _format_msg_block,
+        _format_notice_line,
+        _format_status_line,
+        _merge_timeline,
+        _parse_duration_sec,
+        _RemoteBackend,
+    )
     from ui.server import create_app
 
     assert _parse_duration_sec("15m") == 900.0
     assert _parse_duration_sec("1d") == 86400.0
     assert _parse_duration_sec("30s") == 30.0
     assert _parse_duration_sec("bogus") is None
+
+    nt_line = _format_notice_line({"kind": "consolidate", "text": "consolidated quietly (consol=1)", "ts_wall": 1767049925.0})
+    assert "consolidated quietly (consol=1)" in nt_line and "[" in nt_line and "]" in nt_line
+    merged = _merge_timeline(
+        [{"id": 1, "ts_wall": 100.0, "text": "hi"}, {"id": 2, "ts_wall": 120.0, "text": "yo"}],
+        [{"id": 1, "ts_wall": 110.0, "kind": "consolidate", "text": "consolidated"}],
+    )
+    assert [k for k, _ in merged] == ["msg", "notice", "msg"]
 
     app = create_app(default_substrate="micro", log_dir=None, state_path=None, enable_heartbeat=False)
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
