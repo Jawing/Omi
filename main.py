@@ -10,21 +10,35 @@ import sys
 from config import DEFAULT_STATE_PATH
 from eval.ablations import run_ablations
 from eval.experiments import run_all_experiments
-from eval.report import format_diff, sync_trackio
+from eval.report import format_diff, sync_trackio, unique_report_filename
 from ui.cli import run_cli_chat
 from ui.server import run_server
 
 
-def _write_json_out(path: str | None, payload: dict) -> None:
+def _write_json_out(path: str | None, payload: dict, *, prefix: str = "report") -> str | None:
     if not path:
-        return
+        return None
+    is_dir_target = os.path.isdir(path) or path.endswith("/") or path.endswith(os.sep)
     abs_path = os.path.abspath(path)
-    parent = os.path.dirname(abs_path)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
-    with open(abs_path, "w", encoding="utf-8") as f:
+    if is_dir_target:
+        os.makedirs(abs_path, exist_ok=True)
+        fname = unique_report_filename(
+            prefix,
+            str(payload.get("substrate", "")),
+            str(payload.get("model", "")),
+            git_sha=str(payload.get("git_sha", "")),
+            run_at_utc=str(payload.get("run_at_utc", "")),
+        )
+        out_path = os.path.join(abs_path, fname)
+    else:
+        parent = os.path.dirname(abs_path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        out_path = abs_path
+    with open(out_path, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
-    print(f"Saved results -> {abs_path}", file=sys.stderr)
+    print(f"Saved results -> {out_path}", file=sys.stderr)
+    return out_path
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -62,14 +76,22 @@ def main(argv: list[str] | None = None) -> int:
     p_eval.add_argument("--model", default=None)
     p_eval.add_argument("--device", default="auto")
     p_eval.add_argument("--seed", type=int, default=42)
-    p_eval.add_argument("--out", default=None, help="Optional JSON path to save evaluation report")
+    p_eval.add_argument(
+        "--out",
+        default=None,
+        help="Optional JSON file path or directory (auto-named with timestamp + git SHA) to save report",
+    )
 
     p_abl = sub.add_parser("ablate", help="Run adaptation ablations and Pareto beta sweep")
     p_abl.add_argument("--substrate", default="hf_instruct")
     p_abl.add_argument("--model", default=None)
     p_abl.add_argument("--device", default="auto")
     p_abl.add_argument("--seed", type=int, default=42)
-    p_abl.add_argument("--out", default=None, help="Optional JSON path to save ablation report")
+    p_abl.add_argument(
+        "--out",
+        default=None,
+        help="Optional JSON file path or directory (auto-named with timestamp + git SHA) to save report",
+    )
 
     p_diff = sub.add_parser("diff", help="Print Markdown/terminal diff over eval/ablate JSONs and TraceLogger JSONLs")
     p_diff.add_argument("paths", nargs="*", default=["runs"], help="Files or directories to scan (default: runs)")
@@ -115,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
             hf_model=getattr(args, "model", None),
             device=getattr(args, "device", "auto"),
         )
-        _write_json_out(getattr(args, "out", None), res)
+        _write_json_out(getattr(args, "out", None), res, prefix="eval")
         print(json.dumps(res, indent=2))
         return 0 if res["all_passed"] else 1
 
@@ -126,7 +148,7 @@ def main(argv: list[str] | None = None) -> int:
             hf_model=getattr(args, "model", None),
             device=getattr(args, "device", "auto"),
         )
-        _write_json_out(getattr(args, "out", None), res)
+        _write_json_out(getattr(args, "out", None), res, prefix="ablate")
         print(json.dumps(res, indent=2))
         return 0
 

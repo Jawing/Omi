@@ -28,6 +28,7 @@
    ```
 3. **Antigravity IDE Colab Extension / `agy`:** Attach [`docs/colab.ipynb`](colab.ipynb) directly to a remote Colab GPU kernel (or run `agy` inside a Colab Terminal).
 4. **Inspecting Runs Locally (Local `runs/` or Downloaded `MyDrive/Omi/omi_runs/`):**
+   Passing a directory to `--out` (used by Cell 3: `omi eval/ablate --out "$RESULTS_DIR"`) auto-names timestamped, commit-tagged JSONs (`<prefix>_<substrate>_<model>_<YYYYMMDD_HHMMSS>_<git_sha>.json`) with `run_at_utc`, `git_sha`, `device`, `gpu`, and `dtype` provenance so historical baselines are never overwritten and `omi diff` compares them side-by-side (`Commit` column).
    ```bash
    # Works identically on local `runs/` or a folder downloaded from Google Drive (`MyDrive/Omi/omi_runs/`)
    uv run omi diff ./omi_runs --tail 20                        # Markdown tables + last 20 transcript events

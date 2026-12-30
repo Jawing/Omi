@@ -20,6 +20,7 @@ import torch
 from config import ChatPhysicsConfig, RLConfig, SubstrateConfig
 from core.channel import OmiChatRoom
 from core.mind import MODE_SILENCE
+from eval.report import collect_run_provenance
 from substrates.hf_open import HFOpenSubstrate
 from substrates.router import SubstrateRouter
 
@@ -144,6 +145,7 @@ def run_ablations(
         "substrate": substrate,
         "model": model_name,
         "seed": seed,
+        **collect_run_provenance(device),
         "adaptation_ablation": adaptation_ablation,
         "pareto_beta_sweep": pareto_sweep,
     }

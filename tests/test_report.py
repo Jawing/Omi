@@ -147,3 +147,33 @@ def test_diff_and_real_trackio_sync(tmp_path: Path, monkeypatch, capsys) -> None
     assert main(["track", str(runs_dir), "--project", "omi_test_cli"]) == 0
     assert "2 eval, 1 ablation, 1 session trace" in capsys.readouterr().out
     assert any(trackio_dir.glob("*.db"))
+
+
+def test_eval_ablate_provenance_and_non_clobbering_out_dir(tmp_path: Path, capsys) -> None:
+    from eval.experiments import run_all_experiments
+
+    ev_res = run_all_experiments(substrate="micro", seed=42)
+    ab_res = run_ablations(substrate="micro", seed=42)
+    for res in (ev_res, ab_res):
+        for key in ("run_at_utc", "git_sha", "device", "gpu", "dtype"):
+            assert key in res and isinstance(res[key], str)
+        assert res["run_at_utc"].endswith("Z")
+
+    out_dir = tmp_path / "out_dir"
+    out_dir.mkdir()
+    assert main(["eval", "--substrate", "micro", "--out", str(out_dir)]) == 0
+    assert main(["ablate", "--substrate", "micro", "--out", str(out_dir)]) == 0
+    capsys.readouterr()
+
+    written = sorted(p.name for p in out_dir.glob("*.json"))
+    assert len(written) == 2
+    assert written[0].startswith("ablate_micro_micro-token-ci_")
+    assert written[1].startswith("eval_micro_micro-token-ci_")
+    for name in written:
+        assert ":" not in name and " " not in name
+
+    diff_md = format_diff([str(out_dir)])
+    assert "| Run | Model | Commit | Seed | Status |" in diff_md
+    if ev_res["git_sha"]:
+        assert ev_res["git_sha"] in diff_md
+

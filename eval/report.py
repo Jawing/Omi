@@ -10,8 +10,96 @@ from __future__ import annotations
 
 import json
 import math
+import re
+import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+
+def collect_run_provenance(device_pref: str = "auto") -> dict[str, str]:
+    """Capture run timestamp, git commit SHA (with -dirty suffix), device, GPU name, and dtype."""
+    run_at_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    repo_root = Path(__file__).resolve().parents[1]
+    git_sha = ""
+    try:
+        rev = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+        if rev.returncode == 0:
+            git_sha = rev.stdout.strip()
+            if git_sha:
+                st = subprocess.run(
+                    ["git", "status", "--porcelain"],
+                    cwd=repo_root,
+                    capture_output=True,
+                    text=True,
+                    timeout=2,
+                    check=False,
+                )
+                if st.returncode == 0 and st.stdout.strip():
+                    git_sha = f"{git_sha}-dirty"
+    except Exception:
+        git_sha = ""
+
+    pref = str(device_pref or "auto").strip().lower()
+    device = "cpu"
+    dtype = "float32"
+    gpu = "cpu"
+    try:
+        import torch
+
+        if pref == "cuda" or (pref == "auto" and torch.cuda.is_available()):
+            device = "cuda"
+            dtype = "bfloat16" if torch.cuda.is_bf16_supported() else "float16"
+            gpu = str(torch.cuda.get_device_name(0))
+        elif pref == "mps" or (
+            pref == "auto" and hasattr(torch.backends, "mps") and torch.backends.mps.is_available()
+        ):
+            device = "mps"
+            dtype = "float32"
+            gpu = "mps"
+    except Exception:
+        pass
+
+    return {
+        "run_at_utc": run_at_utc,
+        "git_sha": git_sha,
+        "device": device,
+        "gpu": gpu,
+        "dtype": dtype,
+    }
+
+
+def unique_report_filename(
+    prefix: str,
+    substrate: str,
+    model: str,
+    *,
+    git_sha: str = "",
+    run_at_utc: str = "",
+) -> str:
+    """Build a Drive/Windows-safe timestamped + commit-tagged report filename."""
+    clean_prefix = re.sub(r"[^a-zA-Z0-9._-]+", "_", prefix.strip() or "report").strip("_") or "report"
+    slug = re.sub(r"[^a-zA-Z0-9._-]+", "_", f"{substrate}_{model}").strip("_") or "run"
+    if run_at_utc:
+        try:
+            dt = datetime.strptime(run_at_utc, "%Y-%m-%dT%H:%M:%SZ")
+            ts_tag = dt.strftime("%Y%m%d_%H%M%S")
+        except ValueError:
+            ts_tag = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    else:
+        ts_tag = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    sha_tag = re.sub(r"[^a-zA-Z0-9._-]+", "_", git_sha.strip()).strip("_") if git_sha else ""
+    stem = f"{clean_prefix}_{slug}_{ts_tag}"
+    if sha_tag:
+        stem = f"{stem}_{sha_tag}"
+    return f"{stem}.json"
 
 
 def _label(path: Path, base: Path | None = None) -> str:
@@ -111,6 +199,8 @@ def load_artifacts(paths: list[str]) -> dict[str, list[dict[str, Any]]]:
                     "substrate": str(data.get("substrate", "")),
                     "model": str(data.get("model", data.get("substrate", ""))),
                     "seed": data.get("seed"),
+                    "git_sha": str(data.get("git_sha", "")),
+                    "run_at_utc": str(data.get("run_at_utc", "")),
                     "all_passed": bool(data["all_passed"]),
                     "passed_count": int(data.get("passed_count", sum(1 for r in data["results"] if isinstance(r, dict) and r.get("passed")))),
                     "total": int(data.get("total", len(data["results"]))),
@@ -125,6 +215,8 @@ def load_artifacts(paths: list[str]) -> dict[str, list[dict[str, Any]]]:
                     "substrate": str(data.get("substrate", "")),
                     "model": str(data.get("model", data.get("substrate", ""))),
                     "seed": data.get("seed"),
+                    "git_sha": str(data.get("git_sha", "")),
+                    "run_at_utc": str(data.get("run_at_utc", "")),
                     "adaptation_ablation": data.get("adaptation_ablation", []),
                     "pareto_beta_sweep": data.get("pareto_beta_sweep", []),
                 }
@@ -170,12 +262,13 @@ def format_diff(paths: list[str], *, tail: int = 0) -> str:
             [
                 e["label"],
                 e["model"] or e["substrate"],
+                e.get("git_sha") or "—",
                 str(e["seed"] if e["seed"] is not None else "—"),
                 f"{e['passed_count']}/{e['total']} {'PASS' if e['all_passed'] else 'FAIL'}",
             ]
             for e in evals
         ]
-        parts.append(_md_table(["Run", "Model", "Seed", "Status"], sum_rows))
+        parts.append(_md_table(["Run", "Model", "Commit", "Seed", "Status"], sum_rows))
 
         exp_order: list[str] = []
         by_run: list[dict[str, dict[str, Any]]] = []

@@ -30,6 +30,7 @@ from config import ChatPhysicsConfig, RLConfig, SubstrateConfig
 from core.channel import OmiChatRoom
 from core.mind import MODE_EXPRESS, MODE_SILENCE
 from core.portal import OmiPortal
+from eval.report import collect_run_provenance
 from substrates.micro import MicroStatisticalSubstrate
 from substrates.router import SubstrateRouter
 
@@ -926,6 +927,7 @@ def run_all_experiments(
         "substrate": substrate,
         "model": model_name,
         "seed": seed,
+        **collect_run_provenance(device),
         "all_passed": all(r["passed"] for r in results),
         "passed_count": sum(1 for r in results if r["passed"]),
         "total": len(results),
