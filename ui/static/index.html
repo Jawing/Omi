@@ -602,7 +602,7 @@
       <div id="presenceOrb" class="presence-orb" aria-hidden="true" title="Continuous-time presence"></div>
       <div>
         <div class="brand-title">Omi Chat</div>
-        <div id="presenceSub" class="brand-sub" role="status" aria-live="polite">active · 0s quiet</div>
+        <div id="presenceSub" class="brand-sub" role="status" aria-live="polite">0s quiet</div>
       </div>
     </div>
 
@@ -618,9 +618,9 @@
       <div id="stream" class="stream"></div>
 
       <div class="composer-wrap">
-        <div id="chatActionBar" class="chat-action-bar" role="status" aria-live="polite" title="Omi's live physical action">
+        <div id="chatActionBar" class="chat-action-bar" role="status" aria-live="polite" style="display:none;">
           <span id="chatActionDot" class="action-dot" aria-hidden="true"></span>
-          <span id="chatActionText">Omi is holding silence · 0s</span>
+          <span id="chatActionText"></span>
         </div>
         <div class="composer-card">
           <input id="msgInput" class="composer-input" type="text" placeholder="Message Omi…" autocomplete="off" />
@@ -781,7 +781,6 @@
   <script>
     const state = {
       busy: false,
-      busyAction: "",
       liveActivity: "",
       inFlightPoll: false,
       lastSnap: null,
@@ -860,13 +859,10 @@
       return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
 
-    function setBusy(b, action = "") {
+    function setBusy(b) {
       state.busy = b;
-      state.busyAction = b ? String(action || "") : "";
       if (b) {
-        if (action === "reading" || action === "consolidating" || action === "clock") {
-          startActivityProbe();
-        }
+        startActivityProbe();
       } else {
         state.liveActivity = "";
         stopActivityProbe();
@@ -1288,30 +1284,19 @@
       const manualPaused = Boolean(snap.manual_paused);
       const isInactive = Boolean(snap.inactive);
       const sq = Number(snap.live_sq ?? m.sq_survival ?? 1);
-      const liveAct = String(state.liveActivity || "");
-      const busyAct = String(state.busyAction || "");
-      const act = liveAct || (busyAct === "reading" || busyAct === "consolidating" ? busyAct : "") || String(snap.live_activity || "");
+      const act = String(state.liveActivity || snap.live_activity || "");
 
-      if (act === "paused" || (manualPaused && act !== "reading" && act !== "writing" && act !== "consolidating")) {
-        const st = { bg: "transparent", border: "2px solid #7981A4", shadow: "none", anim: "none" };
-        applyIndicatorStyle(orb, st);
-        applyIndicatorStyle(dot, st);
-        orb.title = "Paused (0 W) — click Resume in ≡";
-        $("presenceSub").textContent = `paused · 0 W · ${fmtDuration(state.baseSilenceSec)}`;
-        if (barTxt) barTxt.textContent = "Omi is paused · 0 W standby";
-        if (bar) bar.title = "Manual 0 W standby pause — open ≡ to resume";
-        return;
-      }
-      if (act === "inactive" || ((isInactive || !active) && act !== "reading" && act !== "writing" && act !== "consolidating")) {
-        const st = { bg: "transparent", border: "2px dashed #C58F2E", shadow: "none", anim: "none" };
-        applyIndicatorStyle(orb, st);
-        applyIndicatorStyle(dot, st);
-        orb.title = "Inactive (E = 0, 0 W) — supply +E in ≡ to activate";
-        $("presenceSub").textContent = "inactive · E = 0 · state intact";
-        if (barTxt) barTxt.textContent = "Omi is inactive · E = 0 · 0 W standby";
-        if (bar) bar.title = "Energy reservoir depleted (0 W standby) — click +1 E or wait for regen";
-        return;
-      }
+      const hideChatBar = () => {
+        if (bar) bar.style.display = "none";
+      };
+      const showChatBar = (label, tip, dotStyle) => {
+        if (bar) {
+          bar.style.display = "flex";
+          bar.title = tip;
+        }
+        if (barTxt) barTxt.textContent = label;
+        applyIndicatorStyle(dot, dotStyle);
+      };
 
       if (act === "writing") {
         const st = {
@@ -1321,11 +1306,9 @@
           anim: "actionPulse 1.15s ease-in-out infinite",
         };
         applyIndicatorStyle(orb, st);
-        applyIndicatorStyle(dot, st);
         orb.title = "Decoding outward expression (express_outward)";
         $("presenceSub").textContent = "writing…";
-        if (barTxt) barTxt.textContent = "Omi is writing…";
-        if (bar) bar.title = "Omi is generating an outward message";
+        showChatBar("Omi is writing…", "Decoding outward message", st);
         return;
       }
       if (act === "reading") {
@@ -1336,66 +1319,64 @@
           anim: "actionPulse 1.35s ease-in-out infinite",
         };
         applyIndicatorStyle(orb, st);
-        applyIndicatorStyle(dot, st);
         orb.title = "Reading incoming message & updating adapter/timing";
         $("presenceSub").textContent = "reading…";
-        if (barTxt) barTxt.textContent = "Omi is reading…";
-        if (bar) bar.title = "Scoring incoming message and choosing hold_silence vs express_outward";
+        showChatBar("Omi is reading…", "Scoring incoming turn and updating Δψ", st);
         return;
       }
-
-      const elapsed = Math.max(0, state.baseSilenceSec + (Date.now() - state.lastSyncMs) / 1000);
-      const isLiveConsolidating = act === "consolidating";
-      const isRecentConsolidate = String(m.omi_substrate || (snap.last_cost && snap.last_cost.substrate) || "") === "consolidate";
-      if (isLiveConsolidating || isRecentConsolidate) {
+      if (act === "consolidating") {
         const st = {
           bg: "#5E9A8B",
           border: "none",
           shadow: "0 0 0 2px #F7F8FD, 0 0 0 4px rgba(94, 154, 139, 0.55)",
-          anim: isLiveConsolidating ? "actionPulse 1.35s ease-in-out infinite" : "breathe 4.4s ease-in-out infinite",
-        };
-        applyIndicatorStyle(orb, st);
-        applyIndicatorStyle(dot, st);
-        orb.title = "Consolidating memories quietly inside hold_silence";
-        $("presenceSub").textContent = isLiveConsolidating ? "consolidating…" : `consolidating · ${fmtDuration(elapsed)} quiet`;
-        if (barTxt) {
-          barTxt.textContent = isLiveConsolidating
-            ? "Omi is consolidating memories quietly…"
-            : `Omi is consolidating quietly · ${fmtDuration(elapsed)}`;
-        }
-        if (bar) bar.title = "Quiet episodic replay (InformationBank D_i → Δψ) inside hold_silence";
-        return;
-      }
-
-      if (busyAct === "clock") {
-        const st = {
-          bg: "#7D8AE0",
-          border: "none",
-          shadow: "0 0 0 4px rgba(125, 138, 224, 0.24)",
           anim: "actionPulse 1.35s ease-in-out infinite",
         };
         applyIndicatorStyle(orb, st);
-        applyIndicatorStyle(dot, st);
-        $("presenceSub").textContent = "advancing clock…";
-        if (barTxt) barTxt.textContent = "Advancing continuous-time clock…";
-        if (bar) bar.title = "Simulating quiet elapsed time";
+        orb.title = "Consolidating memories quietly inside hold_silence";
+        $("presenceSub").textContent = "consolidating…";
+        showChatBar("Omi is consolidating…", "Quiet episodic replay (D_i → Δψ)", st);
+        return;
+      }
+
+      hideChatBar();
+
+      if (manualPaused) {
+        applyIndicatorStyle(orb, { bg: "transparent", border: "2px solid #7981A4", shadow: "none", anim: "none" });
+        orb.title = "Paused (0 W) — click Resume in ≡";
+        $("presenceSub").textContent = `paused · 0 W · ${fmtDuration(state.baseSilenceSec)}`;
+        return;
+      }
+      if (isInactive || !active) {
+        applyIndicatorStyle(orb, { bg: "transparent", border: "2px dashed #C58F2E", shadow: "none", anim: "none" });
+        orb.title = "Inactive (E = 0, 0 W) — supply +E in ≡ to activate";
+        $("presenceSub").textContent = "inactive · E = 0 · state intact";
+        return;
+      }
+
+      const elapsed = Math.max(0, state.baseSilenceSec + (Date.now() - state.lastSyncMs) / 1000);
+      const isRecentConsolidate = String(m.omi_substrate || (snap.last_cost && snap.last_cost.substrate) || "") === "consolidate";
+      if (isRecentConsolidate) {
+        applyIndicatorStyle(orb, {
+          bg: "#5E9A8B",
+          border: "none",
+          shadow: "0 0 0 2px #F7F8FD, 0 0 0 4px rgba(94, 154, 139, 0.55)",
+          anim: "breathe 4.4s ease-in-out infinite",
+        });
+        orb.title = "Consolidating memories quietly inside hold_silence";
+        $("presenceSub").textContent = `consolidating · ${fmtDuration(elapsed)} quiet`;
         return;
       }
 
       const bg = sq > 0.65 ? "#7D8AE0" : (sq > 0.30 ? "#D6A44A" : "#D67A8C");
       const border = sq <= 0.30 ? "2px solid #A84A5E" : "none";
-      const st = {
+      applyIndicatorStyle(orb, {
         bg,
         border,
         shadow: "0 0 0 4px rgba(125, 138, 224, 0.22)",
         anim: "breathe 4.4s ease-in-out infinite",
-      };
-      applyIndicatorStyle(orb, st);
-      applyIndicatorStyle(dot, { ...st, shadow: "0 0 0 3px rgba(125, 138, 224, 0.18)" });
+      });
       orb.title = `Active · S_Q(t) = ${sq.toFixed(2)} (periwinkle >0.65, gold 0.30–0.65, rose <0.30)`;
-      $("presenceSub").textContent = `active · ${fmtDuration(elapsed)} quiet`;
-      if (barTxt) barTxt.textContent = `Omi is holding silence · ${fmtDuration(elapsed)}`;
-      if (bar) bar.title = `Active · holding silence · S_Q(t) = ${sq.toFixed(2)}`;
+      $("presenceSub").textContent = `${fmtDuration(elapsed)} quiet`;
     }
 
     function renderSnapshot(snap) {
@@ -1504,14 +1485,13 @@
       const text = inp.value.trim();
       if (!text || state.busy || inp.disabled) return;
       inp.value = "";
-      setBusy(true, "reading");
+      setBusy(true);
       try {
         const snap = await api("/api/message", {
           method: "POST",
           body: JSON.stringify({ text }),
         });
         state.liveActivity = "";
-        state.busyAction = "";
         renderSnapshot(snap);
       } finally {
         setBusy(false);
@@ -1593,11 +1573,10 @@
 
     $("btnReadapt").onclick = async () => {
       if (state.busy) return;
-      setBusy(true, "consolidating");
+      setBusy(true);
       try {
         const snap = await api("/api/readapt", { method: "POST", body: JSON.stringify({ steps: 4 }) });
         state.liveActivity = "";
-        state.busyAction = "";
         renderSnapshot(snap);
       } finally {
         setBusy(false);
@@ -1651,11 +1630,10 @@
       btn.onclick = async () => {
         if (state.busy) return;
         const sec = Number(btn.getAttribute("data-sec") || 60);
-        setBusy(true, "clock");
+        setBusy(true);
         try {
           const snap = await api("/api/advance_clock", { method: "POST", body: JSON.stringify({ seconds: sec }) });
           state.liveActivity = "";
-          state.busyAction = "";
           renderSnapshot(snap);
         } finally {
           setBusy(false);

@@ -1354,11 +1354,7 @@ class OmiChatRoom:
                 sub_now = self.router.get()
                 ad_now = sub_now.adapter_stats(self.node_id)
                 if omi_sub_name == "consolidate":
-                    self._add_notice(
-                        "consolidate",
-                        f"consolidated quietly (consol={self.consolidate_steps}, ‖Δψ‖={float(ad_now.get('delta_norm', 0.0)):.3f}, KL={float(ad_now.get('kl_last', 0.0)):.3f})",
-                        t_rel=now_t,
-                    )
+                    self._add_notice("consolidate", "consolidated quietly", t_rel=now_t)
                 ppo_now = self.mind.last_ppo_stats
                 evt_name = "spontaneous" if spont_text else "consolidate"
                 self.logger.log(

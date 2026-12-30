@@ -110,31 +110,11 @@ def _format_notice_line(notice: dict[str, Any] | str, *, ts_wall: Any = None, co
     return _ansi(line, "2", color=color)
 
 
-_ACTION_LABELS: dict[str, str] = {
-    "hold_silence": "holding silence",
+_WORK_LABELS: dict[str, str] = {
     "reading": "reading…",
     "writing": "writing…",
-    "consolidating": "consolidating quietly…",
-    "paused": "paused · 0 W",
-    "inactive": "inactive · E=0",
+    "consolidating": "consolidating…",
 }
-
-
-def _action_label(activity: str) -> str:
-    return _ACTION_LABELS.get(str(activity or "").strip(), str(activity or "holding silence"))
-
-
-def _snap_activity(snap: dict[str, Any]) -> str:
-    act = str(snap.get("live_activity") or "").strip()
-    if act:
-        return act
-    st = str(snap.get("status", "active")).strip()
-    return "hold_silence" if st == "active" else st
-
-
-def _format_prompt(activity: str, *, color: bool = False) -> str:
-    badge = _ansi(f"[{_action_label(activity)}]", "2", color=color)
-    return f"{badge} {_ansi('You', '1;33', color=color)} > "
 
 
 def _format_async_redraw(lines: list[str], prompt_str: str, *, is_tty: bool) -> str:
@@ -144,7 +124,10 @@ def _format_async_redraw(lines: list[str], prompt_str: str, *, is_tty: bool) -> 
 
 
 def _format_transient_action(activity: str, *, color: bool = False) -> str:
-    return "\r\x1b[2K" + _ansi(f"  · Omi is {_action_label(activity)}", "2;36", color=color)
+    lbl = _WORK_LABELS.get(str(activity or "").strip())
+    if not lbl:
+        return ""
+    return "\r\x1b[2K" + _ansi(f"  · Omi is {lbl}", "2;36", color=color)
 
 
 def _format_msg_block(msg: dict[str, Any], *, show_divider: bool = True, color: bool = False) -> str:
@@ -340,19 +323,16 @@ def run_cli_chat(
 
     is_tty = bool(sys.stdout.isatty())
     color = _use_color()
+    prompt_str = _ansi("You", "1;33", color=color) + " > "
 
     init_snap = backend.snapshot()
     seen_lock = threading.Lock()
     term_lock = threading.Lock()
     seen_ids: set[int] = {int(m["id"]) for m in init_snap.get("messages", [])}
     seen_notice_ids: set[int] = {int(n["id"]) for n in init_snap.get("notices", [])}
-    current_activity = [_snap_activity(init_snap)]
     transient_shown = [""]
     in_flight = threading.Event()
     stop_evt = threading.Event()
-
-    def _prompt() -> str:
-        return _format_prompt(current_activity[0], color=color)
 
     def _sync_seen(snap: dict[str, Any], *, include_omi_replies: bool = True, include_notices: bool = True) -> list[str]:
         """Collect unseen messages & observational notices in chronological order under seen_lock."""
@@ -379,8 +359,8 @@ def run_cli_chat(
                 out.append(_format_notice_line(obj, color=color))
         return out
 
-    def _run_with_live_action(fn: Callable[[], dict[str, Any]], *, default_activity: str | None = None) -> dict[str, Any]:
-        """Execute a foreground backend call while showing live lock-free Omi action in place on TTY."""
+    def _run_with_live_action(fn: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        """Execute a foreground backend call while showing real lock-free GPU work in place on TTY."""
         box: list[Any] = [None, None]
         done = threading.Event()
 
@@ -396,19 +376,19 @@ def run_cli_chat(
         th.start()
         shown = ""
         try:
-            while not done.wait(0.25):
+            while not done.wait(0.35):
                 if not is_tty:
                     continue
                 try:
                     act = backend.live_activity()
                 except Exception:
                     act = ""
-                disp = act if act in ("reading", "writing", "consolidating") else (default_activity or "")
-                if disp and disp != shown:
+                line = _format_transient_action(act, color=color)
+                if line and act != shown:
                     with term_lock:
-                        sys.stdout.write(_format_transient_action(disp, color=color))
+                        sys.stdout.write(line)
                         sys.stdout.flush()
-                    shown = disp
+                    shown = act
         finally:
             if shown and is_tty:
                 with term_lock:
@@ -428,11 +408,12 @@ def run_cli_chat(
                 continue
             if in_flight.is_set():
                 continue
-            if act in ("reading", "writing", "consolidating"):
+            if act in _WORK_LABELS:
                 if is_tty and transient_shown[0] != act:
+                    line = _format_transient_action(act, color=color)
                     with term_lock:
-                        if not in_flight.is_set():
-                            sys.stdout.write(_format_transient_action(act, color=color))
+                        if not in_flight.is_set() and line:
+                            sys.stdout.write(line)
                             sys.stdout.flush()
                             transient_shown[0] = act
                 continue
@@ -443,19 +424,16 @@ def run_cli_chat(
             if in_flight.is_set():
                 continue
             lines = _sync_seen(snap, include_omi_replies=True, include_notices=True)
-            rest_act = _snap_activity(snap)
             with term_lock:
                 if in_flight.is_set():
                     continue
-                prev_act = current_activity[0]
-                current_activity[0] = rest_act
                 had_transient = bool(transient_shown[0])
                 transient_shown[0] = ""
                 if lines:
-                    sys.stdout.write(_format_async_redraw(lines, _prompt(), is_tty=is_tty))
+                    sys.stdout.write(_format_async_redraw(lines, prompt_str, is_tty=is_tty))
                     sys.stdout.flush()
-                elif is_tty and (had_transient or rest_act != prev_act):
-                    sys.stdout.write("\r\x1b[2K" + _prompt())
+                elif is_tty and had_transient:
+                    sys.stdout.write("\r\x1b[2K" + prompt_str)
                     sys.stdout.flush()
 
     watcher = threading.Thread(target=_watch_spontaneous, daemon=True)
@@ -481,7 +459,7 @@ def run_cli_chat(
     try:
         while True:
             try:
-                raw = input(_prompt()).strip()
+                raw = input(prompt_str).strip()
             except (EOFError, KeyboardInterrupt):
                 print("\nExiting.")
                 break
@@ -494,15 +472,12 @@ def run_cli_chat(
                 continue
             try:
                 if raw == "/status":
-                    st_snap = backend.snapshot()
-                    current_activity[0] = _snap_activity(st_snap)
-                    print(_format_notice_line(_format_status_line(st_snap), color=color))
+                    print(_format_notice_line(_format_status_line(backend.snapshot()), color=color))
                     continue
                 if raw == "/reset":
                     in_flight.set()
                     try:
                         s = backend.reset()
-                        current_activity[0] = _snap_activity(s)
                         with seen_lock:
                             seen_ids.clear()
                             seen_notice_ids.clear()
@@ -515,8 +490,7 @@ def run_cli_chat(
                     steps = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 4
                     in_flight.set()
                     try:
-                        s = _run_with_live_action(lambda _steps=steps: backend.readapt(steps=_steps), default_activity="consolidating")
-                        current_activity[0] = _snap_activity(s)
+                        s = _run_with_live_action(lambda _steps=steps: backend.readapt(steps=_steps))
                     finally:
                         in_flight.clear()
                     ad = s.get("adapter") or {}
@@ -536,7 +510,6 @@ def run_cli_chat(
                     in_flight.set()
                     try:
                         s = backend.grant_energy(amt)
-                        current_activity[0] = _snap_activity(s)
                         _sync_seen(s, include_omi_replies=False, include_notices=False)
                     finally:
                         in_flight.clear()
@@ -548,7 +521,6 @@ def run_cli_chat(
                         cur = backend.snapshot()
                         need = max(0.05, float(cur.get("energy_max", 6.0)) - float(cur.get("energy", 0.0)))
                         s = backend.grant_energy(min(20.0, need))
-                        current_activity[0] = _snap_activity(s)
                         _sync_seen(s, include_omi_replies=False, include_notices=False)
                     finally:
                         in_flight.clear()
@@ -562,8 +534,7 @@ def run_cli_chat(
                         continue
                     in_flight.set()
                     try:
-                        s = _run_with_live_action(lambda _sec=sec: backend.advance_clock(_sec), default_activity=None)
-                        current_activity[0] = _snap_activity(s)
+                        s = _run_with_live_action(lambda _sec=sec: backend.advance_clock(_sec))
                         new_lines = _sync_seen(s, include_omi_replies=True, include_notices=True)
                     finally:
                         in_flight.clear()
@@ -584,7 +555,6 @@ def run_cli_chat(
                     in_flight.set()
                     try:
                         s = backend.set_paused(True)
-                        current_activity[0] = _snap_activity(s)
                         _sync_seen(s, include_omi_replies=False, include_notices=False)
                     finally:
                         in_flight.clear()
@@ -594,7 +564,6 @@ def run_cli_chat(
                     in_flight.set()
                     try:
                         s = backend.set_paused(False)
-                        current_activity[0] = _snap_activity(s)
                         _sync_seen(s, include_omi_replies=False, include_notices=False)
                     finally:
                         in_flight.clear()
@@ -626,13 +595,11 @@ def run_cli_chat(
                 in_flight.set()
                 try:
                     pre = backend.snapshot()
-                    current_activity[0] = _snap_activity(pre)
                     if pre["status"] != "active":
                         hint = "/resume" if pre["status"] == "paused" else "/grant"
                         print(_format_notice_line(f"{pre['status']} (message not sent; use {hint})", color=color))
                         continue
-                    snap = _run_with_live_action(lambda _msg=raw: backend.send_message(_msg), default_activity="reading")
-                    current_activity[0] = _snap_activity(snap)
+                    snap = _run_with_live_action(lambda _msg=raw: backend.send_message(_msg))
                     lines = _sync_seen(snap, include_omi_replies=True, include_notices=True)
                 finally:
                     in_flight.clear()

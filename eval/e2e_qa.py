@@ -60,12 +60,12 @@ def run_e2e(base_url: str, *, expect_model_substr: str | None = None, turn_timeo
         page.wait_for_selector("#msgInput")
         page.wait_for_timeout(300)
 
-        # 1. Clean reset & verify default collapsed inspector + inline chatbox action indicator
+        # 1. Clean reset & verify default collapsed inspector + quiet hidden chat action bar
         page.click("#btnReset")
         page.wait_for_function("() => document.getElementById('badgeStep').textContent === 'step 0'", timeout=15000)
         default_collapsed = "collapsed" in (page.get_attribute("#inspector", "class") or "")
         model_badge = (page.text_content("#activeModelBadge") or "").strip()
-        chat_action_idle = (page.text_content("#chatActionText") or "").strip()
+        chat_bar_hidden_idle = page.locator("#chatActionBar").is_hidden()
 
         # 2. Send 3 structured turns
         turns = [
@@ -129,7 +129,7 @@ def run_e2e(base_url: str, *, expect_model_substr: str | None = None, turn_timeo
         # Manual Standby Pause: 0 W compute burn (cost grid unchanged), external r_base continues
         page.click("#btnPause")
         page.wait_for_function("() => document.getElementById('valStatus').textContent === 'paused'", timeout=10000)
-        chat_action_paused = (page.text_content("#chatActionText") or "").strip()
+        chat_bar_hidden_paused = page.locator("#chatActionBar").is_hidden()
         cost_p0 = " ".join((page.text_content("#costGrid") or "").split())
         with page.expect_response(lambda r: "/api/advance_clock" in r.url and r.status == 200, timeout=15000):
             page.locator("button.clock-step[data-sec='3600']").click()
@@ -154,8 +154,8 @@ def run_e2e(base_url: str, *, expect_model_substr: str | None = None, turn_timeo
         "default_collapsed": default_collapsed,
         "model_badge": model_badge,
         "model_meta": model_meta,
-        "chat_action_idle": chat_action_idle,
-        "chat_action_paused": chat_action_paused,
+        "chat_bar_hidden_idle": chat_bar_hidden_idle,
+        "chat_bar_hidden_paused": chat_bar_hidden_paused,
         "prob_reply": prob_reply,
         "i_space": i_space,
         "kpi_consistent": kpi_consistent,
@@ -165,8 +165,8 @@ def run_e2e(base_url: str, *, expect_model_substr: str | None = None, turn_timeo
         "passed": (
             errors == []
             and default_collapsed
-            and ("holding silence" in chat_action_idle)
-            and ("paused" in chat_action_paused)
+            and chat_bar_hidden_idle
+            and chat_bar_hidden_paused
             and kpi_consistent
             and ("idle" in cost_grid and "compute" in cost_grid and "update" in cost_grid)
             and (cost_p0 == cost_p1)

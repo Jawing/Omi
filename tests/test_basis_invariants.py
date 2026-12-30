@@ -1089,7 +1089,6 @@ def test_cli_remote_attach_and_formatting() -> None:
         _format_async_redraw,
         _format_msg_block,
         _format_notice_line,
-        _format_prompt,
         _format_status_line,
         _format_transient_action,
         _merge_timeline,
@@ -1103,25 +1102,27 @@ def test_cli_remote_attach_and_formatting() -> None:
     assert _parse_duration_sec("30s") == 30.0
     assert _parse_duration_sec("bogus") is None
 
-    nt_line = _format_notice_line({"kind": "consolidate", "text": "consolidated quietly (consol=1)", "ts_wall": 1767049925.0})
-    assert "consolidated quietly (consol=1)" in nt_line and "[" in nt_line and "]" in nt_line
+    nt_line = _format_notice_line({"kind": "consolidate", "text": "consolidated quietly", "ts_wall": 1767049925.0})
+    assert "consolidated quietly" in nt_line and "[" in nt_line and "]" in nt_line
     merged = _merge_timeline(
         [{"id": 1, "ts_wall": 100.0, "text": "hi"}, {"id": 2, "ts_wall": 120.0, "text": "yo"}],
-        [{"id": 1, "ts_wall": 110.0, "kind": "consolidate", "text": "consolidated"}],
+        [{"id": 1, "ts_wall": 110.0, "kind": "consolidate", "text": "consolidated quietly"}],
     )
     assert [k for k, _ in merged] == ["msg", "notice", "msg"]
 
-    # TTY async redraw erases idle prompt in place (\r\x1b[2K, zero leading newline -> no ghost 'You > ' line)
-    prompt_sil = _format_prompt("hold_silence", color=False)
-    assert "[holding silence]" in prompt_sil and "You > " in prompt_sil
-    assert "[paused · 0 W]" in _format_prompt("paused", color=False)
-    assert "[inactive · E=0]" in _format_prompt("inactive", color=False)
-    tty_out = _format_async_redraw(["Omi [18:07:37] > Hello"], prompt_sil, is_tty=True)
+    # TTY async redraw erases idle 'You > ' in place (\r\x1b[2K, zero leading newline -> no ghost 'You > ' line)
+    prompt_clean = "You > "
+    tty_out = _format_async_redraw(["Omi [18:07:37] > Hello"], prompt_clean, is_tty=True)
     assert tty_out.startswith("\r\x1b[2K") and not tty_out.startswith("\n")
-    assert tty_out.endswith(f"\n{prompt_sil}")
-    pipe_out = _format_async_redraw(["Omi [18:07:37] > Hello"], prompt_sil, is_tty=False)
+    assert tty_out.endswith(f"\n{prompt_clean}")
+    pipe_out = _format_async_redraw(["Omi [18:07:37] > Hello"], prompt_clean, is_tty=False)
     assert "\x1b[2K" not in pipe_out and pipe_out.startswith("\n")
+    # Transient action displays ONLY active physical work, never resting silence or standby
     assert "Omi is writing…" in _format_transient_action("writing", color=False)
+    assert "Omi is consolidating…" in _format_transient_action("consolidating", color=False)
+    assert _format_transient_action("hold_silence", color=False) == ""
+    assert _format_transient_action("paused", color=False) == ""
+    assert _format_transient_action("inactive", color=False) == ""
 
     app = create_app(default_substrate="micro", log_dir=None, state_path=None, enable_heartbeat=False)
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
