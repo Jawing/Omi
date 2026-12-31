@@ -1,4 +1,4 @@
-"""Omi Chat CLI entry point: serve | chat | eval | ablate | diff | track."""
+"""Omi Chat CLI entry point: serve | chat | eval | ablate | bench | diff | track."""
 
 from __future__ import annotations
 
@@ -9,8 +9,9 @@ import sys
 
 from config import DEFAULT_STATE_PATH
 from eval.ablations import run_ablations
+from eval.benchmark import parse_tracks, run_omibench
 from eval.experiments import run_all_experiments
-from eval.report import format_diff, sync_trackio, unique_report_filename
+from eval.report import format_diff, parse_seeds, sync_trackio, unique_report_filename
 from ui.cli import run_cli_chat
 from ui.server import run_server
 
@@ -76,6 +77,7 @@ def main(argv: list[str] | None = None) -> int:
     p_eval.add_argument("--model", default=None)
     p_eval.add_argument("--device", default="auto")
     p_eval.add_argument("--seed", type=int, default=42)
+    p_eval.add_argument("--seeds", default=None, help="Optional comma-separated seeds (e.g. 42,43,44) for mean ± std")
     p_eval.add_argument(
         "--out",
         default=None,
@@ -87,17 +89,33 @@ def main(argv: list[str] | None = None) -> int:
     p_abl.add_argument("--model", default=None)
     p_abl.add_argument("--device", default="auto")
     p_abl.add_argument("--seed", type=int, default=42)
+    p_abl.add_argument("--seeds", default=None, help="Optional comma-separated seeds (e.g. 42,43,44) for mean ± std")
     p_abl.add_argument(
         "--out",
         default=None,
         help="Optional JSON file path or directory (auto-named with timestamp + git SHA) to save report",
     )
 
-    p_diff = sub.add_parser("diff", help="Print Markdown/terminal diff over eval/ablate JSONs and TraceLogger JSONLs")
+    p_bench = sub.add_parser("bench", help="Run OmiBench Tracks 1-4 head-to-head against external baselines")
+    p_bench.add_argument("--substrate", default="micro", help="micro | hf_instruct | hf_base")
+    p_bench.add_argument("--model", default=None)
+    p_bench.add_argument("--swap-substrate", default=None, help="Optional target substrate for Track 3 portability")
+    p_bench.add_argument("--swap-model", default=None, help="Optional target HF model ID for Track 3 portability")
+    p_bench.add_argument("--device", default="auto")
+    p_bench.add_argument("--seed", type=int, default=42)
+    p_bench.add_argument("--seeds", default=None, help="Optional comma-separated seeds (e.g. 42,43,44) for mean ± std")
+    p_bench.add_argument("--tracks", default="1,2,3,4", help="Comma-separated tracks to run (default: 1,2,3,4)")
+    p_bench.add_argument(
+        "--out",
+        default=None,
+        help="Optional JSON file path or directory (auto-named with timestamp + git SHA) to save report",
+    )
+
+    p_diff = sub.add_parser("diff", help="Print Markdown/terminal diff over eval/ablate/bench JSONs and TraceLogger JSONLs")
     p_diff.add_argument("paths", nargs="*", default=["runs"], help="Files or directories to scan (default: runs)")
     p_diff.add_argument("--tail", type=int, default=0, help="Include last N trace transcript events per session")
 
-    p_track = sub.add_parser("track", help="Sync eval/ablate JSONs and TraceLogger JSONLs into local Trackio")
+    p_track = sub.add_parser("track", help="Sync eval/ablate/bench JSONs and TraceLogger JSONLs into local Trackio")
     p_track.add_argument("paths", nargs="*", default=["runs"], help="Files or directories to scan (default: runs)")
     p_track.add_argument("--project", default="omi", help="Trackio project name (default: omi)")
     p_track.add_argument("--space-id", default=None, help="Optional Hugging Face Space ID to sync to")
@@ -131,9 +149,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if cmd == "eval":
+        seeds = parse_seeds(args.seed, getattr(args, "seeds", None))
         res = run_all_experiments(
             substrate=args.substrate,
-            seed=args.seed,
+            seed=seeds[0],
+            seeds=seeds,
             hf_model=getattr(args, "model", None),
             device=getattr(args, "device", "auto"),
         )
@@ -142,13 +162,31 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if res["all_passed"] else 1
 
     if cmd == "ablate":
+        seeds = parse_seeds(args.seed, getattr(args, "seeds", None))
         res = run_ablations(
             substrate=args.substrate,
-            seed=args.seed,
+            seed=seeds[0],
+            seeds=seeds,
             hf_model=getattr(args, "model", None),
             device=getattr(args, "device", "auto"),
         )
         _write_json_out(getattr(args, "out", None), res, prefix="ablate")
+        print(json.dumps(res, indent=2))
+        return 0
+
+    if cmd == "bench":
+        seeds = parse_seeds(args.seed, getattr(args, "seeds", None))
+        res = run_omibench(
+            substrate=args.substrate,
+            seed=seeds[0],
+            seeds=seeds,
+            hf_model=getattr(args, "model", None),
+            swap_substrate=getattr(args, "swap_substrate", None),
+            swap_model=getattr(args, "swap_model", None),
+            device=getattr(args, "device", "auto"),
+            tracks=parse_tracks(getattr(args, "tracks", "1,2,3,4")),
+        )
+        _write_json_out(getattr(args, "out", None), res, prefix="bench")
         print(json.dumps(res, indent=2))
         return 0
 
@@ -162,7 +200,7 @@ def main(argv: list[str] | None = None) -> int:
         counts = sync_trackio(scan_paths, project=args.project, space_id=args.space_id, show=bool(args.show))
         print(
             f"Synced to Trackio project '{args.project}' "
-            f"({counts['evals']} eval, {counts['ablations']} ablation, {counts['sessions']} session trace)"
+            f"({counts['evals']} eval, {counts['ablations']} ablation, {counts['benchmarks']} bench, {counts['sessions']} session trace)"
         )
         return 0
 

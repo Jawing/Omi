@@ -1,6 +1,7 @@
-"""Verification experiments and ablation suite for Omi."""
+"""Verification experiments, ablations, and OmiBench suite for Omi."""
 
 from eval.ablations import run_ablations
+from eval.benchmark import ks_exp1_statistic, run_omibench
 from eval.experiments import (
     exp_closed_loop_speech_vs_ignored,
     exp_coherent_vs_noise,
@@ -13,9 +14,10 @@ from eval.experiments import (
     exp_token_adaptation_non_forgetting_and_persistence,
     run_all_experiments,
 )
-from eval.report import format_diff, load_artifacts, sync_trackio
+from eval.report import HardwareEnergyMeter, format_diff, load_artifacts, sync_trackio
 
 __all__ = [
+    "HardwareEnergyMeter",
     "exp_closed_loop_speech_vs_ignored",
     "exp_coherent_vs_noise",
     "exp_friend_circle_per_peer_and_unified_memory",
@@ -26,8 +28,10 @@ __all__ = [
     "exp_spam_and_repetition_immunity",
     "exp_token_adaptation_non_forgetting_and_persistence",
     "format_diff",
+    "ks_exp1_statistic",
     "load_artifacts",
     "run_ablations",
     "run_all_experiments",
+    "run_omibench",
     "sync_trackio",
 ]

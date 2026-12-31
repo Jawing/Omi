@@ -30,7 +30,7 @@ from config import ChatPhysicsConfig, RLConfig, SubstrateConfig
 from core.channel import OmiChatRoom
 from core.mind import MODE_EXPRESS, MODE_SILENCE
 from core.portal import OmiPortal
-from eval.report import collect_run_provenance
+from eval.report import HardwareEnergyMeter, _flatten_nums, collect_run_provenance, mean_std
 from substrates.micro import MicroStatisticalSubstrate
 from substrates.router import SubstrateRouter
 
@@ -881,11 +881,19 @@ def run_all_experiments(
     substrate: str = "micro",
     seed: int = 42,
     *,
+    seeds: list[int] | None = None,
     hf_model: str | None = None,
     device: str = "auto",
 ) -> dict[str, Any]:
+    seed_list = [int(s) for s in seeds] if seeds else [int(seed)]
     default_cfg = _make_sub_cfg(substrate, hf_model, device)
-    # Share ONE frozen base model in VRAM across all 9 experiments (avoids duplicate GPU loads & T4 OOM)
+    model_name = (
+        "micro-token-ci"
+        if substrate == "micro"
+        else (default_cfg.hf_base_model if substrate == "hf_base" else default_cfg.hf_instruct_model)
+    )
+    prov = collect_run_provenance(device, substrate=substrate, model_id=model_name)
+    # Share ONE frozen base model in VRAM across all 9 experiments and all seeds (avoids duplicate GPU loads & OOM)
     shared_router = SubstrateRouter(default_cfg)
     suite = [
         exp_pause_vs_ghosting,
@@ -898,40 +906,90 @@ def run_all_experiments(
         exp_token_adaptation_non_forgetting_and_persistence,
         exp_hotswap_and_backward_compatibility,
     ]
-    results: list[dict[str, Any]] = []
-    try:
-        for idx, fn in enumerate(suite, start=1):
-            t0 = time.perf_counter()
-            res = fn(substrate=substrate, seed=seed, hf_model=hf_model, device=device, router=shared_router)
-            dt = time.perf_counter() - t0
-            results.append(res)
-            status = "PASS" if res.get("passed") else "FAIL"
-            print(
-                f"[eval {idx}/{len(suite)}] {res.get('experiment', fn.__name__)}: {status} ({dt:.1f}s)",
-                file=sys.stderr,
-                flush=True,
-            )
-    finally:
-        shared_router.reset_all_adapters()
-        del shared_router
-        gc.collect()
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
+    seed_runs: list[dict[str, Any]] = []
+    with HardwareEnergyMeter(active_cuda=(prov["device"] == "cuda")) as hw:
+        try:
+            for cur_seed in seed_list:
+                results: list[dict[str, Any]] = []
+                for idx, fn in enumerate(suite, start=1):
+                    t0 = time.perf_counter()
+                    res = fn(substrate=substrate, seed=cur_seed, hf_model=hf_model, device=device, router=shared_router)
+                    dt = time.perf_counter() - t0
+                    results.append(res)
+                    status = "PASS" if res.get("passed") else "FAIL"
+                    print(
+                        f"[eval seed={cur_seed} {idx}/{len(suite)}] {res.get('experiment', fn.__name__)}: {status} ({dt:.1f}s)",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                seed_runs.append(
+                    {
+                        "seed": cur_seed,
+                        "all_passed": all(r["passed"] for r in results),
+                        "passed_count": sum(1 for r in results if r["passed"]),
+                        "total": len(results),
+                        "results": results,
+                    }
+                )
+        finally:
+            shared_router.reset_all_adapters()
+            del shared_router
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
 
-    model_name = (
-        "micro-token-ci"
-        if substrate == "micro"
-        else (default_cfg.hf_base_model if substrate == "hf_base" else default_cfg.hf_instruct_model)
-    )
+    if len(seed_runs) == 1:
+        sr0 = seed_runs[0]
+        return {
+            "substrate": substrate,
+            "model": model_name,
+            "seed": seed_list[0],
+            **prov,
+            "hardware": hw.summary(),
+            "all_passed": sr0["all_passed"],
+            "passed_count": sr0["passed_count"],
+            "total": sr0["total"],
+            "results": sr0["results"],
+        }
+
+    # Aggregate across seeds while keeping canonical `results` shape + `results_summary` mean/std map
+    agg_results: list[dict[str, Any]] = []
+    results_summary: dict[str, dict[str, dict[str, float]]] = {}
+    exp_names = [str(r["experiment"]) for r in seed_runs[0]["results"]]
+    for e_idx, exp_name in enumerate(exp_names):
+        per_seed_exp = [sr["results"][e_idx] for sr in seed_runs]
+        flat_list = [_flatten_nums(r) for r in per_seed_exp]
+        keys: list[str] = []
+        for fm in flat_list:
+            for k in fm:
+                if k not in keys:
+                    keys.append(k)
+        exp_stats: dict[str, dict[str, float]] = {}
+        agg_entry: dict[str, Any] = {
+            "experiment": exp_name,
+            "passed": all(bool(r.get("passed")) for r in per_seed_exp),
+            "pass_rate": round(sum(1 for r in per_seed_exp if r.get("passed")) / float(len(per_seed_exp)), 4),
+        }
+        for k in keys:
+            st = mean_std([fm[k] for fm in flat_list if k in fm])
+            exp_stats[k] = st
+            agg_entry[k] = round(st["mean"], 6)
+        agg_results.append(agg_entry)
+        results_summary[exp_name] = exp_stats
+
     return {
         "substrate": substrate,
         "model": model_name,
-        "seed": seed,
-        **collect_run_provenance(device, substrate=substrate),
-        "all_passed": all(r["passed"] for r in results),
-        "passed_count": sum(1 for r in results if r["passed"]),
-        "total": len(results),
-        "results": results,
+        "seed": seed_list[0],
+        "seeds": seed_list,
+        **prov,
+        "hardware": hw.summary(),
+        "all_passed": all(sr["all_passed"] for sr in seed_runs),
+        "passed_count": sum(1 for r in agg_results if r["passed"]),
+        "total": len(agg_results),
+        "results": agg_results,
+        "results_summary": results_summary,
+        "seed_runs": seed_runs,
     }
 
 

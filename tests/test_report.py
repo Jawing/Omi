@@ -143,21 +143,24 @@ def test_diff_and_real_trackio_sync(tmp_path: Path, monkeypatch, capsys) -> None
     monkeypatch.setattr(t_sql, "TRACKIO_DIR", trackio_dir)
 
     counts = sync_trackio([str(runs_dir)], project="omi_test", show=False)
-    assert counts == {"evals": 2, "ablations": 1, "sessions": 1}
+    assert counts == {"evals": 2, "ablations": 1, "benchmarks": 0, "sessions": 1}
     assert main(["track", str(runs_dir), "--project", "omi_test_cli"]) == 0
-    assert "2 eval, 1 ablation, 1 session trace" in capsys.readouterr().out
+    assert "2 eval, 1 ablation, 0 bench, 1 session trace" in capsys.readouterr().out
     assert any(trackio_dir.glob("*.db"))
 
 
-def test_eval_ablate_provenance_and_non_clobbering_out_dir(tmp_path: Path, capsys) -> None:
-    from eval.experiments import run_all_experiments
+def test_eval_ablate_provenance_and_non_clobbering_out_dir(tmp_path: Path, monkeypatch, capsys) -> None:
+    from eval.report import collect_run_provenance
 
-    ev_res = run_all_experiments(substrate="micro", seed=42)
-    ab_res = run_ablations(substrate="micro", seed=42)
-    for res in (ev_res, ab_res):
-        for key in ("run_at_utc", "git_sha", "device", "gpu", "dtype"):
-            assert key in res and isinstance(res[key], str)
-        assert res["run_at_utc"].endswith("Z")
+    # Offline HF model_revision pin from local cache (zero network calls)
+    fake_hub = tmp_path / "hf_hub"
+    ref_file = fake_hub / "models--Qwen--Qwen3-4B-Instruct-2507" / "refs" / "main"
+    ref_file.parent.mkdir(parents=True)
+    ref_file.write_text("abc123def4567890\n", encoding="utf-8")
+    monkeypatch.setenv("HF_HUB_CACHE", str(fake_hub))
+    prov_hf = collect_run_provenance("cpu", substrate="hf_instruct", model_id="Qwen/Qwen3-4B-Instruct-2507")
+    assert prov_hf["model_revision"] == "abc123def4567890"
+    assert prov_hf["python"] and prov_hf["platform"]
 
     out_dir = tmp_path / "out_dir"
     out_dir.mkdir()
@@ -165,15 +168,100 @@ def test_eval_ablate_provenance_and_non_clobbering_out_dir(tmp_path: Path, capsy
     assert main(["ablate", "--substrate", "micro", "--out", str(out_dir)]) == 0
     capsys.readouterr()
 
-    written = sorted(p.name for p in out_dir.glob("*.json"))
+    written = sorted(out_dir.glob("*.json"))
     assert len(written) == 2
-    assert written[0].startswith("ablate_micro_micro-token-ci_")
-    assert written[1].startswith("eval_micro_micro-token-ci_")
-    for name in written:
-        assert ":" not in name and " " not in name
+    assert written[0].name.startswith("ablate_micro_micro-token-ci_")
+    assert written[1].name.startswith("eval_micro_micro-token-ci_")
+    ab_res = json.loads(written[0].read_text(encoding="utf-8"))
+    ev_res = json.loads(written[1].read_text(encoding="utf-8"))
+    for res in (ev_res, ab_res):
+        for key in ("run_at_utc", "git_sha", "device", "gpu", "dtype", "python", "platform", "torch", "transformers", "model_revision"):
+            assert key in res and isinstance(res[key], str)
+        assert res["run_at_utc"].endswith("Z")
+        assert res["device"] == "cpu" and res["gpu"] == "cpu" and res["dtype"] == "float32"
+        assert isinstance(res.get("hardware"), dict) and res["hardware"]["meter"] == "wall_only"
+    for p in written:
+        assert ":" not in p.name and " " not in p.name
 
     diff_md = format_diff([str(out_dir)])
     assert "| Run | Model | Commit | Seed | Status |" in diff_md
     if ev_res["git_sha"]:
         assert ev_res["git_sha"] in diff_md
+
+
+def test_hardware_meter_and_time_rescaling_ks() -> None:
+    import math
+    import time
+
+    from eval.benchmark import ks_exp1_statistic
+    from eval.report import HardwareEnergyMeter
+
+    with HardwareEnergyMeter(active_cuda=False) as hw_cpu:
+        time.sleep(0.01)
+    s_cpu = hw_cpu.summary()
+    assert s_cpu["gpu_joules"] is None and s_cpu["mean_watts"] is None
+    assert s_cpu["meter"] == "wall_only" and s_cpu["wall_sec"] >= 0.005
+
+    # Synthetic constant 120 W power sampler -> exact trapezoidal integration
+    with HardwareEnergyMeter(poll_sec=0.02, power_sampler=lambda: 120.0, meter_name="mock-nvml") as hw_gpu:
+        time.sleep(0.06)
+    s_gpu = hw_gpu.summary()
+    assert s_gpu["meter"] == "mock-nvml" and s_gpu["samples"] >= 2
+    assert s_gpu["mean_watts"] is not None and abs(s_gpu["mean_watts"] - 120.0) < 0.5
+    assert s_gpu["gpu_joules"] is not None and s_gpu["gpu_joules"] > 4.0
+
+    # Exact Exp(1) quantiles have tiny KS error; degenerate hazards have large KS error
+    n = 40
+    exact_exp1 = [-math.log(1.0 - (i + 0.5) / n) for i in range(n)]
+    assert ks_exp1_statistic(exact_exp1) < 0.03
+    assert ks_exp1_statistic([0.01] * 20) > 0.90
+
+
+def test_multiseed_eval_ablate_and_omibench_diff_trackio(tmp_path: Path, monkeypatch, capsys) -> None:
+    out_dir = tmp_path / "bench_runs"
+    out_dir.mkdir()
+
+    assert main(["eval", "--substrate", "micro", "--seeds", "42,43", "--out", str(out_dir)]) == 0
+    assert main(["ablate", "--substrate", "micro", "--seeds", "42,43", "--out", str(out_dir)]) == 0
+    assert main(["bench", "--substrate", "micro", "--seeds", "42,43", "--out", str(out_dir)]) == 0
+    capsys.readouterr()
+
+    files = sorted(out_dir.glob("*.json"))
+    assert len(files) == 3
+    bench_file = next(p for p in files if p.name.startswith("bench_micro_micro-token-ci_"))
+    bench_data = json.loads(bench_file.read_text(encoding="utf-8"))
+    assert bench_data["benchmark"] == "OmiBench"
+    assert bench_data["seeds"] == [42, 43]
+    assert set(bench_data["tracks"].keys()) == {
+        "track1_synchrony",
+        "track2_memory",
+        "track3_portability",
+        "track4_pareto",
+    }
+    assert set(bench_data["tracks"]["track1_synchrony"].keys()) == {
+        "stateless_llm",
+        "rag_static",
+        "proactive_timer",
+        "omi",
+    }
+    assert bench_data["tracks"]["track3_portability"]["cross_arch"] is True
+    assert len(bench_data["tracks"]["track4_pareto"]) == 12  # 3 betas x 4 systems
+
+    diff_md = format_diff([str(out_dir)])
+    assert "## OmiBench (`omi bench`)" in diff_md
+    assert "42,43 (n=2)" in diff_md
+    assert "±" in diff_md
+    assert "KS Exp(1)" in diff_md
+    assert "Φ (nats/c)" in diff_md
+
+    import trackio.sqlite_storage as t_sql
+    import trackio.utils as t_utils
+
+    trackio_dir = tmp_path / "trackio_bench_db"
+    trackio_dir.mkdir(parents=True)
+    monkeypatch.setattr(t_utils, "TRACKIO_DIR", trackio_dir)
+    monkeypatch.setattr(t_sql, "TRACKIO_DIR", trackio_dir)
+
+    counts = sync_trackio([str(out_dir)], project="omi_bench_test", show=False)
+    assert counts == {"evals": 1, "ablations": 1, "benchmarks": 1, "sessions": 0}
 
